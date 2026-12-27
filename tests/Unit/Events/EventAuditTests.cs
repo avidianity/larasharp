@@ -4,7 +4,6 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Support;
 using System.Collections.Concurrent;

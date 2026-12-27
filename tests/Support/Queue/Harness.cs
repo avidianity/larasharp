@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Reflection;
 using Larasharp.Framework.Support;
@@ -126,7 +127,7 @@ internal sealed class Harness : IAsyncDisposable
 
     public void Register(Type type, object service) => services[type] = service;
 
-    public QueueManager Manager(IQueueDriver? driver = null, TimeSpan? retryAfter = null, bool afterCommit = false, string instance = "", IAtomicStore? atomics = null)
+    public QueueManager Manager(IQueueDriver? driver = null, TimeSpan? retryAfter = null, bool afterCommit = false, string instance = "", IAtomicStore? atomics = null, ILogger? logger = null)
     {
         var connection = new QueueConnection("main", driver ?? CreateDriver(instance))
         {
@@ -148,7 +149,7 @@ internal sealed class Harness : IAsyncDisposable
             Batches = Central is null ? null : new DatabaseBatchStore(Central.Files, Central.Databases, Time),
             Services = new ServiceMap(services),
             Instance = instance,
-            Logger = ErrorOutput.Instance,
+            Logger = logger ?? ErrorOutput.Instance,
             JobIsolation = services.GetValueOrDefault(typeof(IJobIsolation)) as IJobIsolation ?? new UnscopedJobs(),
         });
         services[typeof(QueueManager)] = manager;
@@ -167,7 +168,7 @@ internal sealed class Harness : IAsyncDisposable
     {
         Database => new DatabaseAtomicStore(Central!.Files, Central.Databases, Time),
         Redis => new Framework.Redis.RedisScriptStore(() => RedisDatabase!, Time, Schema),
-        _ => new MemoryAtomicStore(Time),
+        _ => MemoryAtomicStore.ForTests(Time),
     };
 
     public async Task<long> CountOrdersAsync()

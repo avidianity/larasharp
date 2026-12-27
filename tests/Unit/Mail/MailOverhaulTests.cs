@@ -208,7 +208,7 @@ public sealed class MailOverhaulTests
             Connections = [new QueueConnection("main", new FakeQueueDriver())],
             Default = "main",
             Registry = JobDiscovery.Discover(typeof(MailOverhaulTests).Assembly),
-            Atomics = new Larasharp.Framework.Queue.Locks.MemoryAtomicStore(new Clock()),
+            Atomics = new Larasharp.Framework.Foundation.MemoryAtomicStore(new Clock()),
             Services = bareServices,
         });
         await queue.DispatchAsync(new SendEmailJob { Email = email }, Token);
@@ -225,7 +225,7 @@ public sealed class MailOverhaulTests
             Connections = [new QueueConnection("main", new FakeQueueDriver())],
             Default = "main",
             Registry = JobDiscovery.Discover(typeof(MailOverhaulTests).Assembly),
-            Atomics = new Larasharp.Framework.Queue.Locks.MemoryAtomicStore(new Clock()),
+            Atomics = new Larasharp.Framework.Foundation.MemoryAtomicStore(new Clock()),
         });
         await emptyQueue.DispatchAsync(new SendEmailJob { Email = email }, Token);
         await emptyQueue.DispatchAsync(new SendEmailJob { Email = email, Mailer = "unknown" }, Token);

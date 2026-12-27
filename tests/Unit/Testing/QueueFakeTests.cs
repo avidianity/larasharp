@@ -6,7 +6,6 @@ using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Notifications;

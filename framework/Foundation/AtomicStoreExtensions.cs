@@ -6,6 +6,17 @@ namespace Larasharp.Framework.Foundation;
 /// <summary>Offers lock stores, and chooses the one that the whole application uses.</summary>
 public static class AtomicStoreExtensions
 {
+    private static readonly AtomicStoreCandidate Memory = new(
+        6, _ => StoreReach.Process, provider => new MemoryAtomicStore(provider.GetService<TimeProvider>() ?? TimeProvider.System));
+
+    /// <summary>Offers the same process store whether the application installs the queue, the cache or both.</summary>
+    public static void AddMemoryAtomicStore(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!services.Any(descriptor => ReferenceEquals(descriptor.ImplementationInstance, Memory)))
+            services.AddAtomicStore(Memory);
+    }
+
     /// <summary>Offers a lock store. An <see cref="IAtomicStore"/> that the application registers itself always wins.</summary>
     /// <param name="services">The services of the application.</param>
     /// <param name="candidate">The store.</param>
@@ -37,19 +48,21 @@ public static class AtomicStoreExtensions
 
     private static IAtomicStore Choose(IServiceProvider services)
     {
-        var needed = services.GetServices<IAtomicStoreNeeds>()
+        var need = services.GetServices<IAtomicStoreNeeds>()
             .SelectMany(needs => needs.Find(services))
-            .Select(need => need.Reach)
-            .DefaultIfEmpty(StoreReach.Process)
-            .Max();
-        var available = services.GetServices<AtomicStoreCandidate>()
+            .MaxBy(item => item.Reach);
+        var needed = need?.Reach ?? StoreReach.Process;
+        var chosen = services.GetServices<AtomicStoreCandidate>()
             .OrderBy(candidate => candidate.Order)
-            .ToArray();
-
-        // A shared queue without a shared lock store still starts, so the store that reaches furthest is the best that is left.
-        var chosen = available.FirstOrDefault(candidate => candidate.Reach(services) >= needed)
-            ?? available.Where(candidate => candidate.Reach(services) is not null).MaxBy(candidate => candidate.Reach(services))
-            ?? throw new InvalidOperationException("No package offers a lock store for this application.");
+            .FirstOrDefault(candidate => candidate.Reach(services) >= needed);
+        if (chosen is null)
+        {
+            if (need is null)
+                throw new InvalidOperationException("No package offers a lock store for this application.");
+            var scope = needed == StoreReach.Everywhere ? "servers" : "processes";
+            throw new InvalidOperationException(
+                $"{need.Reason} is shared across {scope}, but no lock store reaches them all. Set CACHE_STORE to a shared cache store.");
+        }
         return chosen.Create(services);
     }
 }

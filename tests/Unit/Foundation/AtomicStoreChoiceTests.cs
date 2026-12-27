@@ -2,7 +2,6 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 
@@ -24,11 +23,11 @@ public sealed class AtomicStoreChoiceTests
 
     [Fact]
     public void AStoreThatIsNotConfiguredIsNeverChosen() =>
-        Assert.Equal("memory", Choose([new("redis", 1, null), new("memory", 6, StoreReach.Process)], StoreReach.Everywhere));
+        Assert.Equal("memory", Choose([new("redis", 1, null), new("memory", 6, StoreReach.Process)], StoreReach.Process));
 
     [Fact]
-    public void WhenNoStoreReachesFarEnoughTheWidestOneIsUsed() =>
-        Assert.Equal("file", Choose(
+    public void WhenNoStoreReachesFarEnoughSelectionFails() =>
+        Assert.Throws<InvalidOperationException>(() => Choose(
             [new("memory", 1, StoreReach.Process), new("file", 2, StoreReach.Machine)], StoreReach.Everywhere));
 
     [Fact]

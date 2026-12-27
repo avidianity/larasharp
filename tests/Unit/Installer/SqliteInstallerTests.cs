@@ -24,8 +24,10 @@ public sealed class SqliteInstallerTests
         Assert.Equal("database", options.Options.Queue);
     }
 
-    [Fact]
-    public async Task ScaffoldsMigratesBootsAndQueriesSqliteApplication()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScaffoldsMigratesBootsAndQueriesSqliteApplication(bool databaseCache)
     {
         using var workspace = new TempWorkspace();
         var appDir = Path.Combine(workspace.Root, "SqliteDemo");
@@ -33,12 +35,15 @@ public sealed class SqliteInstallerTests
         {
             Target = "SqliteDemo",
             Database = "sqlite",
-            Cache = "database",
+            Cache = databaseCache ? "database" : new InstallerOptions().Cache,
             NoInteraction = true,
             NoInstall = true,
         });
 
         var env = await File.ReadAllTextAsync(Path.Combine(appDir, ".env"), Token);
+        Assert.Contains("QUEUE_CONNECTION=sync", env, StringComparison.Ordinal);
+        if (!databaseCache)
+            Assert.Contains("CACHE_STORE=array", env, StringComparison.Ordinal);
         Assert.Equal(1, env.Split("DB_CONNECTION=sqlite", StringSplitOptions.None).Length - 1);
         Assert.Contains("DB_DATABASE=database/database.sqlite", env, StringComparison.Ordinal);
         Assert.DoesNotContain("\nDB_HOST=", env, StringComparison.Ordinal);
@@ -82,6 +87,7 @@ public sealed class SqliteInstallerTests
             return 0;
         }, Token);
         Assert.Equal(0, hostExit);
-        Assert.True(File.Exists(Path.Combine(appDir, "database", "database.cache.sqlite")));
+        if (databaseCache)
+            Assert.True(File.Exists(Path.Combine(appDir, "database", "database.cache.sqlite")));
     }
 }

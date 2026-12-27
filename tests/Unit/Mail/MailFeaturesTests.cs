@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -10,7 +11,6 @@ using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Failures;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;

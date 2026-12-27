@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events.Contracts;
@@ -14,7 +15,6 @@ using Larasharp.Framework.Notifications.Messages;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using System.Collections.Frozen;

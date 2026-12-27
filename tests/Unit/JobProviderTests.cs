@@ -91,7 +91,7 @@ public sealed class JobProviderTests
     {
         await using var root = Services("missing").BuildServiceProvider(validateScopes: true);
         var exception = await Assert.ThrowsAsync<InvalidDataException>(() => new QueueServiceProvider().BootAsync(root, Token));
-        Assert.Equal("QUEUE_CONNECTION", exception.Message);
+        Assert.Contains("QUEUE_CONNECTION=missing", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]

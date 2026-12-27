@@ -41,9 +41,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         services.AddSingleton(new QueueConnection("null", new NullQueueDriver()));
         services.TryAddSingleton<QueueRouter>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAtomicStoreNeeds, QueueStoreNeeds>());
-        services.AddAtomicStore(new AtomicStoreCandidate(
-            6, _ => StoreReach.Process,
-            provider => new MemoryAtomicStore(provider.GetService<TimeProvider>() ?? TimeProvider.System)));
+        services.AddMemoryAtomicStore();
         services.AddSingleton(CreateQueueSetup);
         services.AddScoped(provider => new QueueManager(provider.GetRequiredService<QueueSetup>() with { Services = provider }));
     }
@@ -56,7 +54,9 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         if (names.Count != setup.Connections.Count)
             throw new InvalidOperationException("Queue connection names must be unique.");
         if (!names.Contains(setup.Default))
-            throw new InvalidDataException("QUEUE_CONNECTION");
+            throw new InvalidDataException($"QUEUE_CONNECTION={setup.Default} is unavailable. Install its queue package or select a registered connection.");
+        foreach (var connection in setup.Connections)
+            setup.Atomics.RequireReach($"The queue connection '{connection.Name}' requires shared locks", connection.Driver.Reach);
         if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
             LogMissingFailedJobStore(setup.Logger, setup.Default);
         return Task.CompletedTask;

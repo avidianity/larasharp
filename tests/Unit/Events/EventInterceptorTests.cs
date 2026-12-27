@@ -1,8 +1,8 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Xunit;
 

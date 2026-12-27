@@ -164,6 +164,7 @@ internal static class TestApplicationRuntime
         new CacheServiceProvider().Register(services);
         new FilesystemServiceProvider().Register(services);
         new QueueServiceProvider().Register(services);
+        services.AddSingleton<Foundation.Contracts.IAtomicStore>(MemoryAtomicStore.ForTests(builder.Clock));
         new MailServiceProvider().Register(services);
         new NotificationServiceProvider().Register(services);
         new EventServiceProvider().Register(services);

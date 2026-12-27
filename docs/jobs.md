@@ -181,19 +181,30 @@ Implement `IQueueObserver` or enable `QueueMetrics` to observe job lifecycle tra
 
 They use the `IAtomicStore` of the application, from `Larasharp.Framework.Foundation.Contracts`.
 All queue connections share one store.
-An `IAtomicStore` that you register yourself always wins.
-Otherwise the framework chooses the first available store that reaches all required workers.
-If none reaches them all, it chooses the store with the widest reach.
-It considers stores in this order.
+An `IAtomicStore` that you register yourself takes precedence.
+Every connection, including named connections, must be able to share locks across all its workers.
+Startup fails if the store cannot reach them all.
+The error names the connection and suggests how to configure shared storage.
 
-1. Redis, when it is configured and `QUEUE_CONNECTION=redis`.
-2. The table `job_atomics`, when PostgreSQL or SQLite is configured.
+Larasharp chooses the first store with sufficient reach.
+
+1. Redis when `Larasharp.Queue.Redis` provides the default connection.
+2. The central `job_atomics` table when `Larasharp.Queue.Database` supports the configured database.
 3. The configured cache, except `array` and `null`.
-4. Redis, when configured for another use.
-5. The database cache in the `cache_locks` table on PostgreSQL or SQLite.
-6. The memory of the process.
+4. Redis when `Larasharp.Redis` has a configured connection.
+5. The central `cache_locks` table when `Larasharp.Cache.Database` supports the configured database.
+6. Process memory.
 
-Its `Reach` says who sees its locks: only this process, every process of this machine, or every server.
+The starter with a database uses `job_atomics` even with `QUEUE_CONNECTION=sync` and `CACHE_STORE=array`.
+Run the jobs migration before scheduling tasks.
+A named Redis queue requires locks across servers, so Larasharp skips SQLite in that case.
+When SQLite supplies the queue and only the cache uses Redis, SQLite wins so unique locks can join job pushes.
+
+Redis queue locks now share keys with the Redis cache lock store across all values of `APP_INSTANCE`.
+Old queue locks and counters do not carry over.
+Stop old workers and schedulers and drain outstanding jobs before switching versions.
+
+The store’s `Reach` says who sees its locks: only this process, every process of this machine, or every server.
 Database cache locks expire on the database clock.
 With SQLite, advancing an application's test clock no longer expires an overlap lock.
 The scheduler releases the lock when the task finishes.
@@ -201,6 +212,11 @@ If a process crashes, its SQLite file keeps the lock until its lifetime ends, ev
 A package offers a store with `services.AddAtomicStore(new AtomicStoreCandidate(...))`.
 
 ## Scheduler
+
+Before dispatching anything, the scheduler checks every task, including tasks that are not due.
+`OnOneServer` and scheduled `WithoutOverlapping` require locks visible to at least every process on the machine.
+With SQLite, `OnOneServer` logs one warning at scheduler startup because other machines cannot see those locks.
+Use a store with `StoreReach.Everywhere` for schedulers on several machines.
 
 ```csharp
 var schedule = new Schedule();

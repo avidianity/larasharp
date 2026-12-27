@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
@@ -14,7 +15,6 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Middleware;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;

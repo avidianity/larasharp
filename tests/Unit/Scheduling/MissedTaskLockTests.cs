@@ -1,6 +1,6 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Queue;
 using Larasharp.Tests.Support.Scheduling;
 using Xunit;
@@ -97,7 +97,7 @@ public sealed class MissedTaskLockTests
     private static bool IsUnique(string key) => key.Contains("unique:", StringComparison.Ordinal);
 
     private static Task RunAsync(Func<Harness, MemoryAtomicStore, Task> test) =>
-        Harness.RunAsync(Harness.Memory, harness => test(harness, new MemoryAtomicStore(harness.Time)));
+        Harness.RunAsync(Harness.Memory, harness => test(harness, MemoryAtomicStore.ForTests(harness.Time)));
 
     private async Task<ScheduleInstallation> MissUniqueJobAsync(Harness harness, DelegatingAtomicStore atomics, string connection)
     {

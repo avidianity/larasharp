@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
@@ -9,7 +10,7 @@ namespace Larasharp.Framework.Scheduling;
 /// <param name="schedule">The schedule.</param>
 /// <param name="queue">The queue.</param>
 /// <param name="exceptions">Optional application exception handler for task failures.</param>
-public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null)
+public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null)
 {
     internal const string FailedReason = "dispatch failed";
     internal const string MaintenanceReason = "application is in maintenance mode";
@@ -53,6 +54,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     public async Task<IReadOnlyList<ScheduleRun>> RunAsync(CancellationToken cancellationToken)
     {
         RefuseInsideScope();
+        CheckLocks();
         var now = queue.Runtime.Time.GetUtcNow();
         var minute = ScheduleObservability.FloorMinute(now);
         if (!HasSubMinuteTasks())
@@ -75,6 +77,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         RefuseInsideScope();
+        CheckLocks();
         var target = schedule.Jobs.FirstOrDefault(job => string.Equals(job.Name, name.Trim(), StringComparison.Ordinal));
         if (target is null)
             return null;
@@ -98,6 +101,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     public async Task WorkAsync(CancellationToken cancellationToken)
     {
         RefuseInsideScope();
+        CheckLocks();
         var time = queue.Runtime.Time;
         var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
         DateTimeOffset? nextMinute = null;
@@ -161,6 +165,28 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         if (queue.Runtime.Isolation is { } scope)
             throw new InvalidOperationException($"The scheduler runs outside of isolation scopes, but the current scope is '{scope}'.");
     }
+
+    private void CheckLocks()
+    {
+        var store = queue.Runtime.Atomics;
+        var warn = false;
+        foreach (var job in schedule.Jobs)
+        {
+            if (job.OneServer)
+            {
+                store.RequireReach($"The task '{job.Name}' uses OnOneServer", StoreReach.Machine);
+                warn |= store.Reach == StoreReach.Machine;
+            }
+            if (job.OverlapExpiry is not null)
+                store.RequireReach($"The task '{job.Name}' uses WithoutOverlapping", StoreReach.Machine);
+        }
+        if (warn)
+            LogMachineLocks(queue.Runtime.Logger, store.GetType().Name);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "OnOneServer works only on this machine because the lock store '{Store}' reaches no other server.")]
+    private static partial void LogMachineLocks(ILogger logger, string store);
 
     private bool HasSubMinuteTasks() => schedule.Jobs.Any(job => job.RepeatSeconds is not null);
 

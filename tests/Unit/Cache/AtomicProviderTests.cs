@@ -17,12 +17,14 @@ namespace Larasharp.Tests.Unit.Cache;
 public sealed class AtomicProviderTests
 {
     [Theory]
+    [InlineData("sync", "pgsql", true, true, "none", "array", "jobs")]
+    [InlineData("sync", "sqlite", true, true, "none", "array", "jobs")]
     [InlineData("redis", "pgsql", true, true, "queue", "array", "redis")]
     [InlineData("sync", "pgsql", true, true, "queue", "redis", "jobs")]
     [InlineData("sync", "sqlite", true, true, "cache", "redis", "jobs")]
     [InlineData("sync", "sqlite", true, true, "queue", "array", "redis")]
     [InlineData("sync", "sqlite", true, true, "queue", "custom", "custom")]
-    [InlineData("shared", "sqlite", true, true, "none", "database", "jobs")]
+    [InlineData("shared", "sqlite", true, true, "none", "database", "error")]
     [InlineData("shared", "sqlite", true, true, "cache", "array", "redis")]
     [InlineData("shared", "sqlite", true, false, "none", "custom", "custom")]
     [InlineData("sync", "none", false, false, "none", "custom", "custom")]
@@ -35,11 +37,11 @@ public sealed class AtomicProviderTests
     [InlineData("shared", "sqlite", false, true, "cache", "database", "redis")]
     [InlineData("shared", "pgsql", false, true, "none", "array", "database")]
     [InlineData("sync", "sqlite", false, true, "none", "null", "file")]
-    [InlineData("shared", "sqlite", false, true, "none", "array", "file")]
+    [InlineData("shared", "sqlite", false, true, "none", "array", "error")]
     [InlineData("sync", "none", false, false, "none", "null", "memory")]
     [InlineData("sync", "pgsql", false, false, "none", "array", "memory")]
-    [InlineData("shared", "none", false, false, "none", "array", "memory")]
-    [InlineData("shared", "pgsql", false, false, "none", "null", "memory")]
+    [InlineData("shared", "none", false, false, "none", "array", "error")]
+    [InlineData("shared", "pgsql", false, false, "none", "null", "error")]
     public async Task ChoosesStore(string queue, string database, bool jobs, bool cacheDatabase, string redis, string cache, string expected)
     {
         var services = new ServiceCollection();
@@ -54,9 +56,10 @@ public sealed class AtomicProviderTests
             ["DB_PASSWORD"] = database == "none" ? "" : "test",
         });
         services.AddSingleton(options);
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(TimeProvider.System).AddSingleton<JobRegistry>().AddLogging();
         new CacheServiceProvider().Register(services);
-        new QueueServiceProvider().Register(services);
+        var queueProvider = new QueueServiceProvider();
+        queueProvider.Register(services);
         new RedisServiceProvider(options).Register(services);
         new RedisCacheServiceProvider().Register(services);
         if (redis == "queue")
@@ -79,6 +82,15 @@ public sealed class AtomicProviderTests
         var custom = new CustomCache();
         services.AddKeyedSingleton<ICacheDriver>("custom", custom);
         await using var provider = services.BuildServiceProvider();
+        if (expected == "error")
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                queueProvider.BootAsync(provider, TestContext.Current.CancellationToken)).ConfigureAwait(true);
+            Assert.Contains("The queue connection 'shared'", error.Message, StringComparison.Ordinal);
+            Assert.Contains("CACHE_STORE", error.Message, StringComparison.Ordinal);
+            return;
+        }
+        Assert.Single(provider.GetServices<Framework.Foundation.AtomicStoreCandidate>(), candidate => candidate.Order == 6);
         var store = provider.GetRequiredService<IAtomicStore>();
         Assert.Equal(expected, Name(store));
     }
@@ -87,7 +99,7 @@ public sealed class AtomicProviderTests
     {
         Framework.Queue.Locks.DatabaseAtomicStore => "jobs",
         CacheAtomicStore { Driver: CustomCache } => "custom",
-        CacheAtomicStore { Driver: ArrayCache } => "memory",
+        Framework.Foundation.MemoryAtomicStore => "memory",
         CacheAtomicStore { Driver: DatabaseCache, Reach: StoreReach.Machine } => "file",
         CacheAtomicStore { Driver: DatabaseCache } => "database",
         CacheAtomicStore { Driver: RedisCache } or RedisScriptStore => "redis",

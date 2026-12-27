@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.App.Bootstrap;
@@ -19,7 +20,6 @@ using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Queue;
 using System.Globalization;

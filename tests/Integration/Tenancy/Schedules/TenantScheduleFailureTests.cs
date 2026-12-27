@@ -2,7 +2,6 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
@@ -100,6 +99,7 @@ public sealed class TenantScheduleFailureTests
 
         public void Register(IServiceCollection services) => services.AddSingleton<IAtomicStore>(new DelegatingAtomicStore(new MemoryAtomicStore(TimeProvider.System))
         {
+            Reach = StoreReach.Everywhere,
             OnLock = key => Prefix is not null && key.Contains(Prefix, StringComparison.Ordinal)
                 ? throw new RedisTimeoutException(CommandFlags.None, "Timeout performing SET", CommandStatus.Sent)
                 : Task.CompletedTask,

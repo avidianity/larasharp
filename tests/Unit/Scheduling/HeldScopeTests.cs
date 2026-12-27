@@ -1,4 +1,4 @@
-using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Tests.Support.Queue;
 using Larasharp.Tests.Support.Scheduling;
@@ -193,7 +193,7 @@ public sealed class HeldScopeTests
     private Task WithTwoAsync(Func<ScheduledJob, ScheduledJob> configure, Func<ScheduleInstallation, ScheduleInstallation, Task> test, bool hasStore = true) =>
         Harness.RunAsync(Harness.Memory, first => Harness.RunAsync(Harness.Memory, second =>
         {
-            var atomics = new MemoryAtomicStore(first.Time);
+            var atomics = MemoryAtomicStore.ForTests(first.Time);
             return test(Create(first, "source"), Create(second, "target"));
 
             ScheduleInstallation Create(Harness harness, string name)

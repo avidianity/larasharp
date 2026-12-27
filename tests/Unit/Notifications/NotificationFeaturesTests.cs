@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Notifications;
@@ -7,7 +8,6 @@ using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Failures;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Middleware;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;

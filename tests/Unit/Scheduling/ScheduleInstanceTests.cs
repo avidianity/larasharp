@@ -1,6 +1,6 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
@@ -203,7 +203,7 @@ public sealed class ScheduleInstanceTests
         await Harness.RunAsync(Harness.Memory, async harness =>
         {
             var keys = new List<string>();
-            var atomics = new DelegatingAtomicStore(new MemoryAtomicStore(harness.Time)) { OnLock = key => Record(keys, key), OnGet = key => Record(keys, key) };
+            var atomics = new DelegatingAtomicStore(MemoryAtomicStore.ForTests(harness.Time)) { OnLock = key => Record(keys, key), OnGet = key => Record(keys, key) };
             var ran = new List<string>();
 
             await new Scheduler(Tasks(ran), harness.Manager(atomics: atomics)).RunAsync(Token).ConfigureAwait(true);
@@ -219,7 +219,7 @@ public sealed class ScheduleInstanceTests
         await Harness.RunAsync(Harness.Memory, async harness =>
         {
             var keys = new List<string>();
-            var atomics = new DelegatingAtomicStore(new MemoryAtomicStore(harness.Time)) { OnLock = key => Record(keys, key) };
+            var atomics = new DelegatingAtomicStore(MemoryAtomicStore.ForTests(harness.Time)) { OnLock = key => Record(keys, key) };
             var schedule = new Schedule();
             schedule.Call("report", _ => Task.CompletedTask).OnOneServer().WithoutOverlapping();
 
@@ -236,7 +236,7 @@ public sealed class ScheduleInstanceTests
     }
 
     private static Task RunAsync(Func<Harness, IAtomicStore, Task> test) =>
-        Harness.RunAsync(Harness.Memory, harness => test(harness, new MemoryAtomicStore(harness.Time)));
+        Harness.RunAsync(Harness.Memory, harness => test(harness, MemoryAtomicStore.ForTests(harness.Time)));
 
     /// <summary>Two tasks share a name, which a schedule allows.</summary>
     private static Schedule Tasks(List<string> ran, Action? onFirst = null)

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.WebSockets;
 using System.Security.Claims;
@@ -9,7 +10,6 @@ using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;

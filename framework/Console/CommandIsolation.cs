@@ -31,6 +31,7 @@ internal static class CommandIsolation
         var blockedExitCode = ResolveExitCode(isolatable, context.Arguments.Get(OptionName));
         var atomics = fallbackAtomics ?? context.Services?.GetService(typeof(IAtomicStore)) as IAtomicStore
             ?? throw new InvalidOperationException("An IAtomicStore service is required to run an --isolated command.");
+        atomics.RequireReach($"The command '{definition.Name}' uses --isolated", StoreReach.Machine);
         var keySuffix = string.IsNullOrWhiteSpace(isolatable.IsolationLockKey) ? definition.Name : isolatable.IsolationLockKey;
         var isolationScope = context.Services?.GetService(typeof(IIsolationScope)) as IIsolationScope;
         var key = IsolationKey.Scope($"console:isolated:{keySuffix}", isolationScope?.Current);

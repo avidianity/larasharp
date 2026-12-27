@@ -69,7 +69,8 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 - **SQLite (`DB_CONNECTION=sqlite`)**: Prevents split-brain local database files or lock contention across machines.
 - **File maintenance mode (`MAINTENANCE_DRIVER=file`)**: Ensures `down` and `up` run on one server apply to every server in the cluster.
 - **In-memory HTTP throttle and idempotency stores**: Prevents callers from multiplying rate limits by server count or re-executing non-idempotent requests across nodes.
-- **In-memory queue and scheduler atomics (`MemoryAtomicStore`)**: Protects `[UniqueFor]`, `WithoutOverlapping`, `OnOneServer`, job rate limits, `queue:restart`, `schedule:interrupt`, and `--isolated` commands across nodes.
+- **In-memory queue and scheduler atomics (`MemoryAtomicStore`)** only protect jobs inside one process.
+  `--isolated`, scheduled `WithoutOverlapping` and `OnOneServer` refuse this store.
 - **WebSocket server without a backplane**: Prevents broadcasts triggered on one server from missing WebSocket clients connected to another server.
 - **In-memory mail, notification, broadcast, and user stores**: Prevents test-only memory doubles from silently swallowing state in multi-server deployments.
 

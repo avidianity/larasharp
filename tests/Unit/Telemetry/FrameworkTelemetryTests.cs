@@ -19,7 +19,6 @@ using Larasharp.Framework.Notifications.Messages;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Support;

@@ -10,7 +10,6 @@ using Larasharp.Framework.Events;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Queue;

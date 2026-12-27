@@ -51,6 +51,9 @@ SQLite manages its own cache file beside the application database.
 HTTP request limits and idempotency claims share the cache connection pool and survive a rollback of the caller.
 PostgreSQL opens at most four connections in this pool, or fewer if the configured maximum is lower.
 Each HTTP cache operation has a two-second cancellation deadline, including time spent waiting for a connection.
+The [queue and scheduler](jobs.md) choose one lock store for all connections.
+A configured cache can provide it when the queue packages do not already supply a suitable store.
+Even with `CACHE_STORE=array`, a configured database can supply shared locks through `Larasharp.Cache.Database`.
 The array and null stores keep HTTP limits and claims in memory.
 Queue locks, counters and restart signals can use the configured cache when it reaches every queue worker.
 These keys share the application name and environment across instances.

@@ -29,8 +29,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
         services.TryAddKeyedSingleton<ICacheDriver, NullCache>("null");
         services.AddAtomicStore(new AtomicStoreCandidate(3, ConfiguredReach, provider =>
             CreateAtomics(provider, DefaultDriver(provider))));
-        services.AddAtomicStore(new AtomicStoreCandidate(6, _ => StoreReach.Process, provider =>
-            CreateAtomics(provider, provider.GetRequiredKeyedService<ICacheDriver>("array"))));
+        services.AddMemoryAtomicStore();
         services.AddTransient(provider => new DriverHealthCheck<ICacheDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();
@@ -50,8 +49,14 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
         });
     }
 
-    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        Task.CompletedTask;
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (services.GetService<ApplicationOptions>() is { } options
+            && !services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(ICacheDriver), options.Cache.Store))
+            throw new InvalidDataException($"CACHE_STORE={options.Cache.Store} is unavailable. Install its cache package or select a registered store.");
+        return Task.CompletedTask;
+    }
 
     private static StoreReach? ConfiguredReach(IServiceProvider provider)
     {

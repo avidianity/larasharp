@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;

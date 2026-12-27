@@ -11,7 +11,6 @@ using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Events;
 using System.Globalization;
@@ -21,6 +20,26 @@ namespace Larasharp.Tests.Unit.Console;
 
 public sealed class ConsoleRuntimeFeaturesTests
 {
+    [Theory]
+    [InlineData(StoreReach.Process)]
+    [InlineData(StoreReach.Machine)]
+    [InlineData(StoreReach.Everywhere)]
+    public async Task IsolationNeedsAnotherProcess(StoreReach reach)
+    {
+        using var workspace = new TempWorkspace();
+        var store = new MemoryAtomicStore(TimeProvider.System) { Reach = reach };
+        var registry = CommandRegistry.Create(workspace.Root, source: false).UseAtomics(store);
+        registry.Register(new SlowIsolatableCommand(null, null));
+        var run = registry.CallAsync("app:isolated", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken);
+        if (reach == StoreReach.Process)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => run).ConfigureAwait(true);
+            Assert.Contains("--isolated", error.Message, StringComparison.Ordinal);
+        }
+        else
+            Assert.Equal("ran", (await run.ConfigureAwait(true)).Output.Trim());
+    }
+
     [Fact]
     public async Task ConsoleCommandReturnsCustomExitCodesAndDispatchesLifecycleEvents()
     {
@@ -47,7 +66,7 @@ public sealed class ConsoleRuntimeFeaturesTests
     public async Task IsolatableCommandPreventsOverlappingExecutionAndReleasesLock()
     {
         using var workspace = new TempWorkspace();
-        var atomics = new MemoryAtomicStore(TimeProvider.System);
+        var atomics = MemoryAtomicStore.ForTests(TimeProvider.System);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var command = new SlowIsolatableCommand(entered, gate);
@@ -91,7 +110,7 @@ public sealed class ConsoleRuntimeFeaturesTests
     public async Task CommandDispatcherAndRunnerSupportAliasesIsolationEventsAndTypedCalls()
     {
         var services = new ServiceCollection();
-        var atomics = new MemoryAtomicStore(TimeProvider.System);
+        var atomics = MemoryAtomicStore.ForTests(TimeProvider.System);
         var events = new RecordingEventDispatcher();
 
         services.AddSingleton<IAtomicStore>(atomics);
@@ -161,6 +180,8 @@ public sealed class ConsoleRuntimeFeaturesTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var services = EventDeferralTests.CreateEventServices("QUEUE_CONNECTION=sync");
+        services.AddAtomicStore(new AtomicStoreCandidate(1, _ => StoreReach.Machine,
+            _ => new MemoryAtomicStore(TimeProvider.System) { Reach = StoreReach.Machine }));
         services.AddScoped(_ => new SlowIsolatableCommand(entered, gate));
         services.AddSingleton(new ConsoleCommandRunner([typeof(SlowIsolatableCommand)]));
         services.AddScoped<ICommandDispatcher, ConsoleCommandDispatcher>();

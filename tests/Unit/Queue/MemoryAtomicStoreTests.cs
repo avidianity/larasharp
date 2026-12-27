@@ -1,4 +1,4 @@
-using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Support;
 using Xunit;
 

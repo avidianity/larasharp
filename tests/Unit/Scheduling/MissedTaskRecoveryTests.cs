@@ -1,9 +1,9 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Scheduling.Events;
@@ -172,7 +172,7 @@ public sealed class MissedTaskRecoveryTests
     });
 
     private static Task RunAsync(Func<Harness, MemoryAtomicStore, Task> test) =>
-        Harness.RunAsync(Harness.Memory, harness => test(harness, new MemoryAtomicStore(harness.Time)));
+        Harness.RunAsync(Harness.Memory, harness => test(harness, MemoryAtomicStore.ForTests(harness.Time)));
 
     private ScheduleInstallation Create(Harness harness, IAtomicStore atomics)
     {

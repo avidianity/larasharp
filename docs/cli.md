@@ -57,6 +57,8 @@ Success returns 0.
 ## Isolatable commands
 
 Implement `IIsolatableCommand` on a command to register the automatic `--isolated` option.
+With process-only locks, `--isolated` fails before the command runs.
+Configure a [lock store](jobs.md) shared by every process that runs the command.
 Running an isolatable command with `--isolated` or `--isolated=2` acquires an atomic lock from `IAtomicStore` so overlapping runs exit immediately with the configured exit code.
 
 ## Programmatic execution and events

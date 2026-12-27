@@ -1,6 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
 
-namespace Larasharp.Framework.Queue.Locks;
+namespace Larasharp.Framework.Foundation;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>
 /// <param name="time">The clock used for expiry.</param>
@@ -12,7 +12,9 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     private DateTimeOffset nextExpiry = DateTimeOffset.MaxValue;
 
     /// <inheritdoc />
-    public StoreReach Reach => StoreReach.Process;
+    public StoreReach Reach { get; internal init; } = StoreReach.Process;
+
+    internal static MemoryAtomicStore ForTests(TimeProvider time) => new(time) { Reach = StoreReach.Everywhere };
 
     internal int Count
     {

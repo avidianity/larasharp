@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
@@ -7,7 +8,6 @@ using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Middleware;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.Options;

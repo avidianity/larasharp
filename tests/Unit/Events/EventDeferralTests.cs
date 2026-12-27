@@ -249,7 +249,7 @@ public sealed class EventDeferralTests
                 Connections = [new QueueConnection("main", new FakeQueueDriver())],
                 Default = "main",
                 Registry = new JobRegistry().Add(registered),
-                Atomics = new Larasharp.Framework.Queue.Locks.MemoryAtomicStore(new Larasharp.Framework.Support.Clock()),
+                Atomics = new Larasharp.Framework.Foundation.MemoryAtomicStore(new Larasharp.Framework.Support.Clock()),
             });
             var dispatcher = new EventDispatcher(queue);
             await Assert.ThrowsAsync<KeyNotFoundException>(() =>
