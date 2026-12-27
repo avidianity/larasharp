@@ -124,12 +124,14 @@ public sealed class AboutCommandTests : IDisposable
 
     private sealed class StateCache(bool isDown) : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
             Task.FromResult(isDown && operation.Verb == CacheVerb.Get ? new CacheEntry(MaintenancePayloadCodec.Serialize(new MaintenancePayload()), TimeSpan.Zero) : null);
     }
 
     private sealed class BrokenCache(bool isSilent) : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
             isSilent ? new TaskCompletionSource<CacheEntry?>().Task : throw new IOException("password=hunter2");
     }

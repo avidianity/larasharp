@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Bootstrap.Console.Commands;
@@ -285,6 +286,7 @@ public sealed class MultiServerIntegrationTests
 
     private sealed class OutageCacheDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public bool Outage { get; set; }
 
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>

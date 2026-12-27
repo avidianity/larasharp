@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -8,6 +9,7 @@ namespace Larasharp.Framework.Testing;
 /// <summary>Runs cache operations in memory and records full operation history for assertions.</summary>
 public sealed class CacheFake : ICacheDriver, IDisposable
 {
+    public StoreReach Reach => StoreReach.Process;
     private readonly ArrayCache cache;
     private readonly Lock gate;
     private readonly List<CacheRecord> history;

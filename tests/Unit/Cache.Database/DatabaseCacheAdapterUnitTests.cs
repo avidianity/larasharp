@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -108,6 +109,7 @@ public sealed class DatabaseCacheAdapterUnitTests
 
     private sealed class CapturingCacheDriver : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public List<CacheOperation> Operations { get; } = [];
 
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)

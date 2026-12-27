@@ -154,6 +154,7 @@ public sealed class DriverLifecycleTests
 
     private sealed class Probe : ICacheDriver, IInitializable, IHealthCheck, IDisposable
     {
+        public StoreReach Reach => StoreReach.Process;
         internal TaskCompletionSource Ready { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Calls { get; private set; }

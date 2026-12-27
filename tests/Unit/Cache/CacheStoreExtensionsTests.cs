@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -298,6 +299,7 @@ public sealed class CacheStoreExtensionsTests
 
     private sealed class ObservingDriver(ArrayCache inner, Action<CacheOperation> onExecute) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             onExecute(operation);
@@ -307,6 +309,7 @@ public sealed class CacheStoreExtensionsTests
 
     private sealed class GatingLockDriver(ArrayCache inner, TaskCompletionSource reached, TaskCompletionSource release) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal) && operation.Verb == CacheVerb.Add)
@@ -320,6 +323,7 @@ public sealed class CacheStoreExtensionsTests
 
     private sealed class FaultingLockDriver(ArrayCache inner, Func<bool> failAcquire, Func<bool> failRelease) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal))

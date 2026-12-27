@@ -30,10 +30,6 @@ framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pushe
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
-framework/Cache/Drivers/ArrayCache.cs | SingleServerFix | postgresql
-framework/Cache/Drivers/ArrayCache.cs | SingleServerFix | redis
-framework/Cache/Drivers/NullCache.cs | SingleServerFix | postgresql
-framework/Cache/Drivers/NullCache.cs | SingleServerFix | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | azure
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2

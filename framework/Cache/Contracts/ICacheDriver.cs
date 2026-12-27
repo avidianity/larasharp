@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Cache.Contracts;
 
 public interface ICacheDriver
 {
-    StoreReach Reach => StoreReach.Process;
+    StoreReach Reach { get; }
 
     Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default);
 

@@ -18,7 +18,7 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
 
     public StoreReach Reach => StoreReach.Process;
     public string SingleServerReason => "ArrayCache stores cache entries and locks in process memory.";
-    public string SingleServerFix => "Set CACHE_STORE=redis or CACHE_STORE=database (PostgreSQL), or register a shared ICacheDriver.";
+    public string SingleServerFix => "Set CACHE_STORE to a shared cache or register a shared ICacheDriver.";
 
     [ActivatorUtilitiesConstructor]
     public ArrayCache(TimeProvider? time = null, IMeterFactory? meters = null)

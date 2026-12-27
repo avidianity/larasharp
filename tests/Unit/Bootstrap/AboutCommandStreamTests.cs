@@ -53,6 +53,7 @@ public sealed class AboutCommandStreamTests : IDisposable
 
     private sealed class LoudCache(ILoggerFactory loggers) : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         internal static string Line => "a line of the application";
         internal static string Entry => "a log entry of the application";
 

@@ -442,6 +442,7 @@ public sealed class MultiServerStartupTests : IDisposable
 
     private sealed class CustomSingleServerCache : ICacheDriver, ISingleServerOnly
     {
+        public StoreReach Reach => StoreReach.Process;
         public string SingleServerReason => "CustomSingleServerCache keeps state on one node.";
         public string SingleServerFix => "Switch to a shared cache.";
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
@@ -449,6 +450,7 @@ public sealed class MultiServerStartupTests : IDisposable
 
     private sealed class SharedCacheDriver : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Everywhere;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
     }
 

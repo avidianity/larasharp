@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -461,6 +462,7 @@ public sealed class RememberSingleFlightTests : IDisposable
 
     private sealed class FailSecondGetDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         private int getCount;
 
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
@@ -473,6 +475,7 @@ public sealed class RememberSingleFlightTests : IDisposable
 
     private sealed class FailingReleaseCacheDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
             operation.Verb == CacheVerb.Release
                 ? Task.FromException<CacheEntry?>(new IOException("release failed"))
@@ -481,6 +484,7 @@ public sealed class RememberSingleFlightTests : IDisposable
 
     private sealed class GatedFirstLockDriver(ICacheDriver inner, TaskCompletionSource getCompleted, Task allowLock) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         private int gated;
 
         public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
@@ -540,6 +544,7 @@ public sealed class RememberSingleFlightTests : IDisposable
 
     private sealed class CountingCacheDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         private int total;
         private int gets;
         private int locks;

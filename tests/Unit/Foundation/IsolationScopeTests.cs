@@ -191,6 +191,7 @@ public sealed class IsolationScopeTests
 
     private sealed class RecordingCacheDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         public string? LastScope { get; private set; }
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {

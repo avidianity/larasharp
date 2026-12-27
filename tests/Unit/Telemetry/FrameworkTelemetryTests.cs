@@ -474,6 +474,7 @@ public sealed class FrameworkTelemetryTests
 
     private sealed class ThrowingCacheDriver : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
             Task.FromException<CacheEntry?>(new IOException("cache unavailable"));
     }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
@@ -109,6 +110,7 @@ public sealed class AppInstanceTests
 
     private sealed class ScopeRecorder : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public List<string> Scopes { get; } = [];
 
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
@@ -467,6 +468,7 @@ public sealed class CacheMaintenanceModeTests
 
     private sealed class SharedStubCache : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Everywhere;
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
     }
 
@@ -488,6 +490,7 @@ public sealed class CacheMaintenanceModeTests
 
     private sealed class ControlledCacheDriver(ICacheDriver inner) : ICacheDriver
     {
+        public StoreReach Reach => inner.Reach;
         private int getCalls;
         private Task? nextGetGate;
         private Task? nextGetAfterReadGate;

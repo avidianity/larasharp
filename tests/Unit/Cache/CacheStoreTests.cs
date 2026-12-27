@@ -214,6 +214,7 @@ public sealed class CacheStoreTests
 
     private sealed class SpyCacheDriver(string? value) : ICacheDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public int Calls { get; private set; }
 
         public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
@@ -225,6 +226,7 @@ public sealed class CacheStoreTests
 
     private sealed class PrunableCacheDriver(int deleted) : ICacheDriver, IInitializable
     {
+        public StoreReach Reach => StoreReach.Process;
         public int Initializations { get; private set; }
         public CancellationToken LastToken { get; private set; }
 

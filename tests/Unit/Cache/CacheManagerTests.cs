@@ -36,6 +36,7 @@ public sealed class CacheManagerTests
 
     private sealed class CustomCache : ICacheDriver, IInitializable, IDisposable
     {
+        public StoreReach Reach => StoreReach.Process;
         private ArrayCache? cache;
 
         public Task InitializeAsync(CancellationToken cancellationToken)
