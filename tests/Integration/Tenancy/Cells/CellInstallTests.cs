@@ -28,12 +28,17 @@ public sealed class CellInstallTests
     [DatabaseFact]
     public Task PublishAddsTheMigrationsOfEveryPackage() => TenancyDrivers.RunAsync("pgsql", async app =>
     {
+        File.Delete(Assert.Single(Directory.GetFiles(app.PathOf("database", "tenant", "migrations", "pgsql"), "*_history.sql")));
         var output = await app.RunAsync("migrations:publish").ConfigureAwait(true);
+        Assert.Contains("Next, run 'migrate'.", output, StringComparison.Ordinal);
+        Assert.Contains("For the tenant migrations, run 'tenant:install' and then 'tenant:migrate'.", output, StringComparison.Ordinal);
         Assert.Matches("The migration already exists: [0-9]{14}_create_tenancy_tables.sql", output);
         foreach (var file in (string[])["database/migrations/pgsql/[0-9]{14}_create_cell_tables.sql", "database/tenant/migrations/pgsql/[0-9]{14}_create_revoked_tokens.sql",
             "database/tenant/migrations/pgsql/[0-9]{14}_create_oauth_tables.sql"])
             Assert.Matches("Created " + file, output);
 
+        // The tables of OAuth need the history functions, which only this command copies.
+        await app.RunAsync("tenant:install").ConfigureAwait(true);
         await app.RunAsync("migrate").ConfigureAwait(true);
         await app.CreateTenantsAsync("aa").ConfigureAwait(true);
         Assert.Contains("already exists", await app.RunAsync("cell:install").ConfigureAwait(true), StringComparison.Ordinal);

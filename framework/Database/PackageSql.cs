@@ -28,6 +28,9 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     /// <summary>Gets the folder where <c>migrations:publish</c> writes the tables, relative to the application and without the driver.</summary>
     public string MigrationFolder { get; init; } = "database/migrations";
 
+    /// <summary>Gets the sentence that <c>migrations:publish</c> prints after it wrote a table of this package. It names the commands to run next.</summary>
+    public string NextStep { get; init; } = "Next, run 'migrate'.";
+
     /// <summary>
     /// Gets a value indicating whether the application needs these files to run. It is false when the application has the package but selected
     /// something else, so that missing files for its database do not stop it.
@@ -88,6 +91,9 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
 
     internal static InvalidDataException NoFiles(string package, string driver) =>
         SettingsError.Of(package, $"has no SQL for the database driver '{driver}'.");
+
+    internal static InvalidDataException NotRegistered(string package) =>
+        SettingsError.Of(package, $"is not registered. Register a {nameof(PackageSql)} for it.");
 
     private static int NumberOf(string file) =>
         int.TryParse(file.AsSpan(Tables.Length, Math.Max(0, file.IndexOf('_', StringComparison.Ordinal) - Tables.Length)), out var number)

@@ -58,9 +58,9 @@ dotnet run --project app -- tenant:create acme --name="Acme Inc." --hostname=acm
 ```
 
 `tenant:install` writes a migration for the driver of the default connection to `database/migrations/<driver>` and creates the tenant folders.
-`migrations:publish` writes only the migration, without the folders.
 It also copies the history migration of a new application to the tenant migrations.
 Run it again after you change the driver.
+`migrations:publish` writes only the migration, without the folders and the history migration.
 
 ## Configuration
 

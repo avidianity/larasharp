@@ -29,13 +29,13 @@ public sealed class MigrationPublisherTests
         var expected = $"{stamp}_{Name}.sql";
 
         var first = Assert.Single(await PublishAsync(workspace.Root).ConfigureAwait(true));
-        Assert.Equal((new PublishedMigration(Folder, expected, IsNew: true), $"Created {Folder}/{expected}"), (first, first.Summary));
+        Assert.Equal((new PublishedMigration(Folder, expected, IsNew: true, "Next, run 'migrate'."), $"Created {Folder}/{expected}"), (first, first.Summary));
         var written = await File.ReadAllTextAsync(workspace.PathOf(Folder, expected), Token).ConfigureAwait(true);
         Assert.Contains("create table framework.oauth_clients", written, StringComparison.Ordinal);
 
         await File.WriteAllTextAsync(workspace.PathOf(Folder, expected), "select 'changed by the application';", Token).ConfigureAwait(true);
         var second = Assert.Single(await PublishAsync(workspace.Root).ConfigureAwait(true));
-        Assert.Equal((new PublishedMigration(Folder, expected, IsNew: false), $"The migration already exists: {expected}"), (second, second.Summary));
+        Assert.Equal((new PublishedMigration(Folder, expected, IsNew: false, "Next, run 'migrate'."), $"The migration already exists: {expected}"), (second, second.Summary));
         Assert.Equal("select 'changed by the application';", await File.ReadAllTextAsync(workspace.PathOf(Folder, expected), Token).ConfigureAwait(true));
     }
 
@@ -92,6 +92,28 @@ public sealed class MigrationPublisherTests
         var error = await Assert.ThrowsAsync<CommandFailedException>(() =>
             MigrationPublisher.PublishAsync([OAuthFiles], "pgsql", workspace.Root, TimeProvider.System, Token, TimeSpan.Zero)).ConfigureAwait(true);
         Assert.Equal("Another command is writing migrations. Try again when it has finished.", error.Message);
+    }
+
+    /// <summary>A file with the name of the folder refuses the write on every system, also for an administrator.</summary>
+    [Theory]
+    [InlineData("database/migrations", Folder)]
+    [InlineData("storage/framework", "storage/framework")]
+    public async Task ARefusedWriteNamesThePath(string blocked, string named)
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile(blocked, "");
+        var error = await Assert.ThrowsAsync<CommandFailedException>(() => PublishAsync(workspace.Root)).ConfigureAwait(true);
+        Assert.Equal($"Cannot write to '{Path.Combine(workspace.Root, named)}'. Check the rights and the free space.", error.Message);
+    }
+
+    /// <summary>A server can have the files of the application read-only, and the command changes nothing there.</summary>
+    [Fact]
+    public async Task WithoutANewMigrationNothingIsWritten()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile($"{Folder}/20260101000000_{Name}.sql", "select 1;");
+        workspace.WriteFile("storage/framework", "");
+        Assert.False(Assert.Single(await PublishAsync(workspace.Root).ConfigureAwait(true)).IsNew);
     }
 
     private static PackageSql OAuthFiles => OAuthSql.Files.Single(static files => files.Driver == "pgsql");

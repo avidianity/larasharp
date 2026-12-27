@@ -82,11 +82,13 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
     /// <param name="cancellationToken">Stops the wait for another process that publishes.</param>
     /// <param name="packages">The packages whose migrations to write, or none for all packages.</param>
     /// <returns>Every migration of the packages, also those that the application had before.</returns>
-    /// <exception cref="InvalidDataException">A package that the application needs has no files for its database.</exception>
+    /// <exception cref="InvalidDataException">A package is not registered, or the application needs it and it has no files for its database.</exception>
     public Task<IReadOnlyList<PublishedMigration>> PublishAsync(string root, CancellationToken cancellationToken, params string[] packages)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(packages);
+        if (packages.FirstOrDefault(name => !IsRegistered(name)) is { } unknown)
+            throw PackageSql.NotRegistered(unknown);
         var chosen = packages.Length == 0 ? all : [.. all.Where(files => packages.Contains(files.Package, StringComparer.Ordinal))];
         return MigrationPublisher.PublishAsync(chosen, databases.CentralOptions.Driver, root, time ?? TimeProvider.System, cancellationToken);
     }
@@ -107,8 +109,11 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
     private PackageSql Find(string package, string driver)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(package);
-        return all.LastOrDefault(files => files.Package == package && files.Supports(driver)) ?? throw PackageSql.NoFiles(package, driver);
+        return all.LastOrDefault(files => files.Package == package && files.Supports(driver))
+            ?? throw (IsRegistered(package) ? PackageSql.NoFiles(package, driver) : PackageSql.NotRegistered(package));
     }
+
+    private bool IsRegistered(string package) => all.Any(files => files.Package == package);
 
     /// <summary>All packages with the same purpose share one source, because they share the second database.</summary>
     private DatabaseConnection Open(DatabaseConnectionOptions options, string purpose)

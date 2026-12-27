@@ -37,6 +37,11 @@ services.AddSingleton(new PackageSql("Acme.Shop", "acme", typeof(AcmeShopProvide
   It names its parameters, as in `@key`, and may leave out a parameter that its database does not need.
 - `Acme.Shop.Sql.acme.migrations.<number>_<name>.sql` is the resource name of a migration, and `migrations:publish` writes it into the application.
   Choose a name that no other package uses, because the command finds a migration by its name.
+  When it needs other commands than `migrate` afterwards, set `NextStep` to a sentence that names them.
+
+A forgotten parameter fails on PostgreSQL with `42703: column "key" does not exist`, because PostgreSQL then reads `@key` as an operator and a column.
+Create tables in a migration and not in a query, because `create table if not exists` can fail on PostgreSQL with `23505` when several processes start together.
+On PostgreSQL, `migrate` reports `Missing history triggers` for a table in the schema `public` without one, so add the trigger in the migration or create the table in a schema of your package.
 
 `PackageSqlFiles` runs the files of the driver that the connection has:
 
@@ -241,6 +246,7 @@ Call `MigrationRunner` directly or run CLI commands:
 - `make:migration <name> [--down]` creates a UTC timestamped SQL file under `database/migrations/<driver>` (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
 - `migrations:publish` writes the migrations of the installed packages that your application does not have yet.
   It finds a migration by its name, so a second run writes nothing, and it never changes a file that exists.
+  When it writes tenant migrations, run `tenant:install` and then `tenant:migrate`, because only `tenant:install` copies the history functions that they can need.
 - `migrate:status` lists applied batch numbers and pending files.
 - `migrate [--pretend] [--no-history-check] [--force]` runs pending migrations under an advisory lock and checks SHA-256 drift.
 - `migrate:rollback [--step=N] [--pretend] [--force]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.

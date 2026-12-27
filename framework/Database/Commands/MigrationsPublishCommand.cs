@@ -6,7 +6,7 @@ using Larasharp.Framework.Database.Migrations;
 
 namespace Larasharp.Framework.Database.Commands;
 
-/// <summary>Needs only the name of the driver, so it also runs before the application has a password for its database.</summary>
+/// <summary>Needs only the name of the driver and opens no connection, so it also runs before the database exists.</summary>
 [CommandSignature("migrations:publish", "Add the migrations of the installed packages.", Boots = false, SourceOnly = true)]
 internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICommand
 {
@@ -22,8 +22,9 @@ internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICom
             cancellationToken).ConfigureAwait(false);
         foreach (var migration in published)
             await output.WriteLineAsync(migration.Summary.AsMemory(), cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync((published.Any(static migration => migration.IsNew)
-            ? "Next, run 'migrate'."
-            : "There is nothing to publish.").AsMemory(), cancellationToken).ConfigureAwait(false);
+        var next = published.Where(static migration => migration.IsNew).Select(static migration => migration.NextStep)
+            .Distinct(StringComparer.Ordinal).DefaultIfEmpty("There is nothing to publish.");
+        foreach (var sentence in next)
+            await output.WriteLineAsync(sentence.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 }

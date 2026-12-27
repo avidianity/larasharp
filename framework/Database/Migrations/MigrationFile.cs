@@ -54,6 +54,18 @@ public sealed record MigrationFile(
     internal static string Create(string folder, string name, bool includeDown)
     {
         ValidateName(name);
+        try
+        {
+            return WriteNew(folder, name, includeDown);
+        }
+        catch (Exception error) when (WriteRefusal.Is(error))
+        {
+            throw WriteRefusal.Of(folder, error);
+        }
+    }
+
+    private static string WriteNew(string folder, string name, bool includeDown)
+    {
         Directory.CreateDirectory(folder);
         var file = new Clock().Now().ToString(Stamp, CultureInfo.InvariantCulture) + "_" + name + ".sql";
         var path = Path.Combine(folder, file);

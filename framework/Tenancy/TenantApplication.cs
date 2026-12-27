@@ -9,7 +9,12 @@ namespace Larasharp.Framework.Tenancy;
 internal sealed class TenantApplication(
     TenancyManager tenancy, TenancyOptions options, IHttpContextAccessor requests, ApplicationOptions? application = null) : IScopedApplication
 {
+    /// <summary>The install command also copies the history functions, which the migration of a package can need.</summary>
+    internal const string NextStep = "For the tenant migrations, run 'tenant:install' and then 'tenant:migrate'.";
+
     public string MigrationFolder => "database/tenant/migrations";
+
+    public string MigrationNextStep => NextStep;
 
     public string MigrateCommand => "tenant:migrate";
 

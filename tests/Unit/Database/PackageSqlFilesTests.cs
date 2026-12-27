@@ -62,6 +62,21 @@ public sealed class PackageSqlFilesTests
         Assert.Equal(Expected, Assert.Throws<InvalidDataException>(() => Files[0].On(manager.CentralConnection())).Message);
     }
 
+    [Fact]
+    public async Task APackageThatIsNotRegisteredIsNamed()
+    {
+        using var workspace = new TempWorkspace();
+        var manager = Open();
+        await using var managerLifetime = manager.ConfigureAwait(true);
+        var files = new PackageSqlFiles(manager, Files);
+        await using var filesLifetime = files.ConfigureAwait(true);
+        const string Expected = "Sample.Shopp is not registered. Register a PackageSql for it.";
+        Assert.Equal(Expected, Assert.Throws<InvalidDataException>(() => files.Central("Sample.Shopp")).Message);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => files.PublishAsync(workspace.Root, Token, "Sample.Shop", "Sample.Shopp"));
+        Assert.Equal(Expected, error.Message);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(workspace.Root));
+    }
+
     /// <summary>The application has the package, but selected something else.</summary>
     [Fact]
     public async Task CheckAndPublishIgnoreAPackageThatNobodySelected()

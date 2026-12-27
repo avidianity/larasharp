@@ -21,6 +21,7 @@ internal static class CellsSql
         {
             IsRequired = false,
             MigrationFolder = "database/tenant/migrations",
+            NextStep = TenantApplication.NextStep,
         };
 
     internal static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);

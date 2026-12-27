@@ -1,5 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.OAuth;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -46,6 +47,23 @@ public sealed class MakeMigrationDriverTests
         Assert.Equal(0, await kernel.RunAsync(["make:migration", "from_config_default"], output, error));
         Assert.Empty(error.ToString());
         Assert.True(File.Exists(Path.Combine(workspace.Root, "database", "migrations", "sqlite", output.ToString().Trim())));
+    }
+
+    /// <summary>The console hides the text of the system, so the error must name the folder itself.</summary>
+    [Theory]
+    [InlineData("make:migration", "orders")]
+    [InlineData("migrations:publish")]
+    public async Task ARefusedWriteNamesTheFolder(params string[] arguments)
+    {
+        using var fixture = new Fixture();
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "database"));
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "database", "migrations"), "", Token);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(static () => [new OAuthServiceProvider()])
+            .CreateConsole(fixture.Root).RunAsync(arguments, output, error);
+        Assert.Equal(1, exit);
+        Assert.Equal($"Cannot write to '{Path.Combine(fixture.Root, "database", "migrations", "pgsql")}'. Check the rights and the free space.", error.ToString().Trim());
     }
 
     [Fact]

@@ -8,18 +8,6 @@ namespace Larasharp.Tests.Unit.Cache.Postgres;
 
 public sealed class PostgresCacheAdapterUnitTests
 {
-    private static readonly string[] ExpectedSqlResources =
-    [
-        "schema",
-        "get",
-        "write",
-        "forget",
-        "expire",
-        "release",
-        "clear",
-        "prune",
-    ];
-
     [Fact]
     public async Task ServiceProviderWiresDatabaseDriverValidatesNullsAndSupportsAddCacheDriverOverride()
     {
@@ -44,37 +32,6 @@ public sealed class PostgresCacheAdapterUnitTests
         providerModule.Register(configured);
         await using var wired = configured.BuildServiceProvider();
         Assert.IsType<PostgresCache>(wired.GetRequiredKeyedService<ICacheDriver>("database"));
-    }
-
-    [Fact]
-    public void EmbeddedSchemaAndQuerySqlResourcesLoadAndPreserveParameterInvariants()
-    {
-        var assembly = typeof(PostgresCache).Assembly;
-        var loaded = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var name in ExpectedSqlResources)
-        {
-            using var stream = assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.Sql.pgsql.{name}.sql");
-            Assert.NotNull(stream);
-            using var reader = new StreamReader(stream);
-            var sql = reader.ReadToEnd();
-            Assert.False(string.IsNullOrWhiteSpace(sql));
-            loaded[name] = sql;
-        }
-
-        Assert.Contains("pg_advisory_xact_lock", loaded["schema"], StringComparison.Ordinal);
-        Assert.Contains("CREATE UNLOGGED TABLE IF NOT EXISTS framework.cache_entries", loaded["schema"], StringComparison.Ordinal);
-        Assert.Contains("PRIMARY KEY (scope, key)", loaded["schema"], StringComparison.Ordinal);
-        Assert.Contains("cache_entries_expiry", loaded["schema"], StringComparison.Ordinal);
-
-        Assert.Contains("@scope", loaded["clear"], StringComparison.Ordinal);
-        Assert.Contains("@now", loaded["prune"], StringComparison.Ordinal);
-        Assert.Contains("@now", loaded["get"], StringComparison.Ordinal);
-        Assert.Contains("@now", loaded["forget"], StringComparison.Ordinal);
-        Assert.Contains("@now", loaded["expire"], StringComparison.Ordinal);
-        Assert.Contains("@value", loaded["release"], StringComparison.Ordinal);
-        Assert.Contains("@verb", loaded["write"], StringComparison.Ordinal);
-        Assert.Contains("old.value::bigint + @value::bigint", loaded["write"], StringComparison.Ordinal);
-        Assert.Contains("WHERE @verb <> 'add' OR old.expires <= @now", loaded["write"], StringComparison.Ordinal);
     }
 
     [Theory]

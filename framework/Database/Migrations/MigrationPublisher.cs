@@ -28,10 +28,15 @@ internal static class MigrationPublisher
                 throw PackageSql.NoFiles(package.Key, driver);
         }
 
+        var migrations = chosen.SelectMany(static files => files.ListMigrations(), static (files, migration) => (Files: files, migration.Name, migration.File)).ToArray();
+        var existing = migrations.Select(migration => FindExisting(migration.Files, migration.Name, root)).OfType<PublishedMigration>().ToArray();
+        // Without anything to write, the command also works in folders that it may only read.
+        if (existing.Length == migrations.Length)
+            return existing;
+
         using var publishing = await LockAsync(root, patience ?? Patience, cancellationToken).ConfigureAwait(false);
-        return [.. from files in chosen
-                   from migration in files.ListMigrations()
-                   select Publish(files, migration.Name, migration.File, root, time.GetUtcNow())];
+        return [.. migrations.Select(migration => FindExisting(migration.Files, migration.Name, root)
+            ?? Publish(migration.Files, migration.Name, migration.File, root, time.GetUtcNow()))];
     }
 
     /// <summary>Finds the file of a migration, whatever its time is.</summary>
@@ -42,21 +47,39 @@ internal static class MigrationPublisher
             .FirstOrDefault(file => file.AsSpan(file.IndexOf('_', StringComparison.Ordinal) + 1).SequenceEqual($"{name}.sql"))
         : null;
 
+    private static string FolderOf(PackageSql files) => $"{files.MigrationFolder}/{files.Driver}";
+
+    private static PublishedMigration? FindExisting(PackageSql files, string name, string root) =>
+        Find(Path.Combine(root, FolderOf(files)), name) is { } file
+            ? new(FolderOf(files), file, IsNew: false, files.NextStep)
+            : null;
+
     private static PublishedMigration Publish(PackageSql files, string name, string source, string root, DateTimeOffset now)
     {
-        var folder = $"{files.MigrationFolder}/{files.Driver}";
-        var path = Directory.CreateDirectory(Path.Combine(root, folder)).FullName;
-        if (Find(path, name) is { } existing)
-            return new(folder, existing, IsNew: false);
-
         MigrationFile.ValidateName(name);
+        var folder = FolderOf(files);
+        var path = Path.Combine(root, folder);
+        var text = files.Read(source);
+        try
+        {
+            return new(folder, WriteFile(path, name, text, now), IsNew: true, files.NextStep);
+        }
+        catch (Exception error) when (WriteRefusal.Is(error))
+        {
+            throw WriteRefusal.Of(path, error);
+        }
+    }
+
+    private static string WriteFile(string path, string name, string text, DateTimeOffset now)
+    {
+        Directory.CreateDirectory(path);
         var file = $"{StampAfter(path, now)}_{name}.sql";
 
         // 'migrate' can run at the same moment. It ignores the first name, and the second one appears with the whole text.
         var unfinished = Path.Combine(path, $"{name}.sql.tmp");
-        File.WriteAllText(unfinished, files.Read(source));
+        File.WriteAllText(unfinished, text);
         File.Move(unfinished, Path.Combine(path, file));
-        return new(folder, file, IsNew: true);
+        return file;
     }
 
     /// <summary>Two migrations of the same second would run in the order of their names, and not in the order of their creation.</summary>
@@ -75,8 +98,18 @@ internal static class MigrationPublisher
     /// <summary>Lets one process at a time publish, because two would give the same migration two times and so two files.</summary>
     private static async Task<FileStream> LockAsync(string root, TimeSpan patience, CancellationToken cancellationToken)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(root, "storage", "framework")).FullName;
-        return await FileLock.TryAcquireAsync(Path.Combine(folder, "migrations.lock"), patience, cancellationToken).ConfigureAwait(false)
-            ?? throw new CommandFailedException("Another command is writing migrations. Try again when it has finished.");
+        var folder = Path.Combine(root, "storage", "framework");
+        FileStream? held;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            held = await FileLock.TryAcquireAsync(Path.Combine(folder, "migrations.lock"), patience, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (WriteRefusal.Is(error))
+        {
+            throw WriteRefusal.Of(folder, error);
+        }
+
+        return held ?? throw new CommandFailedException("Another command is writing migrations. Try again when it has finished.");
     }
 }

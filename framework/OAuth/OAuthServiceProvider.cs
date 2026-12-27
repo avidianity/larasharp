@@ -62,7 +62,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
         foreach (var files in OAuthSql.Files)
         {
             services.AddSingleton(provider => provider.GetService<IScopedApplication>() is { } application
-                ? files with { MigrationFolder = application.MigrationFolder }
+                ? files with { MigrationFolder = application.MigrationFolder, NextStep = application.MigrationNextStep }
                 : files);
         }
 
