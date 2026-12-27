@@ -177,7 +177,7 @@ public sealed class TelemetrySettingsTests
     [Theory]
     [InlineData("OTEL_ENABLED", "yes", "OTEL_ENABLED must be true or false.")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "not a uri", "OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute URL.")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "/relative", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "/relative", "OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute URL.")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "https://user:pass@example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.test/?key=value", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]

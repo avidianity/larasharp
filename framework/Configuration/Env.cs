@@ -87,7 +87,10 @@ public sealed class Env
         var text = OptionalString(key);
         if (text is null)
             return defaultValue;
-        return System.Uri.TryCreate(text, UriKind.Absolute, out var uri) ? uri : throw SettingsError.Of(key, "must be an absolute URL.");
+        // Only some systems read a bare path as a file URL.
+        return System.Uri.TryCreate(text, UriKind.Absolute, out var uri)
+            && (!uri.IsFile || text.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            ? uri : throw SettingsError.Of(key, "must be an absolute URL.");
     }
 
     /// <summary>Reads values that are separated by commas. An empty entry is left out, or kept so that a check can refuse it.</summary>
