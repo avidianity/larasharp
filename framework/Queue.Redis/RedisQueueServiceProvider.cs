@@ -18,8 +18,8 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
 
         // The locks of a Redis queue belong next to its jobs. For any other queue, a store that joins the push is better.
         services.AddAtomicStore(new AtomicStoreCandidate(
-            "redis", 1, provider => IsDefault(provider) ? FindReach(provider) : null, CreateAtomics));
-        services.AddAtomicStore(new AtomicStoreCandidate("redis", 4, FindReach, CreateAtomics));
+            1, provider => IsDefault(provider) ? FindReach(provider) : null, CreateAtomics));
+        services.AddAtomicStore(new AtomicStoreCandidate(4, FindReach, CreateAtomics));
     }
 
     private static bool IsDefault(IServiceProvider services) =>

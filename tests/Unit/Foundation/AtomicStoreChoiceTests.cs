@@ -35,7 +35,7 @@ public sealed class AtomicStoreChoiceTests
     public void AStoreOfTheApplicationWinsInEitherOrderOfRegistration()
     {
         var own = Store(StoreReach.Process);
-        var candidate = new AtomicStoreCandidate("shared", 1, _ => StoreReach.Everywhere, _ => Store(StoreReach.Everywhere));
+        var candidate = new AtomicStoreCandidate(1, _ => StoreReach.Everywhere, _ => Store(StoreReach.Everywhere));
         using var before = new ServiceCollection().AddSingleton<IAtomicStore>(own).AddAtomicStore(candidate).BuildServiceProvider();
         using var after = new ServiceCollection().AddAtomicStore(candidate).AddSingleton<IAtomicStore>(own).BuildServiceProvider();
 
@@ -94,7 +94,7 @@ public sealed class AtomicStoreChoiceTests
         var services = new ServiceCollection();
         foreach (var offer in offers)
         {
-            services.AddAtomicStore(new AtomicStoreCandidate(offer.Name, offer.Order, _ => offer.Reach, _ =>
+            services.AddAtomicStore(new AtomicStoreCandidate(offer.Order, _ => offer.Reach, _ =>
             {
                 created.Add(offer.Name);
                 return Store(offer.Reach!.Value);

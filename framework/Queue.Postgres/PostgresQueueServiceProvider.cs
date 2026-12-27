@@ -15,7 +15,7 @@ public sealed class PostgresQueueServiceProvider : IServiceProviderModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQueueBackend, PostgresQueueBackend>());
         services.AddAtomicStore(new AtomicStoreCandidate(
-            "job_atomics", 2,
+            2,
             provider => provider.GetService<NpgsqlDataSource>() is not null ? StoreReach.Everywhere : null,
             provider => new DatabaseAtomicStore(
                 provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<TimeProvider>())));

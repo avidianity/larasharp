@@ -39,7 +39,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         services.TryAddSingleton<QueueRouter>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAtomicStoreNeeds, QueueStoreNeeds>());
         services.AddAtomicStore(new AtomicStoreCandidate(
-            "memory", 6, _ => StoreReach.Process,
+            6, _ => StoreReach.Process,
             provider => new MemoryAtomicStore(provider.GetService<TimeProvider>() ?? TimeProvider.System)));
         services.AddSingleton(CreateQueueSetup);
         services.AddScoped(provider => new QueueManager(provider.GetRequiredService<QueueSetup>() with { Services = provider }));
