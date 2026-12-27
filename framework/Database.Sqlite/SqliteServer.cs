@@ -40,6 +40,7 @@ internal static class SqliteServer
             ? beside
             : beside with
             {
+                ModeSource = path,
                 ConnectionString = new SqliteConnectionStringBuilder(beside.ConnectionString)
                 {
                     DataSource = beside.Database,

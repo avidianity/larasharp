@@ -78,6 +78,10 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
             var pair = (RedisResult[])raw!;
             return new CacheEntry((string)pair[0]!, TimeSpan.FromMilliseconds((long)pair[1]));
         }
+        catch (RedisServerException error) when (error.Message.Contains("not an integer", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new FormatException(CacheOperation.InvalidCounter, error);
+        }
         catch (RedisServerException error) when (error.Message.Contains("overflow", StringComparison.OrdinalIgnoreCase))
         {
             throw new OverflowException("Cache counter overflow.", error);

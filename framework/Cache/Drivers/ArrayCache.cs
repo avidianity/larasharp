@@ -109,7 +109,15 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
         var value = operation.Value;
         if (operation.Verb == CacheVerb.Increment && current is not null)
         {
-            var sum = checked(long.Parse(current.Value, CultureInfo.InvariantCulture) + long.Parse(value, CultureInfo.InvariantCulture));
+            long sum;
+            try
+            {
+                sum = checked(long.Parse(current.Value, CultureInfo.InvariantCulture) + long.Parse(value, CultureInfo.InvariantCulture));
+            }
+            catch (FormatException error)
+            {
+                throw new FormatException(CacheOperation.InvalidCounter, error);
+            }
             value = sum.ToString(CultureInfo.InvariantCulture);
             lifetime = current.Remaining;
         }

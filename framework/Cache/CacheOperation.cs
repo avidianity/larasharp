@@ -3,6 +3,8 @@ namespace Larasharp.Framework.Cache;
 public sealed record CacheOperation(
     string Scope, string Key, CacheVerb Verb, string Value = "", TimeSpan? Lifetime = null, string? Expected = null)
 {
+    public const string InvalidCounter = "Cache counter is not an integer.";
+
     public bool IsData => Scope.StartsWith("data:", StringComparison.Ordinal);
 
     public void Validate()
@@ -23,6 +25,9 @@ public sealed record CacheOperation(
         if (!Lifetime.HasValue && Verb is CacheVerb.Put or CacheVerb.Add or CacheVerb.Replace)
             throw new ArgumentException("A write needs a lifetime.", nameof(Lifetime));
         if (Lifetime is { } ttl)
+        {
             ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(ttl, TimeSpan.FromDays(36500));
+        }
     }
 }

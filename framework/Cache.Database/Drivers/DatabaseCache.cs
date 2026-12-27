@@ -90,6 +90,11 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
                 ("expected", operation.Expected ?? ""), ("verb", operation.Verb.ToString())).ConfigureAwait(false);
             return entry?.Remaining <= TimeSpan.Zero ? null : entry;
         }
+        catch (DbException error) when (operation.Verb == CacheVerb.Increment &&
+            (error.SqlState == "22P02" || error.Message.Contains("NOT NULL constraint failed", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new FormatException(CacheOperation.InvalidCounter, error);
+        }
         catch (DbException error) when (error.SqlState == "22003" || error.Message.Contains("integer overflow", StringComparison.OrdinalIgnoreCase))
         {
             throw new OverflowException("Cache counter overflow.", error);

@@ -13,6 +13,7 @@ public sealed class SqliteDataSource : DbDataSource
     private readonly SqliteConnectionSettings settings;
     private readonly Lock journalGate = new();
     private readonly SqliteConnection? memorySentinel;
+    private string? modeSource;
     private int journalInitialized;
     private int disposed;
 
@@ -33,7 +34,7 @@ public sealed class SqliteDataSource : DbDataSource
     {
         var resolved = SqliteConnectionSettings.Resolve(options);
         if (resolved.FilePath is not null)
-            return new SqliteDataSource(resolved, memorySentinel: null);
+            return new SqliteDataSource(resolved, memorySentinel: null) { modeSource = options.ModeSource };
 
         var sentinel = new SqliteConnection(resolved.ConnectionString);
         try
@@ -156,11 +157,48 @@ public sealed class SqliteDataSource : DbDataSource
     internal void EnsureReadable()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (!OperatingSystem.IsWindows() && Volatile.Read(ref modeSource) is { } source && settings.FilePath is { } path)
+        {
+            lock (journalGate)
+            {
+                if (modeSource is not null)
+                {
+                    MatchPermissions(source, path);
+                    modeSource = null;
+                }
+            }
+        }
         if (settings.RequireExistingFile && settings.FilePath is not null && !File.Exists(settings.FilePath))
         {
             ClearPool();
             throw MigrationFailure.MarkSafe(
                 new FileNotFoundException($"SQLite database file '{settings.DisplayName}' does not exist. Run 'migrate' to create it."));
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void MatchPermissions(string source, string path)
+    {
+        var mode = File.Exists(source) ? File.GetUnixFileMode(source) : UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        // Create the file before SQLite opens it so even the first journal inherits the intended permissions.
+        using var file = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate,
+            Access = FileAccess.Write,
+            Share = FileShare.ReadWrite,
+            UnixCreateMode = mode,
+        });
+        File.SetUnixFileMode(file.SafeFileHandle, mode);
+        foreach (var suffix in new[] { "-wal", "-shm" })
+        {
+            try
+            {
+                File.SetUnixFileMode(path + suffix, mode);
+            }
+            catch (FileNotFoundException)
+            {
+                // The last connection removes these files.
+            }
         }
     }
 

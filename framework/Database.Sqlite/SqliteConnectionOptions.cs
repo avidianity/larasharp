@@ -8,6 +8,8 @@ namespace Larasharp.Framework.Database;
 /// <param name="Database">The path of the file, or <c>:memory:</c> for a database that lives only in this process.</param>
 public sealed record SqliteConnectionOptions(string Name, string Database) : DatabaseConnectionOptions(Name, DriverName)
 {
+    internal string? ModeSource { get; init; }
+
     internal const string DriverName = "sqlite";
 
     /// <summary>Gets the folder for a path that is not absolute, or null for the current folder.</summary>

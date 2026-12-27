@@ -32,9 +32,11 @@ The `array` driver uses `Microsoft.Extensions.Caching.Memory.MemoryCache` for in
 Use an independent `ArrayCache` per test.
 The `null` driver discards writes, returns misses and zero increments, and never grants locks.
 
-A custom cache driver receives a scoped key, a verb, a value, an optional lifetime and an optional expected value.
+A custom cache driver must declare its reach (process, machine or everywhere).
+It receives a scoped key, a verb, a value, an optional lifetime and an optional expected value.
 Return a `CacheEntry` with the value and remaining lifetime, or null for misses, rejected conditions and clears.
 The driver measures time, so an application clock cannot shorten a lease.
+A lifetime must be between one millisecond and 36,500 days.
 An increment preserves the end of a live window.
 Without a lifetime it never creates a counter.
 Only the owner can replace or release an entry by matching its current value.
@@ -52,7 +54,12 @@ The Redis store requires Redis 7.4 or newer with hash field expiration and scrip
 It keeps each data scope in one hash and each lock in its own key.
 Redis measures all lifetimes.
 The new key layout starts with an empty cache.
-Drain workers before upgrading so old and new workers never use different keys for the same lock.
+
+Redis lock keys changed, and PostgreSQL locks moved from `framework.cache_entries` to `framework.cache_locks`.
+Old and new processes can acquire the same lock simultaneously.
+For either store, stop all old web servers, workers and schedulers before starting any new process.
+For PostgreSQL, run `larasharp migrations:publish` and `larasharp migrate` before starting the web server, workers or scheduler.
+Grant the application login schema usage and SELECT, INSERT, UPDATE and DELETE on both cache tables.
 
 When `REDIS_CONNECTION` is set, inject `StackExchange.Redis.IDatabase` for application keys.
 It prefixes keys with `application:<APP_NAME>:<APP_ENV>:`.

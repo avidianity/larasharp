@@ -126,12 +126,58 @@ public sealed class CacheContractTests
         await VerifyAsync(new DatabaseCache(files)).ConfigureAwait(true);
     }, Token);
 
+    [DatabaseFact]
+    public Task AcquiredLockUsesLoggedTable() => TemplateDatabase.RunAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!, async database =>
+    {
+        var central = new CentralPostgres(database);
+        await using var lifetime = central.ConfigureAwait(true);
+        var store = new CacheStore(new DatabaseCache(central.Files), "test", () => DateTimeOffset.UtcNow);
+        var owner = await store.AcquireAsync("leader", Window).ConfigureAwait(true);
+        Assert.NotNull(owner);
+        using var query = central.Source.CreateCommand("""
+            select c.relpersistence::text from framework.cache_locks l
+            join pg_class c on c.oid = l.tableoid where l.key = 'leader' and l.value = $1
+            """);
+        query.Parameters.AddWithValue(owner);
+        Assert.Equal("p", await query.ExecuteScalarAsync(Token).ConfigureAwait(true));
+    }, Token);
+
+    [Fact]
+    public async Task SeparateFilesInheritPrivateMode()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "app.sqlite");
+            File.WriteAllBytes(path, []);
+            var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            File.SetUnixFileMode(path, mode);
+            var databases = new DatabaseManager(
+                new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
+                new SqliteConnectionOptions("default", path));
+            await using var lifetime = databases.ConfigureAwait(true);
+            var files = CentralPostgres.CreateFiles(databases);
+            await using var filesLifetime = files.ConfigureAwait(true);
+            await new DatabaseCache(files).InitializeAsync(Token);
+            var cache = Path.ChangeExtension(path, "cache.sqlite");
+            foreach (var file in new[] { cache, cache + "-wal", cache + "-shm" })
+                Assert.Equal(mode, File.GetUnixFileMode(file));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
     private static async Task VerifyAsync(ICacheDriver driver)
     {
         var id = Guid.NewGuid().ToString("N");
         var first = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch);
         var fast = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(5));
         var slow = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(-5));
+        await VerifyInvalidWritesAsync(driver, id).ConfigureAwait(true);
         var shortWindow = TimeSpan.FromSeconds(3);
         Assert.True(await first.AddAsync("claim", "one", shortWindow).ConfigureAwait(true));
         Assert.False(await fast.AddAsync("claim", "two", shortWindow).ConfigureAwait(true));
@@ -169,6 +215,26 @@ public sealed class CacheContractTests
             Assert.Null(await Run(CacheVerb.Increment, "-1").ConfigureAwait(true));
             Assert.Equal("1", (await Run(CacheVerb.Increment, "1", Window).ConfigureAwait(true))?.Value);
             Assert.Equal("1", (await Run(CacheVerb.Forget).ConfigureAwait(true))?.Value);
+        }
+    }
+
+    private static async Task VerifyInvalidWritesAsync(ICacheDriver driver, string id)
+    {
+        var scope = "data:" + id;
+        var failed = await Record.ExceptionAsync(() => driver.ExecuteAsync(
+            new(scope, "long", CacheVerb.Put, "value", TimeSpan.FromDays(2300 * 365)), Token)).ConfigureAwait(true);
+        Assert.Null(await driver.ExecuteAsync(new(scope, "long", CacheVerb.Get), Token).ConfigureAwait(true));
+        Assert.IsType<ArgumentOutOfRangeException>(failed);
+        foreach (var value in new[] { "abc", "1.5" })
+        {
+            await driver.ExecuteAsync(new(scope, "bad", CacheVerb.Put, value, Window), Token).ConfigureAwait(true);
+            foreach (var ttl in new TimeSpan?[] { null, Window })
+            {
+                var error = await Assert.ThrowsAsync<FormatException>(() => driver.ExecuteAsync(
+                    new(scope, "bad", CacheVerb.Increment, "1", ttl), Token)).ConfigureAwait(true);
+                Assert.Equal("Cache counter is not an integer.", error.Message);
+                Assert.Equal(value, (await driver.ExecuteAsync(new(scope, "bad", CacheVerb.Get), Token).ConfigureAwait(true))?.Value);
+            }
         }
     }
 }
