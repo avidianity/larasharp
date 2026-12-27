@@ -4,4 +4,3 @@
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | GetManifestResourceStream
-framework/Cache.Postgres/Drivers/PostgresCache.cs | Sql | GetManifestResourceStream

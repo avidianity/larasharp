@@ -7,8 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
-    <PackageReference Include="Npgsql" />
-    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Cache.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Cache.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

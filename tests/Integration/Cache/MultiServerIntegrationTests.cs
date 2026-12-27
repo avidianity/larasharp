@@ -8,6 +8,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Http;
 using Npgsql;
@@ -82,10 +83,10 @@ public sealed class MultiServerIntegrationTests
         await VerifyTwoHostsAsync(env, verifyConsoleHosts: false);
 
         // Verify cache outage preserves active maintenance state with real PostgreSQL.
-        var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        await using (source.ConfigureAwait(true))
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using (central.ConfigureAwait(true))
         {
-            var realPg = new PostgresCache(source);
+            var realPg = new PostgresCache(central.Files);
             await realPg.InitializeAsync();
             await VerifyOutagePreservesStateAsync(realPg, appName + ":outage", "Pg outage test");
         }
@@ -96,14 +97,14 @@ public sealed class MultiServerIntegrationTests
     public async Task CancellingRememberAsyncInsidePostgresTransactionFinishesPromptlyAndKeepsConnectionUsable()
     {
         var token = TestContext.Current.CancellationToken;
-        var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        await using (source.ConfigureAwait(true))
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using (central.ConfigureAwait(true))
         {
-            var pgCache = new PostgresCache(source);
+            var pgCache = new PostgresCache(central.Files);
             await pgCache.InitializeAsync();
             var store = new CacheStore(pgCache, "PgCancel:" + Guid.NewGuid().ToString("N")[..8], () => DateTimeOffset.UtcNow);
 
-            var connection = await source.OpenConnectionAsync(token);
+            var connection = await central.Source.OpenConnectionAsync(token);
             await using (connection.ConfigureAwait(true))
             {
                 var transaction = await connection.BeginTransactionAsync(token);

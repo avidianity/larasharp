@@ -1,88 +1,43 @@
 using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
-using Npgsql;
 
 namespace Larasharp.Framework.Cache.Drivers;
 
-public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInitializable
+/// <summary>Keeps the cache in the database of the application. An entry stays when the caller rolls back its transaction.</summary>
+/// <param name="files">The SQL files of the installed packages.</param>
+public sealed class PostgresCache(PackageSqlFiles files) : ICacheDriver, IInitializable
 {
-    private static readonly ConcurrentDictionary<string, string> Statements = new(StringComparer.Ordinal);
+    private readonly EmbeddedSql sql = files.Separate(PostgresCacheServiceProvider.Package, "cache");
 
     public async Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await DriverLifecycle.InitializeAsync(this, cancellationToken).ConfigureAwait(false);
-        using var command = source.CreateCommand(Sql("prune"));
-        command.Parameters.AddWithValue(now.ToUnixTimeMilliseconds());
-        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return await sql.ExecuteAsync("prune", cancellationToken, ("now", now.ToUnixTimeMilliseconds())).ConfigureAwait(false);
     }
 
     public Task InitializeAsync() => DriverLifecycle.InitializeAsync(this, CancellationToken.None);
 
-    Task IInitializable.InitializeAsync(CancellationToken cancellationToken) => InitializeAsync(cancellationToken);
-
-    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "SQL text is loaded from an embedded manifest resource.")]
-    private async Task InitializeAsync(CancellationToken cancellationToken)
-    {
-        var connection = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-        {
-            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await using (transaction.ConfigureAwait(false))
-            {
-                var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = Sql("schema");
-                await using (command.ConfigureAwait(false))
-                    await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
+    /// <remarks>PostgreSQL runs all statements of one file in one transaction, which holds the lock of the file until the table exists.</remarks>
+    Task IInitializable.InitializeAsync(CancellationToken cancellationToken) => sql.ExecuteAsync("schema", cancellationToken);
 
     public async Task<string?> ExecuteAsync(CacheOperation operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
         var query = Query(operation);
-        using var command = CreateCommand(query, operation);
-        var parameters = command.Parameters;
-        if (query is "write" or "release")
-        {
-            parameters.AddWithValue(operation.Value);
-        }
-
-        if (query == "write")
-        {
-            parameters.AddWithValue(operation.Until);
-            parameters.AddWithValue(operation.Verb);
-        }
-
-        var result = await command.ExecuteScalarAsync().ConfigureAwait(false);
-        if (query == "get" && result is DBNull)
-        {
-            using var cleanup = CreateCommand("expire", operation);
-            await cleanup.ExecuteNonQueryAsync().ConfigureAwait(false);
+        var values = await RunAsync(query, operation).ConfigureAwait(false);
+        if (values.Count == 0)
             return null;
-        }
-        return (string?)result;
+        if (query == "get" && values[0] is null)
+            await RunAsync("expire", operation).ConfigureAwait(false);
+        return values[0];
     }
 
-    private NpgsqlCommand CreateCommand(string query, CacheOperation operation)
-    {
-        var command = source.CreateCommand(Sql(query));
-        var parameters = command.Parameters;
-        parameters.AddWithValue(operation.Scope);
-        if (query != "clear")
-        {
-            parameters.AddWithValue(operation.Key);
-            parameters.AddWithValue(operation.Now);
-        }
-
-        return command;
-    }
+    private Task<List<string?>> RunAsync(string query, CacheOperation operation) =>
+        sql.ListAsync(query, static reader => reader.IsDBNull(0) ? null : reader.GetString(0), CancellationToken.None,
+            ("scope", operation.Scope), ("key", operation.Key), ("now", operation.Now),
+            ("value", operation.Value), ("until", operation.Until), ("verb", operation.Verb));
 
     private static string Query(CacheOperation operation) => operation.Verb switch
     {
@@ -90,11 +45,4 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
         "get" or "forget" or "release" or "clear" => operation.Verb,
         _ => throw new ArgumentException("Unknown cache operation.", nameof(operation)),
     };
-
-    private static string Sql(string name) => Statements.GetOrAdd(name, static resource =>
-    {
-        using var stream = typeof(PostgresCache).Assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.pgsql.{resource}.sql");
-        using var reader = new StreamReader(stream!);
-        return reader.ReadToEnd();
-    });
 }

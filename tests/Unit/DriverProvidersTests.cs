@@ -77,8 +77,9 @@ public sealed class DriverProvidersTests
     public async Task PostgresAndRedisCacheProvidersResolveKeyedDrivers()
     {
         var services = new ServiceCollection();
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
-        services.AddSingleton(dataSource);
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        central.AddTo(services);
         services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("Redis unavailable"));
         new PostgresCacheServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);

@@ -73,9 +73,9 @@ public sealed class MigrationTests
 
     private static async Task VerifyCacheAsync(string database)
     {
-        var source = NpgsqlDataSource.Create(database);
-        await using var lifetime = source.ConfigureAwait(true);
-        var backend = new PostgresCache(source);
+        var central = new CentralPostgres(database);
+        await using var lifetime = central.ConfigureAwait(true);
+        var backend = new PostgresCache(central.Files);
         await backend.InitializeAsync().ConfigureAwait(true);
         var cache = new CacheStore(backend, "reset-test", () => DateTimeOffset.UnixEpoch);
         await cache.PutAsync("survivor", "kept", TimeSpan.FromMinutes(5)).ConfigureAwait(true);

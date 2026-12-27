@@ -7,7 +7,6 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
-using Npgsql;
 using StackExchange.Redis;
 
 namespace Larasharp.Tests.Integration.Cache;
@@ -33,7 +32,9 @@ public sealed class CacheTests
         var services = new ServiceCollection();
         services.AddSingleton(fixture.Config);
         services.AddSingleton(fixture.Clock);
-        services.AddSingleton(_ => NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!));
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        central.AddTo(services);
         var module = new CacheServiceProvider();
         module.Register(services);
         new PostgresCacheServiceProvider().Register(services);
@@ -52,8 +53,9 @@ public sealed class CacheTests
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseContract()
     {
-        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        var backend = new PostgresCache(source);
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var backend = new PostgresCache(central.Files);
         await backend.InitializeAsync();
         await Contract(backend);
         var scope = Guid.NewGuid().ToString();
@@ -73,10 +75,10 @@ public sealed class CacheTests
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
-            var source = NpgsqlDataSource.Create(database);
-            await using (source.ConfigureAwait(true))
+            var central = new CentralPostgres(database);
+            await using (central.ConfigureAwait(true))
             {
-                var backend = new PostgresCache(source);
+                var backend = new PostgresCache(central.Files);
                 Assert.Equal(0, await backend.PruneAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken).ConfigureAwait(true));
             }
         },
@@ -88,26 +90,45 @@ public sealed class CacheTests
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
-            var source = NpgsqlDataSource.Create(database);
-            await using (source.ConfigureAwait(true))
+            var central = new CentralPostgres(database);
+            await using (central.ConfigureAwait(true))
             {
-                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(source).InitializeAsync())).ConfigureAwait(true);
+                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(central.Files).InitializeAsync())).ConfigureAwait(true);
             }
         },
         TestContext.Current.CancellationToken);
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public async Task DatabaseEntryStaysWhenTheCallerRollsBack()
+    {
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var cache = new CacheStore(new PostgresCache(central.Files), Guid.NewGuid().ToString(), () => DateTimeOffset.UnixEpoch);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => central.Databases.CentralConnection().TransactionAsync<bool>(async _ =>
+        {
+            await cache.PutAsync("key", "value", TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            throw new InvalidOperationException("roll back");
+        }, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal("value", await cache.GetAsync("key"));
+        await cache.ClearAsync();
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseForgetRemovesExpiredRow()
     {
-        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        var backend = new PostgresCache(source);
+        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var backend = new PostgresCache(central.Files);
         var scope = Guid.NewGuid().ToString();
         var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
         await cache.PutAsync("stale", "value", TimeSpan.FromSeconds(1));
         var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
         Assert.False(await later.ForgetAsync("stale"));
-        using var count = source.CreateCommand("SELECT COUNT(*) FROM framework.cache_entries WHERE scope = $1 AND key = $2");
+        using var count = central.Source.CreateCommand("SELECT COUNT(*) FROM framework.cache_entries WHERE scope = $1 AND key = $2");
         count.Parameters.AddWithValue("data:" + scope);
         count.Parameters.AddWithValue("stale");
         Assert.Equal(0L, (long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!);

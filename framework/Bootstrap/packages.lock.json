@@ -249,8 +249,8 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Cache": "[0.4.0, )",
-          "Larasharp.Foundation": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )"
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )"
         }
       },
       "larasharp.cache.redis": {

@@ -1,7 +1,7 @@
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
-using Npgsql;
+using Larasharp.Tests.Support.Database;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache.Postgres;
@@ -38,8 +38,9 @@ public sealed class PostgresCacheAdapterUnitTests
         await using (var broken = unconfigured.BuildServiceProvider())
             Assert.Throws<InvalidOperationException>(() => broken.GetRequiredKeyedService<ICacheDriver>("database"));
 
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=cache_test;Username=test");
-        var configured = new ServiceCollection().AddSingleton(dataSource);
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var configured = central.AddTo(new ServiceCollection());
         providerModule.Register(configured);
         await using var wired = configured.BuildServiceProvider();
         Assert.IsType<PostgresCache>(wired.GetRequiredKeyedService<ICacheDriver>("database"));
@@ -52,7 +53,7 @@ public sealed class PostgresCacheAdapterUnitTests
         var loaded = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in ExpectedSqlResources)
         {
-            using var stream = assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.pgsql.{name}.sql");
+            using var stream = assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.Sql.pgsql.{name}.sql");
             Assert.NotNull(stream);
             using var reader = new StreamReader(stream);
             var sql = reader.ReadToEnd();
@@ -65,15 +66,15 @@ public sealed class PostgresCacheAdapterUnitTests
         Assert.Contains("PRIMARY KEY (scope, key)", loaded["schema"], StringComparison.Ordinal);
         Assert.Contains("cache_entries_expiry", loaded["schema"], StringComparison.Ordinal);
 
-        Assert.Contains("$1", loaded["clear"], StringComparison.Ordinal);
-        Assert.Contains("$1", loaded["prune"], StringComparison.Ordinal);
-        Assert.Contains("$3", loaded["get"], StringComparison.Ordinal);
-        Assert.Contains("$3", loaded["forget"], StringComparison.Ordinal);
-        Assert.Contains("$3", loaded["expire"], StringComparison.Ordinal);
-        Assert.Contains("$4", loaded["release"], StringComparison.Ordinal);
-        Assert.Contains("$6", loaded["write"], StringComparison.Ordinal);
-        Assert.Contains("old.value::bigint + $4::bigint", loaded["write"], StringComparison.Ordinal);
-        Assert.Contains("WHERE $6 <> 'add' OR old.expires <= $3", loaded["write"], StringComparison.Ordinal);
+        Assert.Contains("@scope", loaded["clear"], StringComparison.Ordinal);
+        Assert.Contains("@now", loaded["prune"], StringComparison.Ordinal);
+        Assert.Contains("@now", loaded["get"], StringComparison.Ordinal);
+        Assert.Contains("@now", loaded["forget"], StringComparison.Ordinal);
+        Assert.Contains("@now", loaded["expire"], StringComparison.Ordinal);
+        Assert.Contains("@value", loaded["release"], StringComparison.Ordinal);
+        Assert.Contains("@verb", loaded["write"], StringComparison.Ordinal);
+        Assert.Contains("old.value::bigint + @value::bigint", loaded["write"], StringComparison.Ordinal);
+        Assert.Contains("WHERE @verb <> 'add' OR old.expires <= @now", loaded["write"], StringComparison.Ordinal);
     }
 
     [Theory]
@@ -83,8 +84,9 @@ public sealed class PostgresCacheAdapterUnitTests
     [InlineData("")]
     public async Task ExecuteAsyncRejectsNullOperationUnknownVerbsAndPreCancelledPrune(string badVerb)
     {
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=cache_test;Username=test");
-        var cache = new PostgresCache(dataSource);
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var cache = new PostgresCache(central.Files);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => cache.ExecuteAsync(null!));
         await Assert.ThrowsAsync<ArgumentException>(() =>

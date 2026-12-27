@@ -5,7 +5,6 @@ using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Queue;
-using Npgsql;
 using StackExchange.Redis;
 using Xunit;
 
@@ -24,10 +23,10 @@ public sealed class UlidDriverRoundTripTests
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
-            var source = NpgsqlDataSource.Create(database);
-            await using (source.ConfigureAwait(true))
+            var central = new CentralPostgres(database);
+            await using (central.ConfigureAwait(true))
             {
-                var backend = new PostgresCache(source);
+                var backend = new PostgresCache(central.Files);
                 await backend.InitializeAsync().ConfigureAwait(true);
                 var store = new CacheStore(backend, "ulid-pg", () => DateTimeOffset.UtcNow);
                 var payload = new UlidCachePayload(Ulid.New(), Ulid.New());

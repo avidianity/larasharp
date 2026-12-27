@@ -1,1 +1,1 @@
-DELETE FROM framework.cache_entries WHERE expires <= $1
+DELETE FROM framework.cache_entries WHERE expires <= @now

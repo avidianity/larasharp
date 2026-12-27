@@ -78,8 +78,8 @@ internal static class PackageRules
     /// <summary>The packages that may need a database although not every application has one.</summary>
     private static readonly HashSet<string> DatabaseUsers = new(StringComparer.Ordinal)
     {
-        "Bootstrap", "Cache.Database", "Database.Postgres", "Database.Sqlite", "Notifications.Database", "OAuth", "Queue.Database",
-        "Queue.Postgres", "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router", "Testing",
+        "Bootstrap", "Cache.Database", "Cache.Postgres", "Database.Postgres", "Database.Sqlite", "Notifications.Database", "OAuth",
+        "Queue.Database", "Queue.Postgres", "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router", "Testing",
     };
 
     internal static bool IsKnown(string package) => Kinds.ContainsKey(package);

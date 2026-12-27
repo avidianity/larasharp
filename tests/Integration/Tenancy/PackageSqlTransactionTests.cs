@@ -94,6 +94,21 @@ public sealed class PackageSqlTransactionTests
         Assert.Equal(write, await WhereAsync(files.On(Package, manager.CentralConnection())).ConfigureAwait(true));
     }, TenancyWorkspace.Token);
 
+    /// <summary>The cache creates its table with a file of several statements, whose first one takes a lock for the transaction.</summary>
+    [DatabaseFact]
+    public Task AFileWithSeveralStatementsIsOneTransactionOnPostgres() => TemplateDatabase.RunFreshAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!, async database =>
+    {
+        var central = new CentralPostgres(database);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var half = new SqlAssembly(("pgsql.half", "create table half (id int); select 1 / 0;"), ("pgsql.find", "select to_regclass('half')::text"));
+        var files = new PackageSqlFiles(central.Databases, PackageSql.FindAll(Package, half, SqlAssembly.Prefix));
+        await using var filesLifetime = files.ConfigureAwait(true);
+        var sql = files.Separate(Package, "notes");
+
+        await Assert.ThrowsAsync<PostgresException>(() => sql.ExecuteAsync("half", TenancyWorkspace.Token)).ConfigureAwait(true);
+        Assert.Equal([true], await sql.ListAsync("find", static row => row.IsDBNull(0), TenancyWorkspace.Token).ConfigureAwait(true));
+    }, TenancyWorkspace.Token);
+
     private static async Task<(EmbeddedSql Central, EmbeddedSql Separate)> CreateAsync(PackageSqlFiles files)
     {
         var central = files.Central(Package);
