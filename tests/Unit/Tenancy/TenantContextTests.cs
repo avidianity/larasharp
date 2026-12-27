@@ -137,7 +137,8 @@ public sealed class TenantContextTests : IAsyncDisposable
     {
         using var listener = new ActivityListener
         {
-            ShouldListenTo = static _ => true,
+            // A listener counts for the whole process, and other tests check which sources somebody listens to.
+            ShouldListenTo = static source => source.Name == TenancyTelemetry.SourceName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
         };
         ActivitySource.AddActivityListener(listener);

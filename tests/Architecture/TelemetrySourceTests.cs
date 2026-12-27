@@ -17,7 +17,7 @@ namespace Larasharp.Tests.Architecture;
 /// <summary>A source that no package registers would never be exported, and nothing else would tell.</summary>
 public sealed class TelemetrySourceTests
 {
-    /// <summary>The error counter gets its meter from the container, so no static field has it.</summary>
+    /// <summary>The error counter gets its meter from the container, so no static field has it. Add the name of every other such meter here.</summary>
     private const string HttpMeter = "Larasharp.Http";
 
     [Fact]
