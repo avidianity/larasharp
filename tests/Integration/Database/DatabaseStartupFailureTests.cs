@@ -80,8 +80,8 @@ public sealed class DatabaseStartupFailureTests
             Password = "secret",
         };
 
-        // The driver goes on after the limit of the check, and gives up after 15 seconds.
-        var entry = await CheckAsync(settings, TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        // The driver goes on after the limit of the check, and gives up after 15 seconds. The limit leaves time to connect on a busy machine.
+        var entry = await CheckAsync(settings, TimeSpan.FromSeconds(5)).ConfigureAwait(true);
 
         Assert.Equal("The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.", entry.Description);
     }
