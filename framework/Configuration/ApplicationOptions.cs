@@ -14,19 +14,16 @@ public sealed class ApplicationOptions
         App = values.ReadApp();
         Cookies = values.ReadCookies(App.Environment);
         Encryption = values.ReadEncryption();
-        Database = values.ReadDatabase(basePath);
-        DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = new(values.Get("QUEUE_CONNECTION"));
         Cache = new(values.Get("CACHE_STORE"));
         Hashing = values.ReadHashing();
-        ValidateDatabase();
         if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Vars = new Env(Raw);
-        Settings = new SettingsStore(Raw);
+        Settings = new SettingsStore(Raw, basePath);
         Services = FrozenDictionary<string, object?>.Empty;
         Custom = FrozenDictionary<string, object?>.Empty;
     }
@@ -37,12 +34,9 @@ public sealed class ApplicationOptions
         App = builder.App with { Instance = source.App.Instance };
         Cookies = builder.Cookies;
         Encryption = builder.Encryption;
-        Database = builder.Database;
-        DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = builder.Queue;
         Cache = builder.Cache;
         Hashing = builder.Hashing;
-        ValidateDatabase();
         RedisConnection = builder.RedisConnection;
         RateLimits = builder.RateLimits;
         Raw = source.Raw;
@@ -51,35 +45,6 @@ public sealed class ApplicationOptions
         Settings = builder.Settings;
         Services = builder.Services.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Only the driver of a third party knows which settings it needs, so choosing it is enough.</summary>
-    private static bool IsDatabaseConfigured(DatabaseOptions database) => database.Driver switch
-    {
-        "sqlite" => !string.IsNullOrWhiteSpace(database.Database),
-        DatabaseEnvironmentReader.DefaultDriver => database.Password.Reveal() is not ("" or "change-me"),
-        _ => true,
-    };
-
-    private void ValidateDatabase()
-    {
-        var isSqlite = string.Equals(Database.Driver, "sqlite", StringComparison.Ordinal);
-        if (!DatabaseConfigured && (App.Environment == "production" || Cache.Store == "database" || Queue.Connection == "database"))
-        {
-            var setting = isSqlite ? "DB_DATABASE" : "DB_PASSWORD";
-            throw isSqlite || Database.Password.IsEmpty ? SettingsError.Missing(setting) : SettingsError.Example(setting);
-        }
-
-        if (isSqlite)
-            ValidateSqlite();
-    }
-
-    private void ValidateSqlite()
-    {
-        if (Database.ReadHosts.Count > 0)
-            throw SafeConfigError("DB_READ_HOSTS is not supported by the sqlite database driver.");
-        if (!string.IsNullOrWhiteSpace(Database.SslMode))
-            throw SafeConfigError("DB_SSLMODE is not supported by the sqlite database driver.");
     }
 
     /// <summary>A value stays masked when at least one reader treated it as a secret.</summary>
@@ -102,12 +67,10 @@ public sealed class ApplicationOptions
     }
 
     public string FileName { get; }
-    public bool DatabaseConfigured { get; }
     public Secret? RedisConnection { get; }
     public AppOptions App { get; }
     public CookieDefaultsOptions Cookies { get; }
     public EncryptionOptions Encryption { get; }
-    public DatabaseOptions Database { get; }
     public QueueOptions Queue { get; }
     public CacheOptions Cache { get; }
     public HashingOptions Hashing { get; }
@@ -159,7 +122,7 @@ public sealed class ApplicationOptions
     public static ApplicationOptions LoadLocalDefaults(string root)
     {
         var options = Read(SamplePath(root), overrides: null);
-        if (options.App.Environment != "local" || options.DatabaseConfigured)
+        if (options.App.Environment != "local")
             throw new InvalidDataException("APP_ENV");
         return options;
     }

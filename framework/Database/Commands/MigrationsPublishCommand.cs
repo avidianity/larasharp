@@ -12,7 +12,8 @@ internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICom
 {
     public async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
-        var driver = services.GetRequiredService<ApplicationOptions>().Database.Driver;
+        var database = services.GetRequiredService<DatabaseOptions>();
+        var driver = database.ResolveDriverName(services) ?? "";
         services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driver);
         var published = await MigrationPublisher.PublishAsync(
             [.. services.GetServices<PackageSql>()],

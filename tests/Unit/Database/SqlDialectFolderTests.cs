@@ -221,7 +221,7 @@ public sealed class SqlDialectFolderTests
                 "OTEL_ENABLED=false",
                 "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
             var loaded = ApplicationOptions.Load(Path.Combine(ws.Root, ".env"));
-            Assert.Equal("sqlite", loaded.Database.Driver);
+            Assert.Equal("sqlite", loaded.Settings.Get<DatabaseOptions>().Driver);
         }
     }
 

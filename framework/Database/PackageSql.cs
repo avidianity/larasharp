@@ -24,7 +24,7 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     private const string Tables = "migrations.";
 
     /// <summary>Gets the name of the driver.</summary>
-    public string Driver { get; init; } = DatabaseOptions.NormalizeDriver(Driver);
+    public string Driver { get; init; } = DatabaseOptions.NormalizeDriverName(Driver);
 
     /// <summary>Gets the folder where <c>migrations:publish</c> writes the tables, relative to the application and without the driver.</summary>
     public string MigrationFolder { get; init; } = CentralFolder;
@@ -74,7 +74,7 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     /// <summary>Runs the files on connections that the caller opens.</summary>
     internal EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) => new(this, driver, open);
 
-    internal bool Supports(string driver) => DatabaseOptions.NormalizeDriver(driver) == Driver;
+    internal bool Supports(string driver) => DatabaseOptions.NormalizeDriverName(driver) == Driver;
 
     /// <summary>Gives the text of one file.</summary>
     internal string Read(string name)

@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 
@@ -36,8 +37,8 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         catch (Exception error) when (InstalledDatabaseDrivers.IsSettingsProblem(error))
         {
         }
-        var configured = options is null ? ReadEnvironmentDriver() : options.Database.Driver;
-        return RequireInstalled(configured ?? DatabaseEnvironmentReader.DefaultDriver, options);
+        var configured = options is null ? ReadEnvironmentDriver() : options.Settings.Get<DatabaseOptions>().Driver;
+        return RequireInstalled(configured, options);
     }
 
     private string? ReadEnvironmentDriver()
@@ -64,14 +65,15 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
     private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
-    private string RequireInstalled(string raw, ApplicationOptions? options)
+    private string RequireInstalled(string? raw, ApplicationOptions? options)
     {
-        var normalized = DatabaseOptions.NormalizeDriver(raw);
-        var installed = InstalledDatabaseDrivers.Names(Definition, options);
-        if (!installed.Contains(normalized, StringComparer.Ordinal))
+        var (installed, fallback) = InstalledDatabaseDrivers.Discover(Definition, options);
+        var selected = string.IsNullOrWhiteSpace(raw) ? fallback : raw;
+        var normalized = selected is null ? "" : DatabaseOptions.NormalizeDriverName(selected);
+        if (string.IsNullOrWhiteSpace(normalized) || !installed.Contains(normalized, StringComparer.Ordinal))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Database driver '{raw}' is not registered. Set DB_CONNECTION to one of: {string.Join(", ", installed)}."));
+                $"Database driver '{raw ?? ""}' is not registered. Set DB_CONNECTION to one of: {string.Join(", ", installed)}."));
         }
         return normalized;
     }

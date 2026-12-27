@@ -1,4 +1,4 @@
-using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Migrations;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -7,9 +7,9 @@ namespace Larasharp.Framework.Tenancy.Cells;
 /// <summary>Finds the migrations of the application.</summary>
 internal static class CellMigrations
 {
-    internal static void RequirePostgres(ApplicationOptions options)
+    internal static void RequirePostgres(DatabaseOptions database, IServiceProvider services)
     {
-        if (options.Database.Driver != CellsSql.Driver)
+        if (database.ResolveDriverName(services) != CellsSql.Driver)
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
     }
 

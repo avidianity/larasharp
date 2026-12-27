@@ -1,42 +1,105 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Reads the settings of the PostgreSQL driver.</summary>
-internal static class PostgresSettings
+/// <summary>The settings of the PostgreSQL database driver.</summary>
+public sealed record PostgresSettings : ISettings<PostgresSettings>
 {
     private const int DefaultPort = 5432;
     private const string ExamplePassword = "change-me";
 
-    internal static PostgresConnectionOptions Read(Env env, string connection)
+    /// <inheritdoc />
+    public static string Section => "database.pgsql";
+
+    public string Host { get; init; } = "";
+    public int Port { get; init; } = DefaultPort;
+    public string Database { get; init; } = "";
+    public string Username { get; init; } = "";
+    public Secret Password { get; init; } = new("");
+    public IReadOnlyList<string> ReadHosts { get; init; } = [];
+    public bool Sticky { get; init; } = true;
+    public string? SslMode { get; init; }
+    public int? CommandTimeoutSeconds { get; init; }
+    public int? MaxPoolSize { get; init; }
+
+    /// <summary>Gets a value indicating whether a non-example password is set.</summary>
+    public bool IsConfigured => Password.Reveal() is not ("" or ExamplePassword);
+
+    /// <inheritdoc />
+    public static PostgresSettings Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
-        ArgumentException.ThrowIfNullOrWhiteSpace(connection);
-        var password = env.OptionalSecret("DB_PASSWORD") ?? throw SettingsError.Missing("DB_PASSWORD");
-        if (password.Reveal() == ExamplePassword)
-            throw SettingsError.Example("DB_PASSWORD");
-        return new PostgresConnectionOptions(
-            connection,
-            Required(env, "DB_HOST"),
-            Number(env, "DB_PORT", 1, 65535) ?? DefaultPort,
-            Required(env, "DB_DATABASE"),
-            Required(env, "DB_USERNAME"),
-            password)
+        return new()
         {
+            Host = env.String("DB_HOST", ""),
+            Port = env.Int("DB_PORT", DefaultPort),
+            Database = env.String("DB_DATABASE", ""),
+            Username = env.String("DB_USERNAME", ""),
+            Password = env.Secret("DB_PASSWORD"),
             ReadHosts = env.List("DB_READ_HOSTS"),
-            Sticky = env.Bool("DB_STICKY", true),
+            Sticky = env.Bool("DB_STICKY", defaultValue: true),
             SslMode = env.OptionalString("DB_SSLMODE"),
-            CommandTimeoutSeconds = Number(env, "DB_TIMEOUT", 0, 3600),
-            MaxPoolSize = Number(env, "DB_MAX_POOL_SIZE", 1, 10000),
+            CommandTimeoutSeconds = env.OptionalInt("DB_TIMEOUT"),
+            MaxPoolSize = env.OptionalInt("DB_MAX_POOL_SIZE"),
         };
     }
 
-    private static string Required(Env env, string key) => env.OptionalString(key) ?? throw SettingsError.Missing(key);
-
-    private static int? Number(Env env, string key, int minimum, int maximum) => env.OptionalInt(key) switch
+    /// <summary>Checks ranges and required PostgreSQL settings when this driver is selected.</summary>
+    public void Check(IServiceProvider services)
     {
-        null => null,
-        { } value when value >= minimum && value <= maximum => value,
-        _ => throw SettingsError.Of(key, $"must be a number from {minimum} to {maximum}."),
-    };
+        ArgumentNullException.ThrowIfNull(services);
+        var database = services.GetService<DatabaseOptions>();
+        var selected = database?.ResolveDriverName(services);
+        if (selected != PostgresConnectionOptions.DriverName)
+            return;
+
+        CheckRanges();
+        if (IsConfigured || DatabaseOptions.IsRequired(services))
+            CheckRequired();
+    }
+
+    /// <summary>Creates connection options after checking required values and ranges.</summary>
+    public PostgresConnectionOptions ToConnectionOptions(string connection = "default")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connection);
+        CheckRequired();
+        CheckRanges();
+        return new PostgresConnectionOptions(connection, Host, Port, Database, Username, Password)
+        {
+            ReadHosts = ReadHosts,
+            Sticky = Sticky,
+            SslMode = SslMode,
+            CommandTimeoutSeconds = CommandTimeoutSeconds,
+            MaxPoolSize = MaxPoolSize,
+        };
+    }
+
+    internal static PostgresConnectionOptions Read(Env env, string connection) =>
+        Read(env).ToConnectionOptions(connection);
+
+    private void CheckRequired()
+    {
+        if (Password.IsEmpty)
+            throw SettingsError.Missing("DB_PASSWORD");
+        if (Password.Reveal() == ExamplePassword)
+            throw SettingsError.Example("DB_PASSWORD");
+        if (string.IsNullOrWhiteSpace(Host))
+            throw SettingsError.Missing("DB_HOST");
+        if (string.IsNullOrWhiteSpace(Database))
+            throw SettingsError.Missing("DB_DATABASE");
+        if (string.IsNullOrWhiteSpace(Username))
+            throw SettingsError.Missing("DB_USERNAME");
+    }
+
+    private void CheckRanges()
+    {
+        if (Port is < 1 or > 65535)
+            throw SettingsError.Of("DB_PORT", "must be a number from 1 to 65535.");
+        if (CommandTimeoutSeconds is < 0 or > 3600)
+            throw SettingsError.Of("DB_TIMEOUT", "must be a number from 0 to 3600.");
+        if (MaxPoolSize is < 1 or > 10000)
+            throw SettingsError.Of("DB_MAX_POOL_SIZE", "must be a number from 1 to 10000.");
+    }
 }

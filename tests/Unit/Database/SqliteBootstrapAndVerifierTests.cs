@@ -42,19 +42,21 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     {
         var env = BaseSqliteEnv();
         var options = ApplicationOptions.FromEnvironment(env);
-        Assert.True(options.DatabaseConfigured);
-        Assert.Equal("sqlite", options.Database.Driver);
-        Assert.Equal("database/app.sqlite", options.Database.Database);
-        Assert.True(options.Database.ForeignKeys);
-        Assert.Equal(5000, options.Database.BusyTimeoutMilliseconds);
-        Assert.Equal("WAL", options.Database.JournalMode);
-        Assert.Equal("NORMAL", options.Database.Synchronous);
+        var db = options.Settings.Get<DatabaseOptions>();
+        var sqlite = options.Settings.Get<SqliteSettings>();
+        Assert.True(sqlite.IsConfigured);
+        Assert.Equal("sqlite", db.Driver);
+        Assert.Equal("database/app.sqlite", sqlite.Database);
+        Assert.True(sqlite.ForeignKeys);
+        Assert.Equal(5000, sqlite.BusyTimeoutMilliseconds);
+        Assert.Equal("wal", sqlite.JournalMode);
+        Assert.Equal("normal", sqlite.Synchronous);
 
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_READ_HOSTS", "replica")));
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SSLMODE", "Require")));
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_JOURNAL_MODE", "BOGUS")));
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")));
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")));
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_READ_HOSTS", "replica")).Settings.Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SSLMODE", "Require")).Settings.Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_JOURNAL_MODE", "BOGUS")).Settings.Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")).Settings.Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")).Settings.Get<SqliteSettings>().ToConnectionOptions());
 
         Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Cache.Store);
 
@@ -381,7 +383,8 @@ public sealed partial class SqliteBootstrapAndVerifierTests
             .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.Ordinal));
         var services = new ServiceCollection();
         services.AddLogging();
-        new DatabaseServiceProvider(prodOptions).Register(services);
+        new ConfigurationServiceProvider(prodOptions).Register(services);
+        new DatabaseServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(false);

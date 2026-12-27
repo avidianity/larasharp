@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
@@ -38,7 +37,7 @@ public sealed class DatabaseManager : IDatabaseManager
         ArgumentNullException.ThrowIfNull(drivers);
         ArgumentNullException.ThrowIfNull(defaultOptions);
         this.drivers = drivers.ToDictionary(
-            pair => DatabaseOptions.NormalizeDriver(pair.Key),
+            pair => DatabaseOptions.NormalizeDriverName(pair.Key),
             pair => pair.Value,
             StringComparer.Ordinal);
         CentralOptions = defaultOptions;
@@ -165,7 +164,7 @@ public sealed class DatabaseManager : IDatabaseManager
 
     private IDatabaseDriver ResolveDriver(string driverName)
     {
-        var normalized = DatabaseOptions.NormalizeDriver(driverName);
+        var normalized = DatabaseOptions.NormalizeDriverName(driverName);
         if (drivers is not null)
         {
             return drivers.TryGetValue(normalized, out var driver)

@@ -11,8 +11,6 @@ framework/Configuration/CacheOptions.cs | CacheOptions
 framework/Configuration/ConfigRepositorySeeder.cs | ConfigRepositorySeeder
 framework/Configuration/CookieDefaultsOptions.cs | CookieDefaultsOptions
 framework/Configuration/CookieEnvironmentReader.cs | CookieEnvironmentReader
-framework/Configuration/DatabaseEnvironmentReader.cs | DatabaseEnvironmentReader
-framework/Configuration/DatabaseOptions.cs | DatabaseOptions
 framework/Configuration/EncryptionEnvironmentReader.cs | EncryptionEnvironmentReader
 framework/Configuration/EncryptionOptions.cs | EncryptionOptions
 framework/Configuration/EnvironmentValues.cs | EnvironmentValues

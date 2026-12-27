@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Telemetry;
@@ -44,8 +45,6 @@ public sealed class OptionValidationTests
 
     [Theory]
     [InlineData("APP_ENV=preview")]
-    [InlineData("DB_PORT=65536")]
-    [InlineData("DB_PORT=invalid")]
     public void RejectsInvalidConfigurationAtLoad(string setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
@@ -53,6 +52,27 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName, $"\n{setting}\n");
         var failure = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
         Assert.Equal(setting.Split('=', 2)[0], failure.Message);
+    }
+
+    [Theory]
+    [InlineData("DB_PORT=65536", "DB_PORT must be a number from 1 to 65535.")]
+    [InlineData("DB_PORT=invalid", "DB_PORT must be a whole number.")]
+    public void RejectsInvalidPostgresPort(string setting, string message)
+    {
+        using var fixture = new Fixture();
+        File.AppendAllText(fixture.PathName, $"\n{setting}\n");
+        var options = ApplicationOptions.Load(fixture.PathName);
+        var failure = Assert.Throws<InvalidDataException>(() =>
+        {
+            var services = new ServiceCollection();
+            var config = new ConfigurationServiceProvider(options);
+            config.Register(services);
+            new DatabaseServiceProvider().Register(services);
+            new PostgresDatabaseServiceProvider().Register(services);
+            using var provider = services.BuildServiceProvider();
+            config.BootAsync(provider, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+        });
+        Assert.Equal(message, failure.Message);
     }
 
     [Theory]

@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 
 namespace Larasharp.Framework.Database;
@@ -43,24 +42,6 @@ public sealed record SqliteConnectionOptions(string Name, string Database) : Dat
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         return new SqliteConnectionOptions(name, "") { ConnectionString = connectionString };
-    }
-
-    /// <summary>Uses the database settings of an application.</summary>
-    public static SqliteConnectionOptions FromOptions(DatabaseOptions options, string name = "default")
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return new SqliteConnectionOptions(name, options.Database)
-        {
-            BasePath = options.BasePath,
-            DatabaseDirectory = options.DatabaseDirectory ?? DefaultDatabaseDirectory,
-            Sticky = options.Sticky,
-            ForeignKeys = options.ForeignKeys,
-            BusyTimeoutMilliseconds = options.BusyTimeoutMilliseconds,
-            CommandTimeoutSeconds = options.CommandTimeoutSeconds,
-            JournalMode = options.JournalMode,
-            Synchronous = options.Synchronous,
-        };
     }
 
     /// <summary>Refuses the settings of another driver, which a wrong connection name can give.</summary>

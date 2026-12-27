@@ -29,11 +29,18 @@ public sealed class SettingsStore
     internal bool Includes(string section) => selectedKeys is not null || SelectSection?.Invoke(section) != false;
 
     /// <summary>Creates a store that reads only these variables. A package uses it to test its settings without a host.</summary>
-    public SettingsStore(IReadOnlyDictionary<string, string> variables)
+    public SettingsStore(IReadOnlyDictionary<string, string> variables, string? basePath = null)
     {
         ArgumentNullException.ThrowIfNull(variables);
         raw = variables;
+        BasePath = basePath;
     }
+
+    /// <summary>Gets the folder of the loaded environment file, or null when loaded from memory.</summary>
+    public string? BasePath { get; }
+
+    /// <summary>Creates an environment reader over the raw variables of this store.</summary>
+    public Env CreateEnv() => new(raw);
 
     /// <summary>Gets the settings of one package.</summary>
     public T Get<T>()
@@ -69,7 +76,7 @@ public sealed class SettingsStore
     /// <summary>Copies the values, so that a change to the copy does not reach this store.</summary>
     internal SettingsStore Copy()
     {
-        var copy = new SettingsStore(raw);
+        var copy = new SettingsStore(raw, BasePath);
         lock (gate)
         {
             foreach (var (name, entry) in sections)

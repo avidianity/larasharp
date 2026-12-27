@@ -4,6 +4,7 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
@@ -69,11 +70,9 @@ internal static class MultiServerValidator
     private static void CheckCacheAndDatabase(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
     {
         CheckInstance(issues, "CACHE_STORE", services.GetKeyedService<ICacheDriver>(options.Cache.Store));
-        if (options.DatabaseConfigured)
-        {
-            var driver = DatabaseOptions.NormalizeDriver(options.Database.Driver);
+        var database = services.GetService<DatabaseOptions>();
+        if (database is not null && database.IsConfigured(services) && database.ResolveDriverName(services) is { } driver)
             CheckInstance(issues, "DB_CONNECTION", services.GetKeyedService<IDatabaseDriver>(driver));
-        }
     }
 
     private static void CheckHttp(IServiceProvider services, List<Issue> issues)

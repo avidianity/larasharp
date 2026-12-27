@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation;
@@ -16,5 +17,10 @@ public sealed class SqliteDatabaseServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<IDatabaseDriver, SqliteDatabaseDriver>(SqliteConnectionOptions.DriverName);
+        if (services.IncludesSettings<SqliteSettings>()
+            && services.Settings<DatabaseOptions>().Driver == SqliteConnectionOptions.DriverName)
+        {
+            services.AddSettings<SqliteSettings>();
+        }
     }
 }

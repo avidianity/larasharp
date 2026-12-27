@@ -32,6 +32,9 @@ internal sealed class DatabaseQueueBackend : IQueueBackend
 
     internal static StoreReach? Reach(IServiceProvider services)
     {
+        var databaseOptions = services.GetService<DatabaseOptions>();
+        if (databaseOptions is not null && !databaseOptions.IsConfigured(services))
+            return null;
         var databases = services.GetService<IDatabaseManager>();
         if (databases is null || !services.GetServices<PackageSql>().Concat(DatabaseQueueServiceProvider.Files)
             .Any(files => files.Package == DatabaseQueueServiceProvider.Package && files.Driver == databases.CentralOptions.Driver))

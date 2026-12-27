@@ -150,14 +150,25 @@ public sealed class RuntimeTests : IDisposable
     }
 
     [Fact]
-    public void ProductionRequiresDatabase()
+    public async Task ProductionRequiresDatabase()
     {
+        var token = TestContext.Current.CancellationToken;
         EnvironmentFile.Initialize(Root);
-        var content = File.ReadAllLines(PathName).Where(row => !row.StartsWith("DB_", StringComparison.Ordinal)).ToArray();
-        File.WriteAllLines(PathName, content);
-        Assert.False(EnvironmentFile.Load(Root).DatabaseConfigured);
-        File.WriteAllText(PathName, File.ReadAllText(PathName).Replace("APP_ENV=local", "APP_ENV=production", StringComparison.Ordinal));
-        Assert.Equal("DB_PASSWORD is required.", Assert.Throws<InvalidDataException>(() => EnvironmentFile.Load(Root)).Message);
+        var content = (await File.ReadAllLinesAsync(PathName, token)).Where(row => !row.StartsWith("DB_", StringComparison.Ordinal)).ToArray();
+        await File.WriteAllLinesAsync(PathName, content, token);
+        var localOptions = EnvironmentFile.Load(Root);
+        Assert.False(localOptions.Settings.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured);
+        var text = await File.ReadAllTextAsync(PathName, token);
+        await File.WriteAllTextAsync(PathName, text.Replace("APP_ENV=local", "APP_ENV=production", StringComparison.Ordinal), token);
+        var prodOptions = EnvironmentFile.Load(Root);
+        var services = new ServiceCollection();
+        var config = new ConfigurationServiceProvider(prodOptions);
+        config.Register(services);
+        new Larasharp.Framework.Database.DatabaseServiceProvider().Register(services);
+        new Larasharp.Framework.Database.PostgresDatabaseServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => config.BootAsync(provider, token));
+        Assert.Equal("DB_PASSWORD is required.", error.Message);
     }
 
     [Fact(DisplayName = "LS-009__downloads")]

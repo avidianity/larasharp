@@ -11,6 +11,7 @@ internal sealed class TenantDatabases(
     TenantSeeders seeders,
     PackageSqlFiles files,
     ApplicationOptions application,
+    DatabaseOptions database,
     IHostEnvironment environment,
     TimeProvider time)
 {
@@ -96,7 +97,7 @@ internal sealed class TenantDatabases(
             connection,
             application.App.Environment,
             Path.Combine(environment.ContentRootPath, "database", "tenant"),
-            MigrationOptions.Default with { RequireHistoryTriggers = application.Database.RequireHistoryTriggers },
+            MigrationOptions.Default with { RequireHistoryTriggers = database.RequireHistoryTriggers },
             seeders.All,
             cancellationToken);
 

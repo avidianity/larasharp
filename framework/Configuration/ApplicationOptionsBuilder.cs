@@ -15,7 +15,6 @@ public sealed class ApplicationOptionsBuilder
         App = source.App;
         Cookies = source.Cookies;
         Encryption = source.Encryption;
-        Database = source.Database;
         Queue = source.Queue;
         Cache = source.Cache;
         Hashing = source.Hashing;
@@ -33,7 +32,6 @@ public sealed class ApplicationOptionsBuilder
     public AppOptions App { get; set; }
     public CookieDefaultsOptions Cookies { get; set; }
     public EncryptionOptions Encryption { get; set; }
-    public DatabaseOptions Database { get; set; }
     public QueueOptions Queue { get; set; }
     public CacheOptions Cache { get; set; }
     public HashingOptions Hashing { get; set; }

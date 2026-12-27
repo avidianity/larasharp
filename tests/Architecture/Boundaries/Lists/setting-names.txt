@@ -9,4 +9,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.d
 framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.host is also database.host
 framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.port is also database.port
 framework/Configuration/ConfigRepositorySeeder.cs | database.default is also database.driver
+framework/Configuration/ConfigRepositorySeeder.cs | filesystems.default is also filesystem.disk
+framework/Configuration/ConfigRepositorySeeder.cs | filesystems.shared is also filesystem.shared
 framework/Configuration/ConfigRepositorySeeder.cs | queue.default is also queue.connection

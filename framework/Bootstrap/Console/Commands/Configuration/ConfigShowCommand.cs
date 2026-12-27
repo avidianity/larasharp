@@ -42,6 +42,8 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
     private static bool MatchesSection(string section, string filter) =>
         section.Equals(filter, StringComparison.OrdinalIgnoreCase)
         || section.StartsWith(filter + ".", StringComparison.OrdinalIgnoreCase)
+        || (filter.Equals("db", StringComparison.OrdinalIgnoreCase)
+            && (section.Equals("database", StringComparison.OrdinalIgnoreCase) || section.StartsWith("database.", StringComparison.OrdinalIgnoreCase)))
         || (filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && section == "jwt");
 
     private static List<KeyValuePair<string, string>> SelectEntries(ApplicationOptions options, string? filter)

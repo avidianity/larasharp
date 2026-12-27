@@ -34,10 +34,10 @@ public sealed class CellsRouterTenancyServiceProvider : IServiceProviderModule
         services.AddSingleton(settings);
         services.AddSingleton<IDatabaseManager>(static provider => new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { [CellsSql.Driver] = new PostgresDatabaseDriver() },
-            PostgresConnectionOptions.FromOptions(provider.GetRequiredService<RouterSettings>().Central)));
+            provider.GetRequiredService<RouterSettings>().Central));
         services.AddSingleton(new CellProcess(string.Empty, CellProcess.Router));
         services.AddSingleton(static provider => new CellDirectory(
-            provider.GetRequiredService<IDatabaseManager>(), provider.GetRequiredService<RouterSettings>().Central));
+            provider.GetRequiredService<IDatabaseManager>()));
         services.AddSingleton<RouteTable>();
         services.AddSingleton<RouterHeart>();
         services.AddHostedService(static provider => provider.GetRequiredService<RouterHeart>());

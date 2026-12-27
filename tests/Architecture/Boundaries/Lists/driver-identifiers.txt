@@ -17,6 +17,8 @@ framework/Bootstrap/FrameworkProviders.cs | RedisServiceProvider
 framework/Configuration/ApplicationOptions.cs | RedisConnection
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite
 framework/Configuration/ApplicationOptions.cs | isSqlite
+framework/Configuration/ApplicationOptionsBuilder.cs | AzureConnection
+framework/Configuration/ApplicationOptionsBuilder.cs | AzureContainer
 framework/Configuration/ApplicationOptionsBuilder.cs | RedisConnection
 framework/Configuration/ArgonOptions.cs | ArgonOptions
 framework/Configuration/BcryptOptions.cs | BcryptOptions

@@ -2,6 +2,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Telemetry;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Hosting;
@@ -31,7 +32,7 @@ public sealed class LoggingTests
         log.WithStatus(201);
         log.WithContext("unknown", 201);
         log.WithContext("operation", "local");
-        log.WithContext("credential", fixture.Config.Database.Password);
+        log.WithContext("credential", fixture.Config.Settings.Get<PostgresSettings>().Password);
         log.WithContext("requestBody", "payload");
         foreach (var severity in Enum.GetValues<Severity>())
             await log.WriteAsync(severity, "sample", token);

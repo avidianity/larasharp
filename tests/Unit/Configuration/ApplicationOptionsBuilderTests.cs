@@ -181,9 +181,9 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal("***", masked["services.stripe.webhook.secret"]);
 
         // Built-in nested keys are also seeded automatically.
-        Assert.Equal("pgsql", repo.String("database.default"));
         Assert.Equal("local", customized.Settings.Get<StorageOptions>().Disk);
         Assert.False(repo.Has("filesystems.default"));
         Assert.False(repo.Has("filesystem.disk"));
+        Assert.False(repo.Has("database.default"));
     }
 }

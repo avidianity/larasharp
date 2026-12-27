@@ -13,6 +13,10 @@ framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_PASSWORD
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
+framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY
+framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY #2
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
@@ -35,6 +39,12 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.driver
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.host
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.name
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.port
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.disk
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.shared
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.azure.container
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.local.url
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.shared
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.memory
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.threads
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.time
@@ -55,24 +65,6 @@ framework/Configuration/CookieEnvironmentReader.cs | ReadPath | COOKIE_PATH
 framework/Configuration/CookieEnvironmentReader.cs | ReadPath | COOKIE_PATH #2
 framework/Configuration/CookieEnvironmentReader.cs | ReadSameSite | COOKIE_SAME_SITE
 framework/Configuration/CookieEnvironmentReader.cs | ReadSameSite | COOKIE_SAME_SITE #2
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_BUSY_TIMEOUT
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_CONNECTION
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_DATABASE
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_FOREIGN_KEYS
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_HOST
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_JOURNAL_MODE
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_MAX_POOL_SIZE
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PASSWORD
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT #2
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_READ_HOSTS
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_REQUIRE_HISTORY_TRIGGERS
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SQLITE_DIR
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SSLMODE
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_TIMEOUT
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_MEMORY
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_THREADS
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_TIME

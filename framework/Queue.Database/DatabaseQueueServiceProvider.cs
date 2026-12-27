@@ -30,6 +30,8 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddKeyedSingleton(Connection, this);
+        services.AddSingleton(new DatabaseRequirement(static provider =>
+            provider.GetKeyedService<DatabaseQueueServiceProvider>(QueueServiceProvider.DefaultConnection(provider)) is not null));
         foreach (var files in Files)
             services.AddSingleton(provider => files with
             {

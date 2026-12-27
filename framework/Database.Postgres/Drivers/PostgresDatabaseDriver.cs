@@ -33,7 +33,12 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
     public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => PostgresSettings.Read(env, connection);
 
     /// <inheritdoc />
-    public DatabaseConnectionOptions FromOptions(DatabaseOptions options, string connection) => PostgresConnectionOptions.FromOptions(options, connection);
+    public bool IsConfigured(IServiceProvider services) => services.FindSettings<PostgresSettings>()?.IsConfigured == true;
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions ReadCentralSettings(IServiceProvider services, string connection, string basePath) =>
+        (services.FindSettings<PostgresSettings>() ?? throw new InvalidOperationException("No settings store is registered."))
+            .ToConnectionOptions(connection);
 
     /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) => StoreReach.Everywhere;

@@ -8,7 +8,6 @@ framework/Configuration/ConfigRepository.cs | Boolean | TryParse
 framework/Configuration/ConfigRepository.cs | Enum | >
 framework/Configuration/ConfigRepository.cs | Float | TryParse
 framework/Configuration/ConfigRepository.cs | Integer | TryParse
-framework/Configuration/DatabaseEnvironmentReader.cs | ReadOptionalNonNegative | TryParse
 framework/Configuration/EncryptionEnvironmentReader.cs | ReadPreviousKeys | Split
 framework/Configuration/EnvironmentValues.cs | Boolean | TryParse
 framework/Configuration/EnvironmentValues.cs | NonNegativeNumber | TryParse

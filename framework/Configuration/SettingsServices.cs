@@ -9,6 +9,21 @@ public static class SettingsServices
     /// <summary>Tells whether the host has settings. The host that only reads routes for the contract has none.</summary>
     public static bool HasSettings(this IServiceCollection services) => FindStore(services) is not null;
 
+    /// <summary>Tells whether the host has settings and includes the section of <typeparamref name="T"/>.</summary>
+    public static bool IncludesSettings<T>(this IServiceCollection services)
+        where T : class, ISettings<T> =>
+        FindStore(services)?.Includes(T.Section) == true;
+
+    /// <summary>Finds registered or stored settings of type <typeparamref name="T"/>, or null when absent.</summary>
+    public static T? FindSettings<T>(this IServiceProvider services)
+        where T : class, ISettings<T>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<T>()
+            ?? services.GetService<SettingsStore>()?.Get<T>()
+            ?? services.GetService<ApplicationOptions>()?.Settings.Get<T>();
+    }
+
     /// <summary>Reads settings while providers register.</summary>
     public static T Settings<T>(this IServiceCollection services)
         where T : class, ISettings<T> =>

@@ -210,7 +210,7 @@ public sealed partial class SharedHttpTests
             if (store == "redis")
                 new RedisServiceProvider(config).Register(services);
             else
-                new DatabaseServiceProvider(config).Register(services);
+                new DatabaseServiceProvider().Register(services);
             new BootstrapServiceProvider(config).Register(services);
             configure?.Invoke(services);
         });

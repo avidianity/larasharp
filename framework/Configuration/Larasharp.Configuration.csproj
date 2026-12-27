@@ -10,7 +10,6 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="dotenv.net" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
-    <InternalsVisibleTo Include="Larasharp.Database" />
     <InternalsVisibleTo Include="Larasharp.Encryption" />
     <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Queue.Redis" />

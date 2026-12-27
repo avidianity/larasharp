@@ -1,5 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.OAuth;
 using Larasharp.Tests.Support.Core;
 using Xunit;
@@ -37,9 +38,9 @@ public sealed class MakeMigrationDriverTests
             "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
 
         var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
-            .WithConfig((config, env) =>
-                config.Database = config.Database with { Driver = env.String("DB_CONNECTION", "sqlite") });
-        Assert.Equal("sqlite", definition.LoadConfiguration(workspace.Root).Database.Driver);
+            .WithConfig((config, _) =>
+                config.Settings.Change<DatabaseOptions>((database, env) => database with { Driver = env.String("DB_CONNECTION", "sqlite") }));
+        Assert.Equal("sqlite", definition.LoadConfiguration(workspace.Root).Settings.Get<DatabaseOptions>().Driver);
         var kernel = definition.CreateConsole(workspace.Root);
         using var output = new StringWriter();
         using var error = new StringWriter();
@@ -144,7 +145,7 @@ public sealed class MakeMigrationDriverTests
 
         var definition = Application.Configure();
         var options = definition.LoadConfiguration(workspace.Root);
-        Assert.Equal("sqlite", options.Database.Driver);
+        Assert.Equal("sqlite", options.Settings.Get<DatabaseOptions>().Driver);
 
         var kernel = definition.CreateConsole(workspace.Root);
         using var migrateOut = new StringWriter();

@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Database;
 
-public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServiceProviderModule, ICommandProvider
+public sealed class DatabaseServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <summary>The commands of this package, which are also known without settings.</summary>
     public static IReadOnlyList<CommandEntry> CommandEntries { get; } =
@@ -32,41 +32,42 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(DatabaseTelemetry.SourceName);
-        // The package of a driver asks for the selected driver when it registers itself.
-        services.TryAddSingleton(options);
-        if (!options.DatabaseConfigured)
-        {
-            // The driver refuses these settings, so a package that needs its SQL files names the setting to change.
-            services.AddSingleton(provider => new PackageSqlFiles(CreateManager(provider), provider.GetServices<PackageSql>()));
-            return;
-        }
-
-        services.AddSingleton(CreateManager);
-        services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
-        services.AddSingleton<PackageSqlFiles>();
-        services.AddScoped<IDatabaseConnection>(provider =>
+        services.AddSettings<DatabaseOptions>();
+        services.TryAddSingleton(CreateManager);
+        services.TryAddSingleton<IDatabaseManager>(static provider => provider.GetRequiredService<DatabaseManager>());
+        services.TryAddSingleton<PackageSqlFiles>();
+        services.TryAddScoped<IDatabaseConnection>(static provider =>
         {
             var connection = provider.GetRequiredService<IDatabaseManager>().CentralConnection();
             return DatabaseConnection.ScopeOf(connection);
         });
-        if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
-            services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
+        services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
     }
 
-    private DatabaseManager CreateManager(IServiceProvider provider)
+    private static DatabaseManager CreateManager(IServiceProvider provider)
     {
-        provider.CheckDriver<IDatabaseDriver>("DB_CONNECTION", options.Database.Driver);
-        var driver = provider.GetRequiredKeyedService<IDatabaseDriver>(options.Database.Driver);
-        var root = provider.GetService<IHostEnvironment>()?.ContentRootPath ?? Directory.GetCurrentDirectory();
-        return new DatabaseManager(provider, DatabaseSettings.Read(options, driver, "default", root));
+        var options = provider.GetRequiredService<DatabaseOptions>();
+        var driverName = options.ResolveDriverName(provider);
+        provider.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driverName ?? "");
+        var driver = provider.GetRequiredKeyedService<IDatabaseDriver>(driverName!);
+        var root = string.IsNullOrWhiteSpace(options.BasePath)
+            ? provider.GetService<IHostEnvironment>()?.ContentRootPath
+                ?? provider.GetService<SettingsStore>()?.BasePath
+                ?? Directory.GetCurrentDirectory()
+            : options.BasePath;
+        return new DatabaseManager(provider, driver.ReadCentralSettings(provider, "default", root));
     }
 
     /// <summary>Finds missing SQL files before the first request or job needs them.</summary>
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (options.DatabaseConfigured && services.GetServices<PackageSql>().Any(static files => files.IsRequired))
+        var options = services.GetService<DatabaseOptions>();
+        if ((options is null || options.IsConfigured(services))
+            && services.GetServices<PackageSql>().Any(static files => files.IsRequired))
+        {
             services.GetRequiredService<PackageSqlFiles>().Check();
+        }
         return Task.CompletedTask;
     }
 }

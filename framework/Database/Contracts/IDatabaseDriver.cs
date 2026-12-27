@@ -33,15 +33,21 @@ public interface IDatabaseDriver
     /// <param name="basePath">The folder of the application, for a path that is not absolute.</param>
     DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath);
 
-    /// <summary>
-    /// Takes the settings of the central connection from <see cref="ApplicationOptions.Database"/>, which code can change. The limits
-    /// of environment variables do not apply to them. The framework calls this only for a configured database, and otherwise lets
-    /// <see cref="ReadSettings"/> name the setting to change.
-    /// </summary>
-    /// <param name="options">The settings, with the folder of the application in <see cref="DatabaseOptions.BasePath"/>.</param>
+    /// <summary>Tells whether this driver has enough settings to open the central database.</summary>
+    bool IsConfigured(IServiceProvider services) => true;
+
+    /// <summary>Reads the settings of the central connection from registered driver settings or the environment.</summary>
+    /// <param name="services">The service provider holding registered settings.</param>
     /// <param name="connection">The name of the new connection.</param>
-    /// <returns>Null when the driver knows only <see cref="ReadSettings"/>, which then also gets these values as <c>DB_*</c>.</returns>
-    DatabaseConnectionOptions? FromOptions(DatabaseOptions options, string connection) => null;
+    /// <param name="basePath">The folder of the application, for a path that is not absolute.</param>
+    DatabaseConnectionOptions ReadCentralSettings(IServiceProvider services, string connection, string basePath)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var env = services.GetService<SettingsStore>()?.CreateEnv()
+            ?? services.GetService<ApplicationOptions>()?.Settings.CreateEnv()
+            ?? throw new InvalidOperationException("No settings store is registered.");
+        return ReadSettings(env, connection, basePath);
+    }
 
     /// <summary>Tells which processes can open the database.</summary>
     StoreReach ReachOf(DatabaseConnectionOptions options);

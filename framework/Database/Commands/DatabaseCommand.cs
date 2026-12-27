@@ -18,11 +18,14 @@ internal abstract class DatabaseCommand(IServiceProvider services) : ICommand
 
     public async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
-        var options = services.GetRequiredService<ApplicationOptions>();
-        services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", options.Database.Driver);
-        var driver = services.GetRequiredKeyedService<IDatabaseDriver>(options.Database.Driver);
+        var app = services.GetService<AppOptions>() ?? services.GetRequiredService<ApplicationOptions>().App;
+        var database = services.GetRequiredService<DatabaseOptions>();
+        var driverName = database.ResolveDriverName(services);
+        services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driverName ?? "");
+        var driver = services.GetRequiredKeyedService<IDatabaseDriver>(driverName!);
         var root = services.GetRequiredService<IHostEnvironment>().ContentRootPath;
-        var connection = DatabaseSettings.Read(options, driver, "migration", root);
+        var basePath = string.IsNullOrWhiteSpace(database.BasePath) ? root : database.BasePath;
+        var connection = driver.ReadCentralSettings(services, "migration", basePath);
         string result;
         try
         {
@@ -30,9 +33,9 @@ internal abstract class DatabaseCommand(IServiceProvider services) : ICommand
                 BuildArguments(CommandSignatureAttribute.Of(GetType()).Name, arguments),
                 connection,
                 driver,
-                options.App.Environment,
+                app.Environment,
                 Path.Combine(root, "database"),
-                MigrationOptions.Default with { RequireHistoryTriggers = options.Database.RequireHistoryTriggers },
+                MigrationOptions.Default with { RequireHistoryTriggers = database.RequireHistoryTriggers },
                 DiscoverSeeders(services.GetRequiredService<ApplicationAssembly>().Value),
                 cancellationToken).ConfigureAwait(false);
         }

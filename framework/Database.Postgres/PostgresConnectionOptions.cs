@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
 using Npgsql;
@@ -59,21 +58,6 @@ public sealed record PostgresConnectionOptions(string Name, string Host, int Por
             ConnectionString = connectionString,
             ReadConnectionString = readConnectionString,
             Sticky = sticky,
-        };
-    }
-
-    /// <summary>Uses the database settings of an application.</summary>
-    public static PostgresConnectionOptions FromOptions(DatabaseOptions options, string name = "default")
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return new PostgresConnectionOptions(name, options.Host, options.Port, options.Database, options.Username, options.Password)
-        {
-            ReadHosts = options.ReadHosts,
-            Sticky = options.Sticky,
-            SslMode = options.SslMode,
-            CommandTimeoutSeconds = options.CommandTimeoutSeconds,
-            MaxPoolSize = options.MaxPoolSize,
         };
     }
 

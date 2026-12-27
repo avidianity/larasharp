@@ -1,5 +1,6 @@
 using Larasharp.App.Config;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Configuration;
@@ -8,29 +9,39 @@ namespace Larasharp.Tests.Unit.Configuration;
 public sealed class StarterDatabaseConfigTests
 {
     [Fact]
-    public void KeepsEveryPostgresSetting() => AssertKept(
-        "DB_CONNECTION=pgsql DB_HOST=db.test DB_PORT=6543 DB_DATABASE=app DB_USERNAME=user DB_PASSWORD=pass",
-        "DB_READ_HOSTS=a.test,b.test DB_STICKY=false DB_SSLMODE=Require DB_TIMEOUT=7 DB_MAX_POOL_SIZE=8 DB_REQUIRE_HISTORY_TRIGGERS=false");
+    public void KeepsEveryPostgresSetting()
+    {
+        var store = Configure(
+            "DB_CONNECTION=pgsql DB_HOST=db.test DB_PORT=6543 DB_DATABASE=app DB_USERNAME=user DB_PASSWORD=pass",
+            "DB_READ_HOSTS=a.test,b.test DB_STICKY=false DB_SSLMODE=Require DB_TIMEOUT=7 DB_MAX_POOL_SIZE=8 DB_REQUIRE_HISTORY_TRIGGERS=false");
+
+        var database = store.Get<DatabaseOptions>();
+        var postgres = store.Get<PostgresSettings>();
+        Assert.Equal(("pgsql", false), (database.Driver, database.RequireHistoryTriggers));
+        Assert.Equal(("db.test", 6543, "app", "user", "pass"), (postgres.Host, postgres.Port, postgres.Database, postgres.Username, postgres.Password.Reveal()));
+        Assert.Equal(["a.test", "b.test"], postgres.ReadHosts);
+        Assert.Equal((false, "Require", 7, 8), (postgres.Sticky, postgres.SslMode, postgres.CommandTimeoutSeconds, postgres.MaxPoolSize));
+    }
 
     [Fact]
-    public void KeepsEverySqliteSetting() => AssertKept(
-        "DB_CONNECTION=sqlite DB_DATABASE=data/app.sqlite DB_FOREIGN_KEYS=false DB_BUSY_TIMEOUT=9",
-        "DB_JOURNAL_MODE=DELETE DB_SYNCHRONOUS=FULL DB_SQLITE_DIR=data/customers");
-
-    private static void AssertKept(string connection, string options)
+    public void KeepsEverySqliteSetting()
     {
-        var others = "APP_NAME=Test APP_ENV=local QUEUE_CONNECTION=sync CACHE_STORE=array FILESYSTEM_DISK=local "
-            + $"FILESYSTEM_URL=https://localhost/files/ FILESYSTEM_KEY={new string('a', 64)} "
-            + "LOG_CHANNEL=null LOG_STACK=daily LOG_LEVEL=info LOG_DAILY_DAYS=14 MAIL_MAILER=log RATE_LIMIT_PER_MINUTE=60 "
-            + "OTEL_ENABLED=false OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317";
-        var environment = $"{others} {connection} {options}".Split(' ').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
-        var source = ApplicationOptions.FromEnvironment(environment);
+        var store = Configure(
+            "DB_CONNECTION=sqlite DB_DATABASE=data/app.sqlite DB_FOREIGN_KEYS=false DB_BUSY_TIMEOUT=9",
+            "DB_JOURNAL_MODE=DELETE DB_SYNCHRONOUS=FULL DB_SQLITE_DIR=data/customers");
 
-        var config = new ApplicationOptionsBuilder(source);
-        DatabaseConfig.Configure(config, config.Vars);
+        var database = store.Get<DatabaseOptions>();
+        var sqlite = store.Get<SqliteSettings>();
+        Assert.Equal("sqlite", database.Driver);
+        Assert.Equal(("data/app.sqlite", false, 9, "DELETE", "FULL", "data/customers"),
+            (sqlite.Database, sqlite.ForeignKeys, sqlite.BusyTimeoutMilliseconds, sqlite.JournalMode, sqlite.Synchronous, sqlite.DatabaseDirectory));
+    }
 
-        Assert.NotSame(source.Database, config.Database);
-        Assert.Equivalent(source.Database, config.Database, strict: true);
-        Assert.Equal(source.Database.Password.Reveal(), config.Database.Password.Reveal());
+    private static SettingsStore Configure(string connection, string options)
+    {
+        var environment = $"{connection} {options}".Split(' ').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
+        var store = new SettingsStore(environment);
+        DatabaseConfig.Configure(store);
+        return store;
     }
 }

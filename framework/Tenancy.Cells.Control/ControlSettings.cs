@@ -76,24 +76,27 @@ internal sealed record ControlSettings
 
     private static PostgresConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
     {
-        DatabaseOptions database;
+        var env = new Env(values);
+        var hasDatabaseSettings = values.Keys.Any(static key => key.StartsWith("DB_", StringComparison.Ordinal));
+        if (!hasDatabaseSettings)
+            throw new TenancyException("The control tool needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
+
+        PostgresConnectionOptions central;
         try
         {
-            database = DatabaseEnvironmentReader.Read(new EnvironmentValues(new Dictionary<string, string>(values, StringComparer.Ordinal)), basePath: null);
+            var database = DatabaseOptions.Read(env);
+            if (database.Driver is not (null or ControlSql.Driver))
+                throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
+            central = PostgresSettings.Read(env).ToConnectionOptions("control");
         }
         catch (InvalidDataException error)
         {
             throw new TenancyException($"{SettingsError.Describe(error, "is missing or wrong.")} Set it in the environment or in the file '.env' of the control tool.", error);
         }
 
-        if (database.Driver != ControlSql.Driver)
-            throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
-        if (database.Host.Length == 0)
-            throw new TenancyException("The control tool needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
-
         // Every connection of the control tool comes from these options, also those of DatabaseServers. A login that may create in 'public' could
         // plant a function there that PostgreSQL prefers to its own one, and the control login would run it. So only the schema of the system counts.
-        return PostgresConnectionOptions.FromOptions(database, "control") with
+        return central with
         {
             ReadHosts = [],
             SearchPath = "pg_catalog",

@@ -33,16 +33,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #4
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt #3
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #2
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #3
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #4
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #5
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #6
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #7
-framework/Configuration/DatabaseEnvironmentReader.cs | DefaultDriver | pgsql
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | sqlite
-framework/Configuration/DatabaseOptions.cs | driver | pgsql
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon2i
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon2id

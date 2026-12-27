@@ -265,14 +265,16 @@ public sealed class DatabaseManagerTests
             DB_MAX_POOL_SIZE=30
             """, Token).ConfigureAwait(true);
         var appOptions = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal("pgsql", appOptions.Database.Driver);
-        Assert.Equal(["replica1.local", "replica2.local"], appOptions.Database.ReadHosts);
-        Assert.False(appOptions.Database.Sticky);
-        Assert.Equal("Prefer", appOptions.Database.SslMode);
-        Assert.Equal(15, appOptions.Database.CommandTimeoutSeconds);
-        Assert.Equal(30, appOptions.Database.MaxPoolSize);
+        var dbOptions = appOptions.Settings.Get<DatabaseOptions>();
+        var pgSettings = appOptions.Settings.Get<PostgresSettings>();
+        Assert.Equal("pgsql", dbOptions.Driver);
+        Assert.Equal(["replica1.local", "replica2.local"], pgSettings.ReadHosts);
+        Assert.False(pgSettings.Sticky);
+        Assert.Equal("Prefer", pgSettings.SslMode);
+        Assert.Equal(15, pgSettings.CommandTimeoutSeconds);
+        Assert.Equal(30, pgSettings.MaxPoolSize);
 
-        var connString = PostgresConnectionOptions.FromOptions(appOptions.Database).BuildConnectionString(readOnly: false);
+        var connString = pgSettings.ToConnectionOptions().BuildConnectionString(readOnly: false);
         var parsed = new NpgsqlConnectionStringBuilder(connString);
         Assert.Equal("primary.local", parsed.Host);
         Assert.Equal(SslMode.Prefer, parsed.SslMode);
@@ -281,7 +283,7 @@ public sealed class DatabaseManagerTests
 
         var driver = new PostgresDatabaseDriver();
         Assert.Equal("pgsql", driver.Name);
-        var connOpts = PostgresConnectionOptions.FromOptions(appOptions.Database);
+        var connOpts = pgSettings.ToConnectionOptions();
         await using var multiRead = driver.CreateDataSource(connOpts, useReadReplica: true);
         Assert.IsAssignableFrom<NpgsqlDataSource>(multiRead);
         var singleReadOpts = PostgresConnectionOptions.FromConnectionString("s", connString, connString);
@@ -300,8 +302,9 @@ public sealed class DatabaseManagerTests
         Assert.False(driver.IsTransientFailure(new InvalidOperationException("other")));
 
         var services = new ServiceCollection();
+        new ConfigurationServiceProvider(appOptions).Register(services);
         services.AddDatabaseDriver<PostgresDatabaseDriver>("custom-pgsql");
-        new DatabaseServiceProvider(appOptions).Register(services);
+        new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
@@ -321,7 +324,8 @@ public sealed class DatabaseManagerTests
             DB_PASSWORD=secret-pass
             """, Token).ConfigureAwait(true);
         var customServices = new ServiceCollection();
-        new DatabaseServiceProvider(ApplicationOptions.Load(customFixture.PathName)).Register(customServices);
+        new ConfigurationServiceProvider(ApplicationOptions.Load(customFixture.PathName)).Register(customServices);
+        new DatabaseServiceProvider().Register(customServices);
         new PostgresDatabaseServiceProvider().Register(customServices);
         new SqliteDatabaseServiceProvider().Register(customServices);
         var customProvider = customServices.BuildServiceProvider();

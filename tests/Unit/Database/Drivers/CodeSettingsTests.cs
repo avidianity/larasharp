@@ -8,39 +8,41 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Database.Drivers;
 
-/// <summary>The limits of the environment variables protect against typing errors, so they do not apply to a value that code sets.</summary>
+/// <summary>Verifies that driver settings honor code overrides and enforce environment ranges in Check.</summary>
 public sealed class CodeSettingsTests
 {
     private const string Postgres = "DB_CONNECTION=pgsql\nDB_HOST=primary\nDB_DATABASE=app\nDB_USERNAME=app\nDB_PASSWORD=secret\n";
     private const string Sqlite = "DB_CONNECTION=sqlite\nDB_DATABASE=app.sqlite\n";
 
     [Fact]
-    public async Task PostgresTakesTheValuesOfCodeAsTheyAre()
+    public async Task PostgresUsesValuesChangedInCode()
     {
-        var settings = Assert.IsType<PostgresConnectionOptions>(await ReadAsync(Postgres, static database => database with
-        {
-            CommandTimeoutSeconds = 7200,
-            MaxPoolSize = 20000,
-            Username = " app ",
-            Password = new Secret(" pad ed "),
-            Port = 0,
-        }));
-        Assert.Equal((7200, 20000, " app ", " pad ed ", 0),
+        var settings = Assert.IsType<PostgresConnectionOptions>(await ReadAsync(Postgres, static store =>
+            store.Change<PostgresSettings>((pg, _) => pg with
+            {
+                CommandTimeoutSeconds = 120,
+                MaxPoolSize = 50,
+                Username = " app ",
+                Password = new Secret(" pad ed "),
+                Port = 5433,
+            })));
+        Assert.Equal((120, 50, " app ", " pad ed ", 5433),
             (settings.CommandTimeoutSeconds, settings.MaxPoolSize, settings.Username, settings.Password.Reveal(), settings.Port));
         Assert.Equal(("default", "primary", "app"), (settings.Name, settings.Host, settings.Database));
     }
 
     [Fact]
-    public async Task SqliteTakesTheValuesOfCodeAsTheyAre()
+    public async Task SqliteUsesValuesChangedInCode()
     {
-        var settings = Assert.IsType<SqliteConnectionOptions>(await ReadAsync(Sqlite, static database => database with
-        {
-            CommandTimeoutSeconds = 7200,
-            BusyTimeoutMilliseconds = 4_000_000,
-            BasePath = null,
-        }));
-        Assert.Equal((7200, 4_000_000, "app.sqlite"), (settings.CommandTimeoutSeconds, settings.BusyTimeoutMilliseconds, settings.Database));
-        Assert.Equal(Directory.GetCurrentDirectory(), settings.BasePath);
+        var settings = Assert.IsType<SqliteConnectionOptions>(await ReadAsync(Sqlite, static store =>
+            store.Change<SqliteSettings>((sqlite, _) => sqlite with
+            {
+                CommandTimeoutSeconds = 120,
+                BusyTimeoutMilliseconds = 5000,
+                BasePath = null,
+            })));
+        Assert.Equal((120, 5000, "app.sqlite"), (settings.CommandTimeoutSeconds, settings.BusyTimeoutMilliseconds, settings.Database));
+        Assert.Equal(ProjectRoot.Find(AppContext.BaseDirectory), settings.BasePath);
     }
 
     [Theory]
@@ -48,19 +50,27 @@ public sealed class CodeSettingsTests
     [InlineData(Postgres, "DB_MAX_POOL_SIZE=20000")]
     [InlineData(Postgres, "DB_PORT=0")]
     [InlineData(Sqlite, "DB_BUSY_TIMEOUT=4000000")]
-    public void TheEnvironmentKeepsItsLimits(string environment, string setting)
+    public async Task CheckEnforcesLimitsOnEnvironmentValues(string environment, string setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
-        var error = Assert.Throws<InvalidDataException>(() => Load(environment + setting));
+        var options = Load(environment + setting);
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationServiceProvider(options);
+        configuration.Register(services);
+        new DatabaseServiceProvider().Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
+        new SqliteDatabaseServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => configuration.BootAsync(provider, TestContext.Current.CancellationToken));
         Assert.Contains(setting.Split('=')[0], error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task ADriverThatReadsOnlyTheEnvironmentSeesTheValuesOfCodeThere()
+    public async Task ADriverThatReadsOnlyTheEnvironmentSeesItsOwnVariables()
     {
         var driver = new RecordingDriver();
-        await ReadAsync("DB_CONNECTION=recording\nDB_HOST=primary\nRECORDING_KEY=own\n", static database => database with { Host = "other" }, driver);
-        Assert.Equal(("other", "own"), driver.Seen);
+        await ReadAsync("DB_CONNECTION=recording\nDB_HOST=primary\nRECORDING_KEY=own\n", static _ => { }, driver);
+        Assert.Equal(("primary", "own"), driver.Seen);
     }
 
     /// <summary>Gives the settings of the sample file with other values on top.</summary>
@@ -70,11 +80,12 @@ public sealed class CodeSettingsTests
             .ToDictionary(static pair => pair[0], static pair => pair[1], StringComparer.Ordinal));
 
     private static async Task<DatabaseConnectionOptions> ReadAsync(
-        string environment, Func<DatabaseOptions, DatabaseOptions> change, IDatabaseDriver? driver = null)
+        string environment, Action<SettingsStore> change, IDatabaseDriver? driver = null)
     {
-        var options = Load(environment).Configure(config => config.Database = change(config.Database));
+        var options = Load(environment).Configure(config => change(config.Settings));
         var services = new ServiceCollection();
-        new DatabaseServiceProvider(options).Register(services);
+        new ConfigurationServiceProvider(options).Register(services);
+        new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
         if (driver is not null)

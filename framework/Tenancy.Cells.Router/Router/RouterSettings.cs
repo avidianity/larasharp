@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -14,7 +15,7 @@ namespace Larasharp.Framework.Tenancy.Router;
 /// <param name="StopDelay">How long a router that stops still accepts requests while its readiness route already fails.</param>
 /// <param name="StopLimit">How long the open requests may then take.</param>
 internal sealed record RouterSettings(
-    DatabaseOptions Central, TenancyOptions Tenancy, Uri? FileOrigin, IReadOnlyList<IPNetwork> Proxies, TimeSpan StopDelay, TimeSpan StopLimit)
+    PostgresConnectionOptions Central, TenancyOptions Tenancy, Uri? FileOrigin, IReadOnlyList<IPNetwork> Proxies, TimeSpan StopDelay, TimeSpan StopLimit)
 {
     private const int MaxSeconds = 3600;
 
@@ -34,11 +35,10 @@ internal sealed record RouterSettings(
     {
         try
         {
-            var reader = new EnvironmentValues(new Dictionary<string, string>(values, StringComparer.Ordinal));
             var env = new Env(values);
             var tenancy = TenancyOptions.Read(env).Validated();
             return new RouterSettings(
-                ReadCentral(reader),
+                ReadCentral(values, env),
                 tenancy,
                 tenancy.SharedHosts.Count > 0 ? ReadFileOrigin(env) : null,
                 [.. env.List("ROUTER_TLS_PROXIES").Select(ReadNetwork)],
@@ -51,14 +51,14 @@ internal sealed record RouterSettings(
         }
     }
 
-    private static DatabaseOptions ReadCentral(EnvironmentValues values)
+    private static PostgresConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values, Env env)
     {
-        var central = DatabaseEnvironmentReader.Read(values, basePath: null);
-        if (central.Driver != CellsSql.Driver)
+        if (!values.Keys.Any(static key => key.StartsWith("DB_", StringComparison.Ordinal)))
+            throw new TenancyException("The router needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
+        var database = DatabaseOptions.Read(env);
+        if (database.Driver is not (null or CellsSql.Driver))
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
-        return central.Host.Length > 0
-            ? central
-            : throw new TenancyException("The router needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
+        return PostgresSettings.Read(env).ToConnectionOptions("default");
     }
 
     /// <summary>Accepts only what the application accepts, because both compare a link with it.</summary>

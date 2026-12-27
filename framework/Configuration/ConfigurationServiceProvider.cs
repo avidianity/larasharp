@@ -15,7 +15,6 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         services.AddSingleton(options.App);
-        services.AddSingleton(options.Database);
         services.AddSingleton(options.Queue);
         services.AddSingleton(options.Cache);
         services.AddSingleton(options.RateLimits);

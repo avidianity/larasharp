@@ -233,7 +233,7 @@ public sealed class MigrationRunnerTests
                 DB_PASSWORD=secret
                 DB_REQUIRE_HISTORY_TRIGGERS=false
                 """, Token).ConfigureAwait(true);
-            Assert.False(ApplicationOptions.Load(fixture.PathName).Database.RequireHistoryTriggers);
+            Assert.False(ApplicationOptions.Load(fixture.PathName).Settings.Get<DatabaseOptions>().RequireHistoryTriggers);
         }
         finally
         {

@@ -72,8 +72,7 @@ public sealed class BootstrapServiceProvider(
         new Argon2HashingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
         RegisterDatabaseDrivers(services);
-        if (options.DatabaseConfigured)
-            services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
+        services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
         services.TryAddSingleton<HttpCacheShutdown>();
         services.AddHostedService(provider => provider.GetRequiredService<HttpCacheShutdown>());

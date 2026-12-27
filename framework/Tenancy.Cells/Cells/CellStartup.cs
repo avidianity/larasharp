@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 using System.Data.Common;
@@ -8,7 +9,7 @@ namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Checks the settings of the cell and connects the process to it.</summary>
 internal sealed class CellStartup(
-    ApplicationOptions options, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
+    ApplicationOptions options, DatabaseOptions database, IServiceProvider services, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
 {
     private const int CommandRetries = 2;
 
@@ -60,7 +61,7 @@ internal sealed class CellStartup(
     /// <summary>An installation without a name would see the tenants, jobs, and failed jobs of every cell.</summary>
     private async Task RefuseCellsAsync(CancellationToken cancellationToken)
     {
-        if (options.Database.Driver != CellsSql.Driver || !options.DatabaseConfigured)
+        if (database.ResolveDriverName(services) != CellsSql.Driver || !database.IsConfigured(services))
             return;
         string? reason;
         try
@@ -87,7 +88,7 @@ internal sealed class CellStartup(
 
     private void CheckSettings()
     {
-        if (options.Database.Driver != CellsSql.Driver)
+        if (database.ResolveDriverName(services) != CellsSql.Driver)
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
         if (options.Queue.Connection != "database")
             throw new TenancyException("Cells keep their jobs in the central database. Set QUEUE_CONNECTION=database.");

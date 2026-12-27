@@ -73,8 +73,11 @@ public sealed class DatabaseHardeningTests
 
         var services = new ServiceCollection();
         services.AddLogging();
+        new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
         services.AddKeyedSingleton<IDatabaseDriver>("fake", driver);
-        new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new DatabaseServiceProvider().Register(services);
+        if (enableHealthCheck)
+            new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 

@@ -36,8 +36,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         return valid ? value : throw new InvalidDataException(key);
     }
 
-    internal DatabaseOptions ReadDatabase(string? basePath = null) => DatabaseEnvironmentReader.Read(this, basePath);
-
     internal CookieDefaultsOptions ReadCookies(string environment) => CookieEnvironmentReader.Read(this, environment);
 
     internal EncryptionOptions ReadEncryption() => EncryptionEnvironmentReader.Read(this);

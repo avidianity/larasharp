@@ -21,19 +21,27 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource("Npgsql");
+        services.TryAddSingleton(new DefaultDatabaseDriver(PostgresConnectionOptions.DriverName));
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
+
+        if (!services.IncludesSettings<PostgresSettings>())
+            return;
+        var selected = services.Settings<DatabaseOptions>().Driver;
+        var isSelected = string.IsNullOrWhiteSpace(selected) || selected == PostgresConnectionOptions.DriverName;
+        if (!isSelected)
+            return;
+
+        services.AddSettings<PostgresSettings>();
+
         // Code that asks for the data source expects the central database, so one that is already there must not win. After the first registration,
         // a package can replace it, and a second registration must not take that back.
-        if (!IsCentral(services) || services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
+        if (!services.Settings<PostgresSettings>().IsConfigured
+            || services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
             return;
         services.AddSingleton<CentralDataSource>();
         services.Replace(ServiceDescriptor.Singleton(
             static provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource));
     }
-
-    private static bool IsCentral(IServiceCollection services) =>
-        services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions))?.ImplementationInstance
-            is ApplicationOptions { DatabaseConfigured: true, Database.Driver: PostgresConnectionOptions.DriverName };
 
     /// <summary>Marks that the data source of the central database was registered.</summary>
     private sealed class CentralDataSource;

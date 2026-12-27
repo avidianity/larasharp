@@ -71,7 +71,7 @@ public sealed class SettingsStoreTests
 
             var merged = ApplicationOptions.LoadLocalDefaults(directory.FullName,
                 new Dictionary<string, string> { ["APP_LOCALE"] = "fr", ["DB_PASSWORD"] = "private" });
-            Assert.Equal(("fr", true), (merged.App.Locale, merged.DatabaseConfigured));
+            Assert.Equal(("fr", true), (merged.App.Locale, merged.Settings.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured));
         }
         finally
         {

@@ -5,9 +5,8 @@
 
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database #2
+framework/Bootstrap/BootstrapServiceProvider.cs | Register | database
 framework/Configuration/ConfigurationServiceProvider.cs | Register | file
-framework/Database/DatabaseServiceProvider.cs | Register | database
-framework/Database/DatabaseServiceProvider.cs | Register | database #2
 framework/Notifications/NotificationTransports.cs | Create | array
 framework/Notifications/NotificationTransports.cs | Create | log
 framework/Queue/QueueServiceProvider.cs | BootAsync | null

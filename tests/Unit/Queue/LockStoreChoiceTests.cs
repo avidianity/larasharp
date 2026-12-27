@@ -1,5 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Snapshots;
@@ -56,6 +57,8 @@ public sealed class LockStoreChoiceTests : IDisposable
         try
         {
             app = ApplicationDefinition.Create(typeof(Application).Assembly).CreateWeb([], root: workspace.FullName);
+            await new ConfigurationServiceProvider(app.Services.GetRequiredService<ApplicationOptions>())
+                .BootAsync(app.Services, TestContext.Current.CancellationToken).ConfigureAwait(true);
         }
         catch (InvalidDataException)
         {

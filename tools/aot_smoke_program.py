@@ -180,7 +180,7 @@ try
         .AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
     new ContextServiceProvider().Register(tenancyServices);
     new SqliteDatabaseServiceProvider().Register(tenancyServices);
-    new DatabaseServiceProvider(application).Register(tenancyServices);
+    new DatabaseServiceProvider().Register(tenancyServices);
     new TenancyServiceProvider().Register(tenancyServices);
     await using var tenancyProvider = tenancyServices.BuildServiceProvider();
     var central = tenancyProvider.GetRequiredService<IDatabaseManager>().CentralConnection();

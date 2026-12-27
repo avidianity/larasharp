@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -11,15 +10,14 @@ namespace Larasharp.Framework.Tenancy.Cells;
 /// It has its own connection, so slow queries of the application cannot delay the heartbeat.
 /// </summary>
 /// <param name="manager">Creates the connection.</param>
-/// <param name="central">The settings of the central database.</param>
-internal sealed class CellDirectory(IDatabaseManager manager, DatabaseOptions central) : IAsyncDisposable
+internal sealed class CellDirectory(IDatabaseManager manager) : IAsyncDisposable
 {
     /// <summary>
     /// The limit in seconds to connect, and again for one query. A dead connection costs both limits and two more seconds.
     /// The next heartbeat then has a new connection, long before <see cref="CellGate.Lease"/> ends.
     /// </summary>
     private const int TimeLimit = 3;
-    private readonly Lazy<DatabaseConnection> connection = new(() => manager.CreateConnection(SettingsOf(central)));
+    private readonly Lazy<DatabaseConnection> connection = new(() => manager.CreateConnection(SettingsOf(manager)));
 
     private EmbeddedSql Sql => CellsSql.On(connection.Value.OnWrite());
 
@@ -90,11 +88,13 @@ internal sealed class CellDirectory(IDatabaseManager manager, DatabaseOptions ce
             cancellationToken,
             ("id", id));
 
-    private static PostgresConnectionOptions SettingsOf(DatabaseOptions central)
+    private static PostgresConnectionOptions SettingsOf(IDatabaseManager manager)
     {
-        var settings = PostgresConnectionOptions.FromOptions(central, "cells");
+        var settings = manager.CentralOptions as PostgresConnectionOptions
+            ?? throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
         return settings with
         {
+            Name = "cells",
             ReadHosts = [],
             ConnectionString = new NpgsqlConnectionStringBuilder(settings.BuildConnectionString(readOnly: false))
             {

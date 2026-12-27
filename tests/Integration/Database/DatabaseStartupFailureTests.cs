@@ -108,8 +108,10 @@ public sealed class DatabaseStartupFailureTests
         var services = new ServiceCollection();
         using var log = new LogCapture();
         services.AddLogging(builder => builder.AddProvider(log));
-        new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
+        new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);
         if (limit is { } time)
             services.PostConfigure<HealthCheckServiceOptions>(options => options.Registrations.Single(static check => check.Name == "database").Timeout = time);
         var provider = services.BuildServiceProvider();

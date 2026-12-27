@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using System.Diagnostics.CodeAnalysis;
 
@@ -14,7 +13,7 @@ public static class DatabaseDriverExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        services.AddKeyedSingleton<IDatabaseDriver, TDriver>(DatabaseOptions.NormalizeDriver(name));
+        services.AddKeyedSingleton<IDatabaseDriver, TDriver>(DatabaseOptions.NormalizeDriverName(name));
         return services;
     }
 }

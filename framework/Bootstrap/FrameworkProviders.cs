@@ -51,7 +51,7 @@ public static class FrameworkProviders
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
-                new DatabaseServiceProvider(options), new RedisServiceProvider(options),
+                new DatabaseServiceProvider(), new RedisServiceProvider(options),
                 new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer));
             registry.Register(services, CreateFeatures(definition.RegisterBroadcastChannels));
         }

@@ -2,6 +2,7 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy.Cells;
@@ -11,13 +12,13 @@ namespace Larasharp.Framework.Tenancy.Commands;
 
 /// <summary>Prints what the tools of a deployment must know about this version. Logs go to standard error, so the output is only JSON.</summary>
 [CommandSignature("cell:describe", "Print the version, key fingerprints, job names, and migrations of this application as JSON.")]
-internal sealed class CellDescribeCommand(ApplicationOptions options, IHostEnvironment environment, IDatabaseManager manager, JobRegistry jobs, CellProcess process,
+internal sealed class CellDescribeCommand(ApplicationOptions options, DatabaseOptions database, IServiceProvider services, IHostEnvironment environment, IDatabaseManager manager, JobRegistry jobs, CellProcess process,
     JwtOptions? jwt = null, CellSettings? cell = null)
     : TenantCommand(manager), IStandardStreamCommand
 {
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
-        CellMigrations.RequirePostgres(options);
+        CellMigrations.RequirePostgres(database, services);
         var central = CellMigrations.Central(environment.ContentRootPath);
         if (central.Count == 0)
         {

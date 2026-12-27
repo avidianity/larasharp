@@ -151,8 +151,9 @@ public sealed class AcmeDriverTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        new ConfigurationServiceProvider(ApplicationOptions.Load(Path.Combine(workspace.Root, ".env"))).Register(services);
         new AcmeDatabaseServiceProvider().Register(services);
-        new DatabaseServiceProvider(ApplicationOptions.Load(Path.Combine(workspace.Root, ".env"))).Register(services);
+        new DatabaseServiceProvider().Register(services);
         return services.BuildServiceProvider();
     }
 

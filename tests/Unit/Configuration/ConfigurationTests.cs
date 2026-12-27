@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
@@ -35,11 +36,18 @@ public sealed class ConfigurationTests
     {
         using var fixture = new Fixture();
         var path = fixture.PathName;
+        var postgres = fixture.Config.Settings.Get<PostgresSettings>();
         Assert.Equal("***", fixture.Config.Display["DB_PASSWORD"]);
-        Assert.Equal("change-me", fixture.Config.Database.Password.Reveal());
+        Assert.Equal("change-me", postgres.Password.Reveal());
         var invalid = File.ReadAllText(path).Replace("DB_PORT=5432", "DB_PORT=0", StringComparison.Ordinal);
         File.WriteAllText(path, invalid);
-        Assert.Equal("DB_PORT", Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(path)).Message);
+        var invalidOptions = ApplicationOptions.Load(path);
+        var services = new ServiceCollection();
+        new ConfigurationServiceProvider(invalidOptions).Register(services);
+        new DatabaseServiceProvider().Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        Assert.Contains("DB_PORT", Assert.Throws<InvalidDataException>(() => invalidOptions.Settings.Get<PostgresSettings>().Check(provider)).Message, StringComparison.Ordinal);
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.OtherRead);

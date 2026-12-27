@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using System.Collections.Concurrent;
 using System.Reflection;
@@ -40,7 +39,7 @@ public static class SqlFileCatalog
     internal static string NormalizeDriver(string driver, string paramName)
     {
         ValidateSegment(driver, "Expected a database driver name.", paramName);
-        return DatabaseOptions.NormalizeDriver(driver);
+        return DatabaseOptions.NormalizeDriverName(driver);
     }
 
     internal static void ValidateSegment(string value, string message, string paramName)
