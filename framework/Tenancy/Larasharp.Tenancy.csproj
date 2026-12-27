@@ -20,6 +20,8 @@
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/migrations/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.pgsql.migrations.%(Filename).sql" />
     <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.sqlite.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/migrations/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.sqlite.migrations.%(Filename).sql" />
   </ItemGroup>
 </Project>

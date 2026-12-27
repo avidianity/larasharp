@@ -9,6 +9,7 @@ internal sealed class TenantDatabases(
     TenantConnections connections,
     TenancyManager tenancy,
     TenantSeeders seeders,
+    PackageSqlFiles files,
     ApplicationOptions application,
     IHostEnvironment environment,
     TimeProvider time)
@@ -40,7 +41,7 @@ internal sealed class TenantDatabases(
     internal Task SeedOnceAsync(Tenant tenant, CancellationToken cancellationToken) => tenancy.RunAsync(tenant, services =>
     {
         var connection = ConnectionOf(services);
-        var sql = TenantSql.On(connection);
+        var sql = files.On(TenantSql.Package, connection);
         return connection.TransactionAsync(async _ =>
         {
             if (await ReadOwnerAsync(sql, cancellationToken).ConfigureAwait(false) is { Seeded: true })
@@ -52,9 +53,9 @@ internal sealed class TenantDatabases(
 
     private static DatabaseConnection ConnectionOf(IServiceProvider services) => services.GetRequiredService<TenantDatabaseConnection>().Owned;
 
-    private static async Task ClaimAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
+    private async Task ClaimAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
     {
-        var sql = TenantSql.On(connection);
+        var sql = files.On(TenantSql.Package, connection);
         if (await ReadOwnerAsync(sql, cancellationToken).ConfigureAwait(false) is { } owner)
         {
             if (owner.TenantId != tenant.Id)
@@ -69,9 +70,9 @@ internal sealed class TenantDatabases(
     }
 
     /// <summary>Refuses a lost or foreign database, because a migration would create an empty one in its place.</summary>
-    private static async Task EnsureOwnedAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
+    private async Task EnsureOwnedAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
     {
-        var owner = await LostDatabase.NameAsync(ReadOwnerAsync(TenantSql.On(connection), cancellationToken), tenant).ConfigureAwait(false);
+        var owner = await LostDatabase.NameAsync(ReadOwnerAsync(files.On(TenantSql.Package, connection), cancellationToken), tenant).ConfigureAwait(false);
         if (owner?.TenantId != tenant.Id)
             throw Foreign(tenant);
     }

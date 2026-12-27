@@ -7,9 +7,21 @@ namespace Larasharp.Framework.Tenancy.Cells;
 internal static class CellsSql
 {
     internal const string Driver = "pgsql";
-    private const string Prefix = "Larasharp.Framework.Tenancy.Cells.Sql";
 
-    internal static string Text(string name) => EmbeddedSql.Text(typeof(CellsSql).Assembly, Prefix, Driver, name);
+    /// <summary>
+    /// Has the queries, and the tables of the central database. An application without the name of a cell runs on every database, and
+    /// <see cref="CellStartup"/> itself refuses a cell on another one.
+    /// </summary>
+    internal static PackageSql Files { get; } =
+        new("Larasharp.Tenancy.Cells", Driver, typeof(CellsSql).Assembly, "Larasharp.Framework.Tenancy.Cells.Sql") { IsRequired = false };
 
-    internal static EmbeddedSql On(IDatabaseConnection connection) => new(connection, typeof(CellsSql).Assembly, Prefix);
+    /// <summary>Has the tables of each tenant database, which belong in another folder of the application.</summary>
+    internal static PackageSql TenantFiles { get; } =
+        new("Larasharp.Tenancy.Cells for tenants", Driver, typeof(CellsSql).Assembly, "Larasharp.Framework.Tenancy.Cells.Sql.Tenant")
+        {
+            IsRequired = false,
+            MigrationFolder = "database/tenant/migrations",
+        };
+
+    internal static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
 }

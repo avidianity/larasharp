@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Xunit;
@@ -7,6 +8,8 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Databases;
 /// <summary>What one database revoked or used stays revoked or used after a way back.</summary>
 public sealed class RevokedAccessTests(CopyServers servers) : IClassFixture<CopyServers>
 {
+    private static readonly PackageSql OAuthFiles = OAuthSql.Files.Single(static files => files.Driver == "pgsql");
+
     private const string Clients = "framework.oauth_clients";
     private const string Rows = """
         insert into framework.oauth_clients (id, name, redirect_uris, grant_types, first_party, is_dynamic, created_at, last_used_at)
@@ -59,7 +62,7 @@ public sealed class RevokedAccessTests(CopyServers servers) : IClassFixture<Copy
             List<string> active = [];
             foreach (var id in grants)
             {
-                var rows = await move.AskSourceAsync(OAuthSql.Text("pgsql", "find_active_grant").Replace("@id", $"'{id}'", StringComparison.Ordinal)).ConfigureAwait(false);
+                var rows = await move.AskSourceAsync(OAuthFiles.Read("find_active_grant").Replace("@id", $"'{id}'", StringComparison.Ordinal)).ConfigureAwait(false);
                 if (rows.Length > 0)
                     active.Add(id);
             }
@@ -120,7 +123,7 @@ public sealed class RevokedAccessTests(CopyServers servers) : IClassFixture<Copy
     private async Task<MoveCase> CreateAsync(bool between)
     {
         var move = await servers.CreateAsync(between, isSmall: true).ConfigureAwait(false);
-        await move.AskSourceAsync(OAuthSql.Text("pgsql", "create_oauth_tables").Split("-- +migrate Down")[0]).ConfigureAwait(false);
+        await move.AskSourceAsync(OAuthFiles.Read("migrations.1_create_oauth_tables").Split("-- +migrate Down")[0]).ConfigureAwait(false);
         await move.AskSourceAsync(Rows).ConfigureAwait(false);
         return move;
     }

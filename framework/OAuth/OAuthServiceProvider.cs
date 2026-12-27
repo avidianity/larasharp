@@ -58,6 +58,14 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
         services.AddSingleton<IPreflightCheck, OAuthPreflightCheck>();
         services.AddOptions<HttpOptions>().Configure<OAuthOptions>(OAuthLimiters.Configure);
 
+        // With tenants, every tenant database has the tables.
+        foreach (var files in OAuthSql.Files)
+        {
+            services.AddSingleton(provider => provider.GetService<IScopedApplication>() is { } application
+                ? files with { MigrationFolder = application.MigrationFolder }
+                : files);
+        }
+
         services.AddScoped<OAuthSql>();
         services.AddScoped<GrantStore>();
         services.AddScoped<TokenGrants>();

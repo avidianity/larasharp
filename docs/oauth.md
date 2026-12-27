@@ -36,6 +36,7 @@ dotnet run --project app -- migrate
 ```
 
 `oauth:install` writes a migration for the driver of the default connection to `database/migrations/<driver>`, and a new `OAUTH_PRIVATE_KEY` to `.env`.
+`migrations:publish` also writes the migration, together with those of your other packages, but no key.
 The PostgreSQL migration needs the history functions from the migrations that ship with a new application, so keep those migrations.
 The HTTP server does not start without a signing key.
 

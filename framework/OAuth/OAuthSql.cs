@@ -5,14 +5,14 @@ using System.Data.Common;
 namespace Larasharp.Framework.OAuth;
 
 /// <summary>Runs the SQL files of this package on the connection of the current scope.</summary>
-internal sealed class OAuthSql(IDatabaseConnection connection)
+internal sealed class OAuthSql(IDatabaseConnection connection, PackageSqlFiles files)
 {
-    private const string Prefix = "Larasharp.Framework.OAuth.Sql";
-    private readonly EmbeddedSql sql = new(connection, typeof(OAuthSql).Assembly, Prefix);
+    internal const string Package = "Larasharp.OAuth";
+    private readonly EmbeddedSql sql = files.On(Package, connection);
+
+    internal static IReadOnlyList<PackageSql> Files { get; } = PackageSql.FindAll(Package, typeof(OAuthSql).Assembly, "Larasharp.Framework.OAuth.Sql");
 
     internal IDatabaseConnection Connection => connection;
-
-    internal static string Text(string driver, string name) => EmbeddedSql.Text(typeof(OAuthSql).Assembly, Prefix, driver, name);
 
     internal Task<int> ExecuteAsync(string name, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters) =>
         sql.ExecuteAsync(name, cancellationToken, parameters);

@@ -16,6 +16,8 @@
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/migrations/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.pgsql.migrations.%(Filename).sql" />
     <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.sqlite.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/migrations/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.sqlite.migrations.%(Filename).sql" />
   </ItemGroup>
 </Project>

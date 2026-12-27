@@ -6,7 +6,7 @@ using Larasharp.Framework.Tenancy.Databases;
 namespace Larasharp.Framework.Tenancy.Commands;
 
 [CommandSignature("tenant:install", "Add the tenancy migration and the folders for tenant SQL files.", Boots = false)]
-internal sealed class TenantInstallCommand(IHostEnvironment environment, IDatabaseManager manager, TimeProvider time) : TenantCommand(manager)
+internal sealed class TenantInstallCommand(IHostEnvironment environment, IDatabaseManager manager, PackageSqlFiles files) : TenantCommand(manager)
 {
     internal const string MigrationName = "create_tenancy_tables";
     private const string HistoryMigration = "*_history.sql";
@@ -19,9 +19,8 @@ internal sealed class TenantInstallCommand(IHostEnvironment environment, IDataba
         var tenant = Directory.CreateDirectory(PathOf("tenant", "migrations", driver)).FullName;
         Directory.CreateDirectory(PathOf("tenant", "queries", driver));
         Directory.CreateDirectory(PathOf("tenant", "seeders"));
-        await MigrationPublisher.PublishAsync(
-            context, environment.ContentRootPath, $"database/migrations/{driver}", MigrationName,
-            TenantSql.Text(driver, MigrationName), time.GetUtcNow()).ConfigureAwait(false);
+        foreach (var migration in await files.PublishAsync(environment.ContentRootPath, context.CancellationToken, TenantSql.Package).ConfigureAwait(false))
+            context.Output.Info(migration.Summary);
         CopyHistoryMigration(context, central, tenant);
         context.Output.Line("Next, run 'migrate', and then 'tenant:create'.");
         return CommandExitCodes.Success;

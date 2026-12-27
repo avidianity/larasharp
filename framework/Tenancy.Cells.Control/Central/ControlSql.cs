@@ -8,10 +8,12 @@ namespace Larasharp.Framework.Tenancy.Central;
 internal static class ControlSql
 {
     internal const string Driver = "pgsql";
-    private const string Prefix = "Larasharp.Framework.Tenancy.Control.Sql";
 
-    internal static EmbeddedSql On(IDatabaseConnection connection) => new(connection, typeof(ControlSql).Assembly, Prefix);
+    internal static PackageSql Files { get; } =
+        new("Larasharp.Tenancy.Cells.Control", Driver, typeof(ControlSql).Assembly, "Larasharp.Framework.Tenancy.Control.Sql");
+
+    internal static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
 
     internal static EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) =>
-        new(driver, typeof(ControlSql).Assembly, Prefix, open);
+        Files.On(driver, open);
 }

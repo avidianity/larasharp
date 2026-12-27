@@ -51,7 +51,7 @@ public sealed partial class SqlTests
 
     [Fact]
     public void SqlFilesLiveInTheFolderOfTheirDriver() => KnownViolations.Check("sql-folders",
-        "a SQL file is in Sql/<driver>/ of its package, or in a migrations folder.",
+        "a SQL file is in Sql/<driver>/ of its package or in its migrations folder, or in a migrations folder of the application.",
         "move the file, and correct its EmbeddedResource line in the project file.",
         from path in Files
         where !DriverNames.Databases.Contains(SqlFolder().Match(path).Groups["driver"].Value, StringComparer.Ordinal)
@@ -94,7 +94,7 @@ public sealed partial class SqlTests
     public void ATableCountsOnlyInAStatement(string text, string expected) =>
         Assert.Equal(expected, string.Join(' ', FindTables(text, TableWithColumns())));
 
-    [GeneratedRegex(@"^(framework/[^/]+/Sql/(?<driver>[a-z]+)|(.+/)?[Mm]igrations/(?<driver>[a-z]+)|database/queries/(?<driver>[a-z]+))/[^/]+\.sql$",
+    [GeneratedRegex(@"^(framework/[^/]+/Sql/(?<driver>[a-z]+)(/migrations(/tenant)?)?|(.+/)?[Mm]igrations/(?<driver>[a-z]+)|database/queries/(?<driver>[a-z]+))/[^/]+\.sql$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex SqlFolder();
 

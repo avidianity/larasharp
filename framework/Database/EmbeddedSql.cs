@@ -1,24 +1,36 @@
 using Larasharp.Framework.Database.Contracts;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Runs the SQL files that a package embeds for a database driver.</summary>
-/// <param name="driver">The driver that names the folder and binds the parameters.</param>
-/// <param name="assembly">The assembly with the embedded files.</param>
-/// <param name="prefix">The start of every resource name, before the driver.</param>
-/// <param name="open">Gives the work an open connection and its transaction, if it has one.</param>
-internal sealed class EmbeddedSql(
-    IDatabaseDriver driver,
-    Assembly assembly,
-    string prefix,
-    Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open)
+/// <summary>
+/// Runs the SQL files that a package embeds for one database driver. <see cref="PackageSqlFiles"/> and <see cref="PackageSql"/> create it.
+/// A file names its parameters, as in <c>@key</c>, and may leave out a parameter that its database does not need.
+/// </summary>
+public sealed class EmbeddedSql
 {
+    /// <summary>Is almost 50 days. The timers of .NET and the drivers count milliseconds in 32 bits.</summary>
+    internal static readonly TimeSpan LongestLimit = TimeSpan.FromSeconds(uint.MaxValue / 1000);
+
+    private readonly PackageSql files;
+    private readonly IDatabaseDriver driver;
+    private readonly Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open;
+
+    /// <summary>Initializes a new instance of the <see cref="EmbeddedSql"/> class that decides itself where each statement runs.</summary>
+    /// <param name="files">The files of the package for the driver.</param>
+    /// <param name="driver">The driver that binds the parameters.</param>
+    /// <param name="open">Gives the work an open connection and its transaction, if it has one.</param>
+    internal EmbeddedSql(PackageSql files, IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open)
+    {
+        this.files = files;
+        this.driver = driver;
+        this.open = open;
+    }
+
     /// <summary>Initializes a new instance of the <see cref="EmbeddedSql"/> class that uses the write connection.</summary>
-    internal EmbeddedSql(IDatabaseConnection connection, Assembly assembly, string prefix)
-        : this(connection.Driver, assembly, prefix, (work, cancellationToken) => connection.WithRawConnectionAsync(
+    internal EmbeddedSql(PackageSql files, IDatabaseConnection connection)
+        : this(files, connection.Driver, (work, cancellationToken) => connection.WithRawConnectionAsync(
             async (raw, transaction, _) =>
             {
                 await work(raw, transaction).ConfigureAwait(false);
@@ -28,11 +40,42 @@ internal sealed class EmbeddedSql(
     {
     }
 
-    /// <summary>Is almost 50 days. The timers of .NET and the drivers count milliseconds in 32 bits.</summary>
-    internal static readonly TimeSpan LongestLimit = TimeSpan.FromSeconds(uint.MaxValue / 1000);
-
     /// <summary>Gets the longest time for one statement, or null for the limit of the connection.</summary>
     private TimeSpan? Limit { get; init; }
+
+    /// <summary>Runs a file and returns the number of changed rows.</summary>
+    /// <param name="name">The name of the file, without its folder and extension.</param>
+    /// <param name="cancellationToken">Stops the statement.</param>
+    /// <param name="parameters">The values by the name that the file uses, without the at sign.</param>
+    public Task<int> ExecuteAsync(string name, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return RunAsync(name, parameters, command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
+    }
+
+    /// <summary>Runs a file and returns its first row, or null when it has none.</summary>
+    /// <param name="name">The name of the file, without its folder and extension.</param>
+    /// <param name="map">Reads one row.</param>
+    /// <param name="cancellationToken">Stops the statement.</param>
+    /// <param name="parameters">The values by the name that the file uses, without the at sign.</param>
+    public async Task<T?> FirstAsync<T>(
+        string name, Func<DbDataReader, T> map, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)
+        where T : class =>
+        (await ListAsync(name, map, cancellationToken, parameters).ConfigureAwait(false)).FirstOrDefault();
+
+    /// <summary>Runs a file and returns all of its rows.</summary>
+    /// <param name="name">The name of the file, without its folder and extension.</param>
+    /// <param name="map">Reads one row.</param>
+    /// <param name="cancellationToken">Stops the statement.</param>
+    /// <param name="parameters">The values by the name that the file uses, without the at sign.</param>
+    [SuppressMessage("Design", "CA1002:Do not expose generic lists", Justification = "The rows belong to the caller, which may change the list.")]
+    public Task<List<T>> ListAsync<T>(
+        string name, Func<DbDataReader, T> map, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(parameters);
+        return RunAsync(name, parameters, command => ReadAsync(command, map, cancellationToken), cancellationToken);
+    }
 
     /// <summary>Returns the same SQL files with another limit for each statement.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The limit is not positive, or longer than <see cref="LongestLimit"/>.</exception>
@@ -40,27 +83,8 @@ internal sealed class EmbeddedSql(
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, LongestLimit);
-        return new EmbeddedSql(driver, assembly, prefix, open) { Limit = limit };
+        return new EmbeddedSql(files, driver, open) { Limit = limit };
     }
-
-    internal static string Text(Assembly assembly, string prefix, string driver, string name)
-    {
-        var normalized = SqlFileCatalog.NormalizeDriver(driver, nameof(driver));
-        SqlFileCatalog.ValidateSegment(name, "Expected a query name.", nameof(name));
-        return SqlFileCatalog.ReadEmbedded(assembly, $"{prefix}.{normalized}.{name}.sql", name);
-    }
-
-    internal Task<int> ExecuteAsync(string name, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters) =>
-        RunAsync(name, parameters, command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
-
-    internal async Task<T?> FirstAsync<T>(
-        string name, Func<DbDataReader, T> map, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)
-        where T : class =>
-        (await ListAsync(name, map, cancellationToken, parameters).ConfigureAwait(false)).FirstOrDefault();
-
-    internal Task<List<T>> ListAsync<T>(
-        string name, Func<DbDataReader, T> map, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters) =>
-        RunAsync(name, parameters, command => ReadAsync(command, map, cancellationToken), cancellationToken);
 
     private static async Task<List<T>> ReadAsync<T>(DbCommand command, Func<DbDataReader, T> map, CancellationToken cancellationToken)
     {
@@ -83,7 +107,7 @@ internal sealed class EmbeddedSql(
             var command = connection.CreateCommand();
             await using (command.ConfigureAwait(false))
             {
-                command.CommandText = Text(assembly, prefix, driver.Name, name);
+                command.CommandText = files.Read(name);
                 command.Transaction = transaction;
                 if (Limit is { } limit)
                     command.CommandTimeout = (int)Math.Ceiling(limit.TotalSeconds);

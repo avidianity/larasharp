@@ -42,6 +42,7 @@ public sealed class CommandFlagTests : IDisposable
     [InlineData("migrate:fresh")]
     [InlineData("db:wipe")]
     [InlineData("db:seed")]
+    [InlineData("migrations:publish", "migrations:publish")]
     public async Task CommandWithoutBootRunsWithAnEmptyDatabaseAndRefusedSettings(params string[] commands)
     {
         ArgumentNullException.ThrowIfNull(commands);

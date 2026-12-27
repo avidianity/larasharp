@@ -121,7 +121,7 @@ public sealed class TenantKeyCommandTests
         await app.UseAsync(async services =>
         {
             var options = new TenancyOptions { SharedHosts = ["aa.example.com"] }.Validated();
-            var store = new TenantStore(services.GetRequiredService<IDatabaseManager>(), TimeProvider.System, options);
+            var store = new TenantStore(services.GetRequiredService<PackageSqlFiles>(), TimeProvider.System, options);
             var tenant = await store.FindByKeyAsync(key, TenantKeyPurpose.Webhook, TenancyWorkspace.Token).ConfigureAwait(true);
             Assert.Equal(("aa", "next.example.com"), (tenant?.Code, tenant?.Hostname));
         }).ConfigureAwait(true);

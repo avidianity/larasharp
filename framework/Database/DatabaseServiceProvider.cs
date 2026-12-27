@@ -21,6 +21,7 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         typeof(MigrateFreshCommand),
         typeof(DbWipeCommand),
         typeof(SeedCommand),
+        typeof(MigrationsPublishCommand),
     ];
 
     /// <inheritdoc />
@@ -40,6 +41,7 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
             return new DatabaseManager(provider, DatabaseSettings.Read(options, driver, "default", root));
         });
         services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
+        services.AddSingleton<PackageSqlFiles>();
         services.AddScoped<IDatabaseConnection>(provider =>
         {
             var connection = provider.GetRequiredService<IDatabaseManager>().CentralConnection();
@@ -47,5 +49,14 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         });
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>Finds missing SQL files before the first request or job needs them.</summary>
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (options.DatabaseConfigured && services.GetServices<PackageSql>().Any(static files => files.IsRequired))
+            services.GetRequiredService<PackageSqlFiles>().Check();
+        return Task.CompletedTask;
     }
 }

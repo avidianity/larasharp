@@ -189,6 +189,7 @@ When that transaction rolls back, the token is valid again, so revoke tokens out
 ## Commands
 
 - `cell:install` adds the migrations of this package.
+  `migrations:publish` adds them too, together with those of your other packages.
 - `cell:describe` prints the version, key fingerprints, job names and migrations of the application as JSON.
   It never prints a key.
 - `cell:migrate` applies the central migrations.

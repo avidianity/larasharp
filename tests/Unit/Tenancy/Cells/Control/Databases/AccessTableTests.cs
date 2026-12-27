@@ -1,8 +1,8 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.OAuth;
-using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -30,8 +30,8 @@ public sealed partial class AccessTableTests
     [Fact]
     public void AWayBackKnowsEveryColumnOfTheTablesThatDecideAboutAccess()
     {
-        var tables = MigrationsOf(typeof(OAuthSql).Assembly, "Larasharp.Framework.OAuth.Sql", "create_oauth_tables")
-            .Concat(MigrationsOf(typeof(CellsTenancyServiceProvider).Assembly, "Larasharp.Framework.Tenancy.Cells.Sql", "create_revoked_tokens"))
+        var tables = MigrationsOf(OAuthSql.Files.Single(static files => files.Driver == "pgsql"), "create_oauth_tables")
+            .Concat(MigrationsOf(CellsSql.TenantFiles, "create_revoked_tokens"))
             .SelectMany(static migration => Table().Matches(migration))
             .ToDictionary(static table => table.Groups[1].Value, static table => Column().Matches(table.Groups[2].Value).Select(static column => column.Groups[1].Value));
         var known = AccessTable.All.ToDictionary(static table => table.Name, static table => table.Columns.Concat(Harmless[table.Name]));
@@ -49,19 +49,15 @@ public sealed partial class AccessTableTests
             Assert.All(table.Columns, column => Assert.Contains(column, FileOf($"copy_read_{table.Files}") + FileOf($"copy_write_{table.Files}"), StringComparison.Ordinal));
         }
 
-        static string FileOf(string name) => EmbeddedSql.Text(typeof(AccessTable).Assembly, "Larasharp.Framework.Tenancy.Control.Sql", "pgsql", name);
+        static string FileOf(string name) => ControlSql.Files.Read(name);
     }
 
-    /// <summary>Gets the part of the migrations that makes the tables. The package must have no other migration for tenant databases.</summary>
-    private static IEnumerable<string> MigrationsOf(Assembly package, string prefix, params string[] expected)
+    /// <summary>Gets the migrations for tenant databases. Another name or number of them fails here.</summary>
+    private static IEnumerable<string> MigrationsOf(PackageSql files, params string[] expected)
     {
-        var migrations = package.GetManifestResourceNames()
-            .Where(name => name.StartsWith($"{prefix}.pgsql.", StringComparison.Ordinal))
-            .Select(name => name[$"{prefix}.pgsql.".Length..^".sql".Length])
-            .Where(name => EmbeddedSql.Text(package, prefix, "pgsql", name).Contains("+migrate Up", StringComparison.Ordinal))
-            .Except(["create_cell_tables"], StringComparer.Ordinal);
-        Assert.Equal(expected, migrations);
-        return expected.Select(name => EmbeddedSql.Text(package, prefix, "pgsql", name));
+        var migrations = files.ListMigrations().ToArray();
+        Assert.Equal(expected, migrations.Select(static migration => migration.Name));
+        return migrations.Select(migration => files.Read(migration.File));
     }
 
     private static string[] Describe(IEnumerable<KeyValuePair<string, IEnumerable<string>>> tables) =>

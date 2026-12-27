@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy.Contracts;
 using System.Data.Common;
 
@@ -9,9 +8,9 @@ namespace Larasharp.Framework.Tenancy.Databases;
 /// Reads and changes the tenants and their hostnames in the central database.
 /// A central or shared host is no hostname of a tenant, also when a tenant received it before it was reserved.
 /// </summary>
-internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, TenancyOptions options) : ITenantStore
+internal sealed class TenantStore(PackageSqlFiles files, TimeProvider time, TenancyOptions options) : ITenantStore
 {
-    private EmbeddedSql Sql => TenantSql.On(manager.CentralConnection().OnWrite());
+    private EmbeddedSql Sql => files.Central(TenantSql.Package);
 
     public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         FindAsync("find_tenant_by_id", cancellationToken, ("id", id));

@@ -15,7 +15,6 @@
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Database.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
-    <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />

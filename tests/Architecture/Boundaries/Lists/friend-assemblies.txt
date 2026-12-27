@@ -32,7 +32,6 @@ Console -> Larasharp.Framework
 Database -> Larasharp.Database.Postgres
 Database -> Larasharp.Database.Sqlite
 Database -> Larasharp.Framework
-Database -> Larasharp.OAuth
 Database -> Larasharp.Tenancy
 Database -> Larasharp.Tenancy.Cells
 Database -> Larasharp.Tenancy.Cells.Control

@@ -24,6 +24,31 @@ Without it, the console shows only `Runtime command failed. Check configuration,
 Its text must not contain file paths or connection details.
 A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 
+### SQL files of a package
+
+A package embeds its SQL files once for each driver, and registers them as `PackageSql`.
+Another package can add the files for its own driver in the same way, with the same package name:
+
+```csharp
+services.AddSingleton(new PackageSql("Acme.Shop", "acme", typeof(AcmeShopProvider).Assembly, "Acme.Shop.Sql"));
+```
+
+- `Acme.Shop.Sql.acme.<query>.sql` is the resource name of a query.
+  It names its parameters, as in `@key`, and may leave out a parameter that its database does not need.
+- `Acme.Shop.Sql.acme.migrations.<number>_<name>.sql` is the resource name of a migration, and `migrations:publish` writes it into the application.
+  Choose a name that no other package uses, because the command finds a migration by its name.
+
+`PackageSqlFiles` runs the files of the driver that the connection has:
+
+- `Central(package)` uses the database of the application, also while a tenant is active, and joins the transaction of the caller.
+- `Separate(package, purpose)` uses its own connection and never joins a transaction, so its writes stay when the caller rolls back.
+  SQLite has one writer at a time, so there the files run in a second database beside the first one, such as `app.cache.sqlite` for the purpose `cache`.
+  `migrate` does not know that database, so the package creates its tables itself.
+- `On(package, connection)` uses the connection that you pass, for example the one of a tenant.
+
+The application does not start when a registered package has no files for its database, or fewer queries than for another driver.
+Set `IsRequired = false` when the application has the package but selected something else.
+
 ## Configuration
 
 Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `.env`.
@@ -214,6 +239,8 @@ var invoice = await db.WithRawConnectionAsync(async (conn, tx, ct) =>
 Call `MigrationRunner` directly or run CLI commands:
 
 - `make:migration <name> [--down]` creates a UTC timestamped SQL file under `database/migrations/<driver>` (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
+- `migrations:publish` writes the migrations of the installed packages that your application does not have yet.
+  It finds a migration by its name, so a second run writes nothing, and it never changes a file that exists.
 - `migrate:status` lists applied batch numbers and pending files.
 - `migrate [--pretend] [--no-history-check] [--force]` runs pending migrations under an advisory lock and checks SHA-256 drift.
 - `migrate:rollback [--step=N] [--pretend] [--force]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.

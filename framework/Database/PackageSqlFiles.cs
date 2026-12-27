@@ -1,0 +1,124 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Migrations;
+using Larasharp.Framework.Foundation;
+
+namespace Larasharp.Framework.Database;
+
+/// <summary>Finds the SQL files of a package for the driver of a connection, among everything that is registered as <see cref="PackageSql"/>.</summary>
+/// <param name="databases">The databases of the application.</param>
+/// <param name="registered">The files of every package and driver. For the same package and driver, the last one counts.</param>
+/// <param name="time">The clock for the names of new migrations.</param>
+public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<PackageSql> registered, TimeProvider? time = null) : IAsyncDisposable
+{
+    private readonly PackageSql[] all = [.. registered];
+    private readonly Lock sync = new();
+    private readonly Dictionary<string, DatabaseConnection> separate = new(StringComparer.Ordinal);
+    private bool disposed;
+
+    /// <summary>
+    /// Uses the database of the application, also while a tenant is active, and never a read server. A statement joins the transaction of the
+    /// caller on this database.
+    /// </summary>
+    /// <param name="package">The package whose files run.</param>
+    public EmbeddedSql Central(string package) => On(package, databases.CentralConnection());
+
+    /// <summary>
+    /// Uses the database of the application like <see cref="Central"/>, but each statement has its own connection and never joins a
+    /// transaction. What it writes stays when the caller rolls back.
+    /// </summary>
+    /// <remarks>A database with one writer at a time would wait for the caller itself, so its driver gives a second database for the purpose.</remarks>
+    /// <param name="package">The package whose files run.</param>
+    /// <param name="purpose">A word for the second database, such as <c>cache</c>.</param>
+    public EmbeddedSql Separate(string package, string purpose)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+        var connection = databases.CentralConnection();
+        var files = Find(package, connection.Driver.Name);
+        var options = connection.Driver.OutsideTransactions(databases.CentralOptions, purpose);
+        var source = options == databases.CentralOptions ? connection.WriteSource : Open(options, purpose).WriteSource;
+        return files.On(connection.Driver, async (work, cancellationToken) =>
+        {
+            var opened = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (opened.ConfigureAwait(false))
+                await work(opened, null).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>Uses the connection that the caller passes, for example the one of a tenant, and joins its transaction.</summary>
+    /// <param name="package">The package whose files run.</param>
+    /// <param name="connection">The connection. Its driver selects the files.</param>
+    public EmbeddedSql On(string package, IDatabaseConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Find(package, connection.Driver.Name).On(connection);
+    }
+
+    /// <summary>
+    /// Fails when a package that the application needs has no files for its database, or fewer queries than the same package has for another
+    /// driver. It opens no connection.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The message names the package and what is missing.</exception>
+    public void Check()
+    {
+        var driver = databases.CentralOptions.Driver;
+        foreach (var dialects in all.GroupBy(static files => files.Package, StringComparer.Ordinal))
+        {
+            if (!dialects.Any(static files => files.IsRequired))
+                continue;
+            var queries = Find(dialects.Key, driver).ListQueries().ToHashSet(StringComparer.Ordinal);
+            var missing = dialects.SelectMany(static files => files.ListQueries()).Distinct(StringComparer.Ordinal)
+                .Where(name => !queries.Contains(name)).Order(StringComparer.Ordinal).ToArray();
+            if (missing.Length > 0)
+                throw SettingsError.Of(dialects.Key, $"has incomplete SQL for the database driver '{driver}'. Missing: {string.Join(", ", missing)}.");
+        }
+    }
+
+    /// <summary>
+    /// Writes the migrations for the database of the application that its folders do not have yet. It finds a migration by its name, so a
+    /// second call writes nothing.
+    /// </summary>
+    /// <param name="root">The folder of the application.</param>
+    /// <param name="cancellationToken">Stops the wait for another process that publishes.</param>
+    /// <param name="packages">The packages whose migrations to write, or none for all packages.</param>
+    /// <returns>Every migration of the packages, also those that the application had before.</returns>
+    /// <exception cref="InvalidDataException">A package that the application needs has no files for its database.</exception>
+    public Task<IReadOnlyList<PublishedMigration>> PublishAsync(string root, CancellationToken cancellationToken, params string[] packages)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        ArgumentNullException.ThrowIfNull(packages);
+        var chosen = packages.Length == 0 ? all : [.. all.Where(files => packages.Contains(files.Package, StringComparer.Ordinal))];
+        return MigrationPublisher.PublishAsync(chosen, databases.CentralOptions.Driver, root, time ?? TimeProvider.System, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        lock (sync)
+        {
+            if (disposed)
+                return ValueTask.CompletedTask;
+            disposed = true;
+        }
+
+        return DriverLifecycle.DisposeAllAsync([.. separate.Values]);
+    }
+
+    private PackageSql Find(string package, string driver)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(package);
+        return all.LastOrDefault(files => files.Package == package && files.Supports(driver)) ?? throw PackageSql.NoFiles(package, driver);
+    }
+
+    /// <summary>All packages with the same purpose share one source, because they share the second database.</summary>
+    private DatabaseConnection Open(DatabaseConnectionOptions options, string purpose)
+    {
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!separate.TryGetValue(purpose, out var connection))
+                separate[purpose] = connection = databases.CreateConnection(options);
+            return connection;
+        }
+    }
+}

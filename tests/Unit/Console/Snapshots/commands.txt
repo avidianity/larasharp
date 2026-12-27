@@ -47,6 +47,7 @@ migrate:refresh {--pretend} {--force} {--seed} {--class=} | Roll back and re-run
 migrate:reset {--pretend} {--force} | Roll back all applied migrations. |
 migrate:rollback {--step=} {--pretend} {--force} | Roll back the last migration batch. |
 migrate:status | Show migration batches and pending files. |
+migrations:publish | Add the migrations of the installed packages. | source only
 oauth:client {name} {--redirect=*} {--scope=*} {--public} {--credentials} {--first-party} | Create an OAuth client and show its secret once. | boots, checks servers
 oauth:clients | List the OAuth clients. | boots, checks servers
 oauth:install | Add the OAuth migration and create a signing key. |

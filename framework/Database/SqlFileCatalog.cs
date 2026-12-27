@@ -104,7 +104,7 @@ public static class SqlFileCatalog
         return content;
     }
 
-    internal static string ReadEmbedded(Assembly assembly, string resource, string name)
+    internal static string ReadEmbedded(Assembly assembly, string resource)
     {
         if (Embedded.TryGetValue((assembly, resource), out var cached))
             return cached;

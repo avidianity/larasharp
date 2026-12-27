@@ -138,10 +138,11 @@ await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDr
         oauth.Scope("orders:read", "Read your orders");
     });
     using var schema = new StreamReader(typeof(OAuthServiceProvider).Assembly
-        .GetManifestResourceStream("Larasharp.Framework.OAuth.Sql.sqlite.create_oauth_tables.sql")!);
+        .GetManifestResourceStream("Larasharp.Framework.OAuth.Sql.sqlite.migrations.1_create_oauth_tables.sql")!);
     await sqliteDb.ExecuteAsync(SqlQuery.Raw((await schema.ReadToEndAsync()).Split("-- +migrate Down")[0]));
     var oauthServices = new ServiceCollection();
-    oauthServices.AddSingleton<TimeProvider>(clock).AddSingleton<IDatabaseConnection>(sqliteDb);
+    oauthServices.AddSingleton<TimeProvider>(clock).AddSingleton<IDatabaseConnection>(sqliteDb).AddSingleton<PackageSqlFiles>()
+        .AddSingleton<IDatabaseManager>(new DatabaseManager(new Dictionary<string, IDatabaseDriver> { ["sqlite"] = sqliteDriver }, sqliteOptions));
     oauthProvider.Register(oauthServices);
     await using var oauthRoot = oauthServices.BuildServiceProvider();
     await using var oauthScope = oauthRoot.CreateAsyncScope();
@@ -184,7 +185,7 @@ try
     await using var tenancyProvider = tenancyServices.BuildServiceProvider();
     var central = tenancyProvider.GetRequiredService<IDatabaseManager>().CentralConnection();
     using var tables = new StreamReader(typeof(TenancyServiceProvider).Assembly
-        .GetManifestResourceStream("Larasharp.Framework.Tenancy.Sql.sqlite.create_tenancy_tables.sql")!);
+        .GetManifestResourceStream("Larasharp.Framework.Tenancy.Sql.sqlite.migrations.1_create_tenancy_tables.sql")!);
     await central.ExecuteAsync(SqlQuery.Raw((await tables.ReadToEndAsync()).Split("-- +migrate Down")[0]));
     var now = clock.Now();
     await central.ExecuteAsync($"INSERT INTO tenants VALUES ({Guid.CreateVersion7()}, {"acme"}, {"Acme"}, {"UTC"}, {"active"}, {"tenant_acme"}, {now}, {now})");
