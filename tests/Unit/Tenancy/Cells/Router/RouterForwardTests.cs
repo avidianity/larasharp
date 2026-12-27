@@ -36,7 +36,9 @@ public sealed class RouterForwardTests
     /// <summary>The header Connection names the headers that are only for the next server. The second request only ends the connection.</summary>
     [Fact]
     public Task HeadersOfTheConnectionStayBehind() => RunAsync(
-        static context => context.Response.WriteAsync("got " + string.Join(',', context.Request.Headers.Keys.Order(StringComparer.OrdinalIgnoreCase))),
+        // Another test in the process can record traces at the same time, and then .NET adds its own header to every request.
+        static context => context.Response.WriteAsync("got " + string.Join(',', context.Request.Headers.Keys
+            .Where(static name => !name.Equals("traceparent", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))),
         static async router =>
         {
             var answer = await router.SendRawAsync(
