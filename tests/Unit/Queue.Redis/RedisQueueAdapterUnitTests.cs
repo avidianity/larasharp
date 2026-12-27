@@ -83,6 +83,28 @@ public sealed class RedisQueueAdapterUnitTests
         Assert.Throws<InvalidDataException>(() => new RedisQueueBackend().CreateConnection(invalidProvider));
     }
 
+    [Theory]
+    [InlineData("redis", true, StoreReach.Everywhere)]
+    [InlineData("redis", false, null)]
+    [InlineData("sync", true, null)]
+    [InlineData(null, true, null)]
+    public async Task LocksAreOfferedOnlyForAConfiguredDefaultRedisQueue(string? connection, bool hasRedis, StoreReach? expected)
+    {
+        var services = new ServiceCollection();
+        if (connection is not null)
+        {
+            using var fixture = new Fixture();
+            await File.AppendAllTextAsync(fixture.PathName, $"\nQUEUE_CONNECTION={connection}\nREDIS_CONNECTION=localhost\n", Token);
+            services.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+        }
+        if (hasRedis)
+            services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("The question must not connect."));
+        new RedisQueueServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var candidate = Assert.Single(provider.GetServices<Framework.Foundation.AtomicStoreCandidate>());
+        Assert.Equal(expected, candidate.Reach(provider));
+    }
+
     [Fact]
     public void EmbeddedLuaScriptsLoadAndContainExpectedRedisCommands()
     {
