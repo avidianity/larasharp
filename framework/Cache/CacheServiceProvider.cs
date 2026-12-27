@@ -52,9 +52,8 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (services.GetService<ApplicationOptions>() is { } options
-            && !services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(ICacheDriver), options.Cache.Store))
-            throw new InvalidDataException($"CACHE_STORE={options.Cache.Store} is unavailable. Install its cache package or select a registered store.");
+        if (services.GetService<ApplicationOptions>() is { } options)
+            services.CheckDriver<ICacheDriver>("CACHE_STORE", options.Cache.Store);
         return Task.CompletedTask;
     }
 

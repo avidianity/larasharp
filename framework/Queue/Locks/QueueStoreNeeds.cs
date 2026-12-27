@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 
@@ -19,5 +20,8 @@ internal sealed class QueueStoreNeeds : IAtomicStoreNeeds
         }
     }
 
-    private static AtomicStoreNeed Need(string connection, StoreReach reach) => new($"The queue connection '{connection}'", reach);
+    private static AtomicStoreNeed Need(string connection, StoreReach reach) => new(Describe(connection), reach);
+
+    internal static string Describe(string connection) =>
+        DriverName.IsValid(connection) ? $"The queue connection '{connection}'" : "The queue connection";
 }

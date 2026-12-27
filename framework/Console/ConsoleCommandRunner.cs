@@ -114,7 +114,7 @@ public sealed class ConsoleCommandRunner
         {
             try
             {
-                return await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
+                return await CommandIsolation.ExecuteAsync(instance, definition.Name, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (ResolveExceptionHandler(context.Services) is { } handler
                 && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))

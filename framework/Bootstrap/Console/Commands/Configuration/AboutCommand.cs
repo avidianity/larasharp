@@ -79,7 +79,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
         }
 
-        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{ConfigMasking.MaskUrl(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{DriverLabel(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return Unknown;
     }
 
@@ -129,11 +129,13 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options, string guard) =>
         [.. Drivers(options, guard).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskUrl(entry.Value)))];
 
+    private static string DriverLabel(string name) => DriverName.IsValid(name) ? name : ConfigMasking.Hidden;
+
     private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options, string guard) =>
     [
         new("database", options.DatabaseConfigured ? options.Database.Driver : "unconfigured"),
-        new("cache", options.Cache.Store),
-        new("queue", options.Queue.Connection),
+        new("cache", DriverLabel(options.Cache.Store)),
+        new("queue", DriverLabel(options.Queue.Connection)),
         new("filesystem", options.Settings.Get<StorageOptions>().Disk),
         new("mail", options.Settings.Get<MailSettings>().Mailer),
         new("notifications", options.Settings.Get<NotificationSettings>().Transport),

@@ -39,7 +39,7 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         }
         catch (Exception error) when (error is FormatException or InvalidOperationException)
         {
-            throw new InvalidDataException(error.Message, error);
+            throw RuntimeCommands.StartupFailure(error);
         }
     }
 

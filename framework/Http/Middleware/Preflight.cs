@@ -63,9 +63,11 @@ internal sealed class Preflight(
     {
         var failed = report.Entries.Where(check => check.Value.Status != HealthStatus.Healthy).OrderBy(check => check.Key, StringComparer.Ordinal).ToArray();
         Exception[] causes = [.. failed.Select(check => check.Value.Exception).OfType<Exception>()];
-        return new InvalidOperationException(
+        var failure = new InvalidOperationException(
             "Startup checks failed:" + string.Concat(failed.Select(check => $"\n- {check.Key}: {Reason(check.Value)}")),
             causes.Length > 1 ? new AggregateException(causes) : causes.FirstOrDefault());
+        failure.Data["larasharp.config.safe"] = true;
+        return failure;
     }
 
     /// <summary>

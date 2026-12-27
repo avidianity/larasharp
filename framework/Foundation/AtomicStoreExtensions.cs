@@ -42,8 +42,14 @@ public static class AtomicStoreExtensions
         if (store.Reach >= reach)
             return;
         var limit = store.Reach == StoreReach.Process ? "process" : "machine";
-        throw new InvalidOperationException(
-            $"{feature}, but the lock store reaches only this {limit}. Install the queue package of your database, or set CACHE_STORE to a shared cache store.");
+        throw Refusal($"{feature}, but the lock store reaches only this {limit}.");
+    }
+
+    private static InvalidOperationException Refusal(string reason)
+    {
+        var error = new InvalidOperationException($"{reason} Set CACHE_STORE to a shared cache and configure its server.");
+        error.Data["larasharp.config.safe"] = true;
+        return error;
     }
 
     private static IAtomicStore Choose(IServiceProvider services)
@@ -60,8 +66,7 @@ public static class AtomicStoreExtensions
             if (need is null)
                 throw new InvalidOperationException("No package offers a lock store for this application.");
             var scope = needed == StoreReach.Everywhere ? "servers" : "processes";
-            throw new InvalidOperationException(
-                $"{need.Reason} is shared across {scope}, but no lock store reaches them all. Set CACHE_STORE to a shared cache store.");
+            throw Refusal($"{need.Reason} is shared across {scope}, but no lock store reaches them all.");
         }
         return chosen.Create(services);
     }

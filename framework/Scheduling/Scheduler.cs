@@ -174,11 +174,11 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         {
             if (job.OneServer)
             {
-                store.RequireReach($"The task '{job.Name}' uses OnOneServer", StoreReach.Machine);
+                store.RequireReach($"The task '{job.CommandName ?? job.Name}' uses OnOneServer", StoreReach.Machine);
                 warn |= store.Reach == StoreReach.Machine;
             }
             if (job.OverlapExpiry is not null)
-                store.RequireReach($"The task '{job.Name}' uses WithoutOverlapping", StoreReach.Machine);
+                store.RequireReach($"The task '{job.CommandName ?? job.Name}' uses WithoutOverlapping", StoreReach.Machine);
         }
         if (warn)
             LogMachineLocks(queue.Runtime.Logger, store.GetType().Name);

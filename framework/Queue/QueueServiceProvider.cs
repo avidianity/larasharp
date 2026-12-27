@@ -54,9 +54,9 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         if (names.Count != setup.Connections.Count)
             throw new InvalidOperationException("Queue connection names must be unique.");
         if (!names.Contains(setup.Default))
-            throw new InvalidDataException($"QUEUE_CONNECTION={setup.Default} is unavailable. Install its queue package or select a registered connection.");
+            throw SettingsError.UnregisteredDriver("QUEUE_CONNECTION", setup.Default);
         foreach (var connection in setup.Connections)
-            setup.Atomics.RequireReach($"The queue connection '{connection.Name}' requires shared locks", connection.Driver.Reach);
+            setup.Atomics.RequireReach($"{QueueStoreNeeds.Describe(connection.Name)} requires shared locks", connection.Driver.Reach);
         if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
             LogMissingFailedJobStore(setup.Logger, setup.Default);
         return Task.CompletedTask;

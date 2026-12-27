@@ -90,11 +90,10 @@ public sealed class CommandRegistry
         var attribute = command.GetType().GetCustomAttribute<CommandSignatureAttribute>()
             ?? throw new ArgumentException($"Command type {command.GetType().FullName} is missing CommandSignatureAttribute.", nameof(command));
         var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command is IIsolatableCommand);
-        Command? definition = null;
-        definition = new Command(
+        var definition = new Command(
             attribute.Signature,
             attribute.Description,
-            context => CommandIsolation.ExecuteAsync(command, definition!, context, atomics, context.CancellationToken),
+            context => CommandIsolation.ExecuteAsync(command, attribute.Name, context, atomics, context.CancellationToken),
             options,
             isolatable: options.Isolatable);
         index.Add(definition, definition, nameof(command));

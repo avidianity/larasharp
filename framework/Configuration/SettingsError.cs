@@ -21,6 +21,19 @@ public static class SettingsError
         return error;
     }
 
+    /// <summary>Names a missing driver package without echoing a possible connection string.</summary>
+    public static InvalidDataException UnregisteredDriver(string setting, string name, string? subject = null)
+    {
+        const string notRegistered = "names a driver that no installed package registers.";
+        if (!DriverName.IsValid(name))
+            return Of(subject ?? setting, notRegistered);
+        var package = DriverPackages.Find(setting, name);
+        var label = subject is null ? $"{setting}={name}" : $"{subject} '{name}'";
+        return Of(label, package is null
+            ? notRegistered
+            : $"needs the package {package.Package}.");
+    }
+
     /// <summary>Turns an error whose message is safe to show into an error about settings, so the console prints the message.</summary>
     /// <param name="error">The error with the whole sentence. Its message must not contain the value of a setting that can be secret.</param>
     public static InvalidDataException From(Exception error)

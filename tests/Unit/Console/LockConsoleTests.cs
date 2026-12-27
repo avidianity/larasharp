@@ -1,0 +1,133 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Bootstrap.Console.Commands;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Tests.Support.Bootstrap;
+using Larasharp.Tests.Support.Queue;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Console;
+
+public sealed class LockConsoleTests : IDisposable
+{
+    private const string Repair = "Set CACHE_STORE to a shared cache and configure its server.";
+    private const string SharedError = "The queue connection 'orders' is shared across servers, but no lock store reaches them all. " + Repair;
+    private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("lock commands ");
+
+    public void Dispose() => workspace.Delete(true);
+
+    [Theory]
+    [InlineData("schedule:run", "OnOneServer")]
+    [InlineData("schedule:work", "WithoutOverlapping")]
+    [InlineData("schedule:test", "OnOneServer")]
+    [InlineData("reports:send", "--isolated")]
+    public async Task ProcessLocksExplainTheRepair(string command, string feature)
+    {
+        var definition = Create().WithRouting(console: schedule =>
+        {
+            var job = schedule.Call("reports", _ => throw new InvalidOperationException("must not run"));
+            if (feature == "OnOneServer")
+                job.OnOneServer();
+            else if (feature == "WithoutOverlapping")
+                job.WithoutOverlapping();
+        });
+        string[] args = command switch
+        {
+            "schedule:test" => [command, "--name=reports"],
+            "reports:send" => [command, "--isolated"],
+            _ => [command],
+        };
+        var subject = command == "reports:send" ? "command 'reports:send'" : "task 'reports'";
+        await RefusesAsync(definition, args, $"The {subject} uses {feature}, but the lock store reaches only this process. {Repair}").ConfigureAwait(true);
+    }
+
+    [Theory]
+    [InlineData("queue:work")]
+    [InlineData("serve")]
+    public Task SharedQueueFailsBeforeWork(string command) =>
+        RefusesAsync(Create(shared: true), command == "serve" ? ["serve", "--urls=http://127.0.0.1:0"] : ["queue:work", "--once"], SharedError);
+
+    [Theory]
+    [InlineData("CACHE_STORE")]
+    [InlineData("QUEUE_CONNECTION")]
+    public async Task MissingPackagesHidePastedSecrets(string setting)
+    {
+        var definition = Create();
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = "host=db;password=private" });
+        await RefusesAsync(definition, ["schedule:run"],
+            $"{setting} names a driver that no installed package registers.").ConfigureAwait(true);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await definition.CreateConsole(workspace.FullName).RunAsync(["about"], output, error));
+        Assert.DoesNotContain("private", output.ToString() + error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FrameworkCommandChecksIsolation()
+    {
+        var definition = Create();
+        var registry = CommandRegistry.Create(workspace.FullName);
+        RuntimeCommands.RegisterFramework(registry, definition, workspace.FullName, typeof(SendReports), "Send reports");
+        var result = await registry.CallAsync("reports:send", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal($"The command 'reports:send' uses --isolated, but the lock store reaches only this process. {Repair}{Environment.NewLine}", result.Error);
+    }
+
+    [Fact]
+    public Task ScheduledArgumentsStayPrivate() =>
+        RefusesAsync(Create().WithRouting(console: schedule => schedule.Command("reports:send", "--password=private").OnOneServer()),
+            ["schedule:run"], $"The task 'reports:send' uses OnOneServer, but the lock store reaches only this process. {Repair}");
+
+    [Fact]
+    public Task UnmarkedStartupFailuresStayPrivate() =>
+        RefusesAsync(Create().WithRouting(api: _ => throw new InvalidOperationException("password=private")),
+            ["serve", "--urls=http://127.0.0.1:0"], RuntimeCommands.Message("failed"));
+
+    [Fact]
+    public Task UnmarkedFailuresStayPrivate() => RefusesAsync(Create(), ["reports:send"], RuntimeCommands.Message("failed"));
+
+    private ApplicationDefinition Create(bool shared = false)
+    {
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DB_PASSWORD"] = "",
+            ["REDIS_CONNECTION"] = "",
+            ["QUEUE_CONNECTION"] = "sync",
+            ["CACHE_STORE"] = "array",
+        });
+        return ApplicationDefinition.Create(typeof(Application).Assembly).WithProviders(() => [new ReportsProvider(shared)]);
+    }
+
+    private async Task RefusesAsync(ApplicationDefinition definition, string[] args, string expected)
+    {
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        var exit = await definition.CreateConsole(workspace.FullName).RunAsync(args, TextWriter.Null, error, null, stop.Token).ConfigureAwait(true);
+        Assert.Equal(1, exit);
+        Assert.Equal(expected + Environment.NewLine, error.ToString());
+    }
+
+    private sealed class ReportsProvider(bool shared) : IServiceProviderModule, ICommandProvider
+    {
+        public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(SendReports)];
+
+        public void Register(IServiceCollection services)
+        {
+            services.AddScoped(_ => new SendReports());
+            if (shared)
+                services.AddSingleton(new QueueConnection("orders", new FakeQueueDriver { Reach = StoreReach.Everywhere }));
+        }
+    }
+
+    [CommandSignature("reports:send", "Send reports")]
+    private sealed class SendReports : IIsolatableCommand
+    {
+        public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("password=private");
+    }
+}

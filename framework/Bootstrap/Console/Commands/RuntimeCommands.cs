@@ -36,10 +36,10 @@ public static partial class RuntimeCommands
             if (command.Type.IsAssignableTo(typeof(RuntimeCommand)))
                 AddWithoutContainer(command, description);
             else
-                Add(command, description, InvokeFrameworkAsync);
+                RegisterFramework(line, definition, root, command, description, source);
         }
         foreach (var command in definition.CreateCommands().CommandEntries)
-            Add(command, command.Signature.Description, InvokeDiscoveredAsync);
+            Add(line, definition, root, command, command.Signature.Description, source, InvokeDiscoveredAsync);
 
         void AddWithoutContainer(CommandEntry entry, string description)
         {
@@ -54,22 +54,27 @@ public static partial class RuntimeCommands
                 return CommandExitCodes.Success;
             })));
         }
+    }
 
-        void Add(CommandEntry command, string description, Func<CommandEntry, ConsoleContext, Task<int>> invoke)
+    internal static void RegisterFramework(CommandRegistry line, ApplicationDefinition definition, string root,
+        CommandEntry command, string description, bool source = true) =>
+        Add(line, definition, root, command, description, source, InvokeFrameworkAsync);
+
+    private static void Add(CommandRegistry line, ApplicationDefinition definition, string root, CommandEntry command,
+        string description, bool source, Func<CommandEntry, ConsoleContext, Task<int>> invoke)
+    {
+        var attribute = command.Signature;
+        if (attribute.SourceOnly && !source)
+            return;
+        var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
         {
-            var attribute = command.Signature;
-            if (attribute.SourceOnly && !source)
-                return;
-            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
-            {
-                RecordsOwnTelemetry = true,
-            };
-            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.Type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
-                ConsoleHost.RunAsync(
-                    definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
-                    attribute, context.CancellationToken))),
-                options);
-        }
+            RecordsOwnTelemetry = true,
+        };
+        line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.Type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
+            ConsoleHost.RunAsync(
+                definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
+                attribute, context.CancellationToken))),
+            options);
     }
 
     /// <summary>Sends everything that writes to the console to standard error while a command owns standard output.</summary>
@@ -93,11 +98,17 @@ public static partial class RuntimeCommands
     private static Task<int> InvokeFrameworkAsync(CommandEntry command, ConsoleContext context) =>
         ConsoleTelemetry.ExecuteAsync(
             command.Signature.Name,
-            () => ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type), context));
+            () => CommandIsolation.ExecuteAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type),
+                command.Signature.Name, context, fallbackAtomics: null, context.CancellationToken));
 
     private static Task<int> InvokeDiscoveredAsync(CommandEntry command, ConsoleContext context) =>
         context.Services!.GetRequiredService<ConsoleCommandRunner>()
             .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(command.Type), context, context.CancellationToken);
+
+    internal static InvalidDataException StartupFailure(Exception error) =>
+        error.Data["larasharp.config.safe"] is true
+            ? Framework.Configuration.SettingsError.From(error)
+            : new InvalidDataException(Message("failed"), error);
 
     private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
     {
@@ -108,11 +119,11 @@ public static partial class RuntimeCommands
         catch (Exception error) when (IsRuntimeFailure(error) || ProviderRegistry.FindFailedProvider(error) is not null)
         {
             Trace.TraceError("Console command failed: {0}", error);
-            if (error is CommandFailedException || error.Data["larasharp.config.safe"] is true || NamesSetting(error))
+            if (error is CommandFailedException || NamesSetting(error) || (error is InvalidDataException && error.Data["larasharp.config.safe"] is true))
                 throw;
             if (ProviderRegistry.FindFailedProvider(error) is { } provider)
                 throw new CommandFailedException($"The provider {provider} failed in Register with {error.GetType().FullName}.", error);
-            throw new InvalidDataException(Message("failed"), error);
+            throw StartupFailure(error);
         }
     }
 

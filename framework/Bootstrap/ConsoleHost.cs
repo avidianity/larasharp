@@ -4,6 +4,7 @@ using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Console;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -99,7 +100,12 @@ public static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         if (command is not null)
+        {
+            // The command writes the safe failure to stderr. Keep exception details out of the console provider's stdout.
+            builder.Logging.AddFilter<ConsoleLoggerProvider>(typeof(ExceptionHandler).FullName, LogLevel.None);
+            builder.Logging.AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None);
             builder.Services.AddSingleton(new RunningCommand(command.Name));
+        }
         FrameworkProviders.Register(builder.Services, options, definition,
             [new ValidationServiceProvider(definition.ApplicationAssembly), definition.CreateCommands()],
             command?.ChecksServers != false);
