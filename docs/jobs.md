@@ -2,10 +2,10 @@
 
 Set `QUEUE_CONNECTION` in `.env` to `sync`, `database`, `redis` or `null`.
 The default `sync` runs jobs inline without a separate worker.
-For PostgreSQL, set the database credentials and run `migrate` first.
+For PostgreSQL or SQLite, configure the database and run `migrate` first.
 For Redis, set `REDIS_CONNECTION`.
-Configure PostgreSQL alongside Redis to retain failed jobs and support batches.
-Without PostgreSQL the host discards failed job records.
+Configure PostgreSQL or SQLite alongside Redis to retain failed jobs and support batches.
+Without a failed-job store the host discards failed job records.
 Run a worker in a separate process for each durable connection.
 
 ```text
@@ -54,14 +54,16 @@ For a standalone queue, build a `QueueManager` from a `QueueSetup` that names co
 
 | Driver | Class | Notes |
 | --- | --- | --- |
-| `database` | `DatabaseQueueDriver` | PostgreSQL, claimed with `FOR UPDATE SKIP LOCKED` |
+| `database` | `DatabaseQueueDriver` | PostgreSQL with `FOR UPDATE SKIP LOCKED` or SQLite with `UPDATE RETURNING` |
 | `redis` | `RedisQueueDriver` | Laravel's layout: a ready list, a delayed set and a reserved set per queue |
 | `sync` | `SyncQueueDriver` | Runs the job at once in the caller, ignoring delay |
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
 The SQL and Lua live as embedded files under `framework/Queue.Database/Sql` and `framework/Queue.Redis/Lua`.
-Queue tables live in the `framework` schema and use the same PostgreSQL data source as application queries.
+Queue operations use the central write connection and the database clock.
+PostgreSQL keeps the tables in the `framework` schema.
+SQLite keeps them in the application database, even when the default queue is synchronous.
 
 Each `QueueConnection` sets its default queue, its `RetryAfter` and its `AfterCommit` flag.
 A reservation older than `RetryAfter` becomes available to another worker, so a dead worker's job is redelivered.

@@ -102,8 +102,6 @@ public sealed class ApplicationOptions
             throw SafeConfigError("DB_READ_HOSTS is not supported by the sqlite database driver.");
         if (!string.IsNullOrWhiteSpace(Database.SslMode))
             throw SafeConfigError("DB_SSLMODE is not supported by the sqlite database driver.");
-        if (Queue.Connection == "database")
-            throw SafeConfigError("QUEUE_CONNECTION=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use QUEUE_CONNECTION=sync, redis, or null instead.");
     }
 
     /// <summary>A value stays masked when at least one reader treated it as a secret.</summary>

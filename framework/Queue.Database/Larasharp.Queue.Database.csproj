@@ -10,5 +10,6 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Queue.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Queue.Sql.sqlite.%(Filename).sql" />
   </ItemGroup>
 </Project>

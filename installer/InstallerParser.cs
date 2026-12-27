@@ -171,7 +171,7 @@ internal static class InstallerParser
         }
         if (!options.QueueSpecified)
         {
-            var queueChoices = options.Database is "none" or "sqlite" ? InstallerOptions.NoDatabaseQueues : InstallerOptions.Queues;
+            var queueChoices = options.Database == "none" ? InstallerOptions.NoDatabaseQueues : InstallerOptions.Queues;
             options = options with { Queue = await PromptChoiceAsync("queue", "Which queue connection will your application use?", queueChoices, options.Queue, input, output).ConfigureAwait(false) };
         }
         if (!options.MailSpecified)

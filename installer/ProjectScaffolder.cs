@@ -45,7 +45,8 @@ internal static class ProjectScaffolder
         foreach (var resource in resources)
         {
             var relative = resource[Prefix.Length..].Replace('\\', '/');
-            if (options.Database == "sqlite" && relative.StartsWith("database/migrations/", StringComparison.Ordinal))
+            if (relative.StartsWith("database/migrations/", StringComparison.Ordinal)
+                && !relative.StartsWith(options.Database == "sqlite" ? "database/migrations/sqlite/" : "database/migrations/pgsql/", StringComparison.Ordinal))
                 continue;
             using var stream = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");

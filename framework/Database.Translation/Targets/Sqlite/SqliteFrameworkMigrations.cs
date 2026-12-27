@@ -17,9 +17,9 @@ internal static class SqliteFrameworkMigrations
         ["20260101000000_history.sql"] =
             ("2d318659f3308c45fafebffe7de814e2c22c436f7f9820dc24011c92a20cc3d1", "history", "the change history needs PostgreSQL triggers and partitions"),
         ["20260101000001_jobs.sql"] =
-            ("88c2dd6d7f7339c2e9069a2f17f03c2279107b79e23d46b1416491f3feba63cc", "framework", "the database queue needs the PostgreSQL schema 'framework'"),
+            ("88c2dd6d7f7339c2e9069a2f17f03c2279107b79e23d46b1416491f3feba63cc", "framework", "SQLite has its own jobs migration"),
         ["20261222000000_jobs_ready_index.sql"] =
-            ("b30bdcd2dd4a0a4c4a84897ceba24baed6a04771e0622137987e9570bafbdf6f", "framework", "the database queue needs the PostgreSQL schema 'framework'"),
+            ("b30bdcd2dd4a0a4c4a84897ceba24baed6a04771e0622137987e9570bafbdf6f", "framework", "SQLite has its own jobs migration"),
         ["20261227000000_cache.sql"] =
             ("90d036802116efcc52af2931110de6fe7fc8f5af4f554f64a47cc6017f60ac88", "framework", "the SQLite cache manages its own file"),
     };

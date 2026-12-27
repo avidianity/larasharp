@@ -97,7 +97,7 @@ internal static partial class InstallerValidator
             return;
         if (options.Database == "none" && options.Cache == "database")
             throw new InvalidDataException($"Cache store 'database' cannot be used with --database={options.Database}.");
-        if (options.Queue == "database")
+        if (options.Database == "none" && options.Queue == "database")
             throw new InvalidDataException($"Queue connection 'database' cannot be used with --database={options.Database}.");
     }
 

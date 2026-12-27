@@ -68,6 +68,14 @@ public sealed class CommandFlagTests : IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         WriteEnvironment(isMultiServer: true);
+        if (command == "queue:restart")
+        {
+            const string migration = "20260101000001_jobs.sql";
+            var root = Larasharp.Framework.Console.ProjectRoot.Find(AppContext.BaseDirectory);
+            File.Copy(Path.Combine(root, "database", "migrations", "sqlite", migration),
+                Path.Combine(workspace.CreateSubdirectory("database/migrations/sqlite").FullName, migration));
+            Assert.Equal(0, (await RunAsync("migrate")).ExitCode);
+        }
 
         var (exitCode, error) = await RunAsync(command);
 

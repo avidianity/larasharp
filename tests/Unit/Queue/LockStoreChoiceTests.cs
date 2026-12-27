@@ -73,6 +73,10 @@ public sealed class LockStoreChoiceTests : IDisposable
             Assert.Null(await store.GetAsync("key", TestContext.Current.CancellationToken).ConfigureAwait(true));
             return "memory";
         }
+        catch (FileNotFoundException) when (store is Larasharp.Framework.Queue.Locks.DatabaseAtomicStore)
+        {
+            return "job_atomics";
+        }
         catch (NpgsqlException)
         {
             return "job_atomics";

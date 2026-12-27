@@ -43,8 +43,7 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     internal static async Task<TenancyWorkspace> CreateAsync(string? postgres = null, string? environment = null, params IServiceProviderModule[] modules)
     {
         var created = new TenancyWorkspace(postgres, environment) { Modules = modules };
-        if (postgres is not null)
-            created.AddStarterMigrations();
+        created.AddStarterMigrations();
         await created.RunAsync("tenant:install").ConfigureAwait(false);
         await created.RunAsync("migrate").ConfigureAwait(false);
         created.AddMigration("20260201000000_items", "create table items (id text primary key, name text not null);", "drop table items;");

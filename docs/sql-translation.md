@@ -48,7 +48,7 @@ return await SqlTranslation.RunAsync(args, options =>
 The SQLite target recognizes the four migrations that the installer copies into your application, and skips them with a note:
 
 ```text
-Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this Larasharp migration, because the database queue needs the PostgreSQL schema 'framework'.
+Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this Larasharp migration, because SQLite has its own jobs migration.
 ```
 
 - The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, `20261222000000_jobs_ready_index.sql`, and `20261227000000_cache.sql`.

@@ -1,3 +1,6 @@
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Locks;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -12,14 +15,13 @@ public sealed class SqliteInstallerTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void AllowsDatabaseCacheAndRejectsDatabaseQueueWithSqlite()
+    public void AllowsDatabaseCacheAndQueueWithSqlite()
     {
         var result = InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--cache", "database"]);
         Assert.Equal("database", result.Options.Cache);
 
-        var queueError = Assert.Throws<InvalidDataException>(() =>
-            InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--queue", "database"]));
-        Assert.Contains("sqlite", queueError.Message, StringComparison.Ordinal);
+        var options = InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--queue", "database"]);
+        Assert.Equal("database", options.Options.Queue);
     }
 
     [Fact]
@@ -43,8 +45,7 @@ public sealed class SqliteInstallerTests
         Assert.DoesNotContain("\nDB_PASSWORD=", env, StringComparison.Ordinal);
 
         var migrations = Directory.GetFiles(Path.Combine(appDir, "database", "migrations", "sqlite"), "*.sql");
-        Assert.Single(migrations);
-        Assert.EndsWith("20260101000000_sqlite_starter.sql", migrations[0], StringComparison.Ordinal);
+        Assert.Equal(["20260101000000_sqlite_starter.sql", "20260101000001_jobs.sql"], migrations.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.False(Directory.Exists(Path.Combine(appDir, "database", "migrations", "pgsql")));
 
         // Migrate the scaffolded SQLite workspace via the framework console kernel.
@@ -61,6 +62,15 @@ public sealed class SqliteInstallerTests
         {
             var db = services.GetRequiredService<IDatabaseConnection>();
             Assert.Equal("sqlite", db.Driver.Name);
+            var locks = Assert.IsType<DatabaseAtomicStore>(services.GetRequiredService<IAtomicStore>());
+            Assert.True(await locks.LockAsync("installer", "owner", TimeSpan.FromMinutes(1), ct).ConfigureAwait(false));
+            var driver = services.GetRequiredService<QueueManager>().Connection("database").Driver;
+            var job = new JobPayload { Id = Guid.NewGuid(), Job = "demo", Data = "{}" };
+            await driver.PushAsync(job, TimeSpan.Zero, ct).ConfigureAwait(false);
+            var claimed = await driver.PopAsync(["default"], TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
+            Assert.NotNull(claimed);
+            Assert.Equal(job.Id, claimed.Payload.Id);
+            Assert.True(await driver.DeleteOwnedAsync(claimed, ct).ConfigureAwait(false));
             await db.ExecuteAsync(
                 $"INSERT INTO security_audit (actor, request_id, event, succeeded) VALUES ({"tester"}, {"req-1"}, {"auth.login"}, {true})",
                 ct).ConfigureAwait(false);

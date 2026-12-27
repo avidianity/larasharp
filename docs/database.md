@@ -124,8 +124,9 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
 - Batches: `Microsoft.Data.Sqlite` does not implement `DbBatch`, so `ExecuteBatchAsync` and multi-query `QueryMultipleAsync` fall back to sequential execution on the same connection and transaction.
 - The database cache uses PostgreSQL or SQLite.
   SQLite keeps cache entries and locks in a separate file such as `app.cache.sqlite`, so cache writes survive application rollbacks.
-  The database queue, database failed-job store and PostgreSQL HTTP stores still require PostgreSQL.
-  Using `QUEUE_CONNECTION=redis` with `DB_CONNECTION=sqlite` logs a startup warning because no failed-job store is configured, and `queue:failed` reports that no failed-job store is configured.
+- SQLite supports database queues, failed jobs, batches and locks on one machine.
+  Run the jobs migration even for the synchronous queue because the lock store uses `job_atomics`.
+  PostgreSQL HTTP stores still require PostgreSQL.
 - Schema verification: `SqlSchemaVerifier` validates column names, SQLite storage affinities (`INTEGER`, `REAL`, `TEXT`, `BLOB`), and `NOT NULL` constraints on table columns, and throws `NotSupportedException` for computed expressions where SQLite `SchemaOnly` metadata reports no type or nullability.
 - SQL translation: to translate PostgreSQL migrations and query files into SQLite files automatically for tests, install the optional `Larasharp.Database.Translation` package as described in [SQL translation](sql-translation.md).
 

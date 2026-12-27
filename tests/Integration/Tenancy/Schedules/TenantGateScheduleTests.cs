@@ -45,6 +45,8 @@ public sealed class TenantGateScheduleTests
 
         Assert.Equal(["aa:report:previous run still going"], await RunAtAsync(queue, "2026-01-01T01:01Z").ConfigureAwait(true));
         Assert.Empty(await queue.ItemsOfAsync("aa").ConfigureAwait(true));
+        await queue.InTenantAsync("aa", scoped => scoped.Runtime.Atomics.UnlockAsync(
+            scoped.Runtime.Isolate("schedule-overlap:report"), "running", TenancyWorkspace.Token)).ConfigureAwait(true);
         Assert.Equal(["aa:report:ran"], await RunAtAsync(queue, "2026-01-01T02:00Z").ConfigureAwait(true));
     });
 

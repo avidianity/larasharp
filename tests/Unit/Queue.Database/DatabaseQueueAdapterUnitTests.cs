@@ -107,7 +107,9 @@ public sealed class DatabaseQueueAdapterUnitTests
     [Fact]
     public void EveryQueryNamesItsParameters()
     {
-        var files = Assert.Single(DatabaseQueueServiceProvider.Files);
+        var files = Assert.Single(DatabaseQueueServiceProvider.Files, static item => item.Driver == "pgsql");
+        var sqlite = Assert.Single(DatabaseQueueServiceProvider.Files, static item => item.Driver == "sqlite");
+        Assert.Equal(AllQueries, sqlite.ListQueries().Order(StringComparer.Ordinal));
         Assert.Equal("pgsql", files.Driver);
         Assert.Equal(AllQueries, files.ListQueries().Order(StringComparer.Ordinal));
         Assert.All(AllQueries, name =>

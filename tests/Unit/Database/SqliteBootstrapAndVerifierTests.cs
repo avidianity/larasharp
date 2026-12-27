@@ -58,9 +58,8 @@ public sealed partial class SqliteBootstrapAndVerifierTests
 
         Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Cache.Store);
 
-        var queueError = Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "QUEUE_CONNECTION", "database")));
-        Assert.Contains("QUEUE_CONNECTION=database", queueError.Message, StringComparison.Ordinal);
-        Assert.Contains("sync", queueError.Message, StringComparison.Ordinal);
+        var configured = ApplicationOptions.FromEnvironment(With(env, "QUEUE_CONNECTION", "database"));
+        Assert.Equal("database", configured.Queue.Connection);
     }
 
     [Fact]
@@ -250,8 +249,8 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.Contains("maintenance: up", cache.Output, StringComparison.Ordinal);
 
         var queue = await AboutAsync("QUEUE_CONNECTION");
-        Assert.NotEqual(0, queue.Exit);
-        Assert.Contains("QUEUE_CONNECTION=database requires PostgreSQL", queue.Error, StringComparison.Ordinal);
+        Assert.Equal(0, queue.Exit);
+        Assert.Empty(queue.Error);
 
         async Task<(int Exit, string Output, string Error)> AboutAsync(string setting)
         {
