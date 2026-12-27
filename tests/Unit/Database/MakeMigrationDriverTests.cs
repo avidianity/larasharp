@@ -125,7 +125,8 @@ public sealed class MakeMigrationDriverTests
             ws.WriteOwnerOnly(".env", "DB_CONNECTION=a/b\n");
             var (exit, _, error) = await RunMakeMigrationAsync(ws.Root, "bad_slash");
             Assert.Equal(1, exit);
-            Assert.Contains("a/b", error, StringComparison.Ordinal);
+            Assert.Contains("DB_CONNECTION is not registered.", error, StringComparison.Ordinal);
+            Assert.DoesNotContain("a/b", error, StringComparison.Ordinal);
             Assert.False(Directory.Exists(Path.Combine(ws.Root, "database", "migrations", "a")));
         }
     }

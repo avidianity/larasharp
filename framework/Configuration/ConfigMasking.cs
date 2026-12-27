@@ -36,8 +36,32 @@ internal static class ConfigMasking
         return isUrl && value.AsSpan().ContainsAny('?', '#');
     }
 
+    private static readonly string[] ConnectionCredentialKeys =
+    [
+        "PASSWORD", "PWD", "SECRET", "TOKEN", "ACCOUNTKEY", "SHAREDACCESSSIGNATURE",
+        "ACCESSKEY", "APIKEY", "PASSPHRASE", "CREDENTIAL", "PRIVATEKEY",
+    ];
+
+    /// <summary>Tells whether a text looks like a connection string containing credentials.</summary>
+    private static bool HasConnectionCredentials(string value)
+    {
+        if (!value.Contains('=', StringComparison.Ordinal))
+            return false;
+        foreach (var part in value.Split(';'))
+        {
+            var equals = part.IndexOf('=', StringComparison.Ordinal);
+            if (equals <= 0)
+                continue;
+            var key = part[..equals].Trim();
+            if (ConnectionCredentialKeys.Any(token => key.Contains(token, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
     internal static string Mask(string key, string value) =>
         IsSensitiveKey(key) ? Hidden : MaskUrl(value);
 
-    internal static string MaskUrl(string value) => HasSensitiveUrlParts(value) ? Hidden : value;
+    internal static string MaskUrl(string value) =>
+        HasSensitiveUrlParts(value) || HasConnectionCredentials(value) ? Hidden : value;
 }

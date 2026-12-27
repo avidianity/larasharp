@@ -7,14 +7,13 @@ namespace Larasharp.Framework.Database;
 /// <summary>The settings of the PostgreSQL database driver.</summary>
 public sealed record PostgresSettings : ISettings<PostgresSettings>
 {
-    private const int DefaultPort = 5432;
     private const string ExamplePassword = "change-me";
 
     /// <inheritdoc />
     public static string Section => "database.pgsql";
 
     public string Host { get; init; } = "";
-    public int Port { get; init; } = DefaultPort;
+    public int? Port { get; init; }
     public string Database { get; init; } = "";
     public string Username { get; init; } = "";
     public Secret Password { get; init; } = new("");
@@ -25,7 +24,9 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
     public int? MaxPoolSize { get; init; }
 
     /// <summary>Gets a value indicating whether a non-example password is set.</summary>
-    public bool IsConfigured => Password.Reveal() is not ("" or ExamplePassword);
+    public bool IsConfigured => IsConfiguredPassword(Password.Reveal());
+
+    internal static bool IsConfiguredPassword(string? password) => password is not (null or "" or ExamplePassword);
 
     /// <inheritdoc />
     public static PostgresSettings Read(Env env)
@@ -34,7 +35,7 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
         return new()
         {
             Host = env.String("DB_HOST", ""),
-            Port = env.Int("DB_PORT", DefaultPort),
+            Port = env.OptionalInt("DB_PORT"),
             Database = env.String("DB_DATABASE", ""),
             Username = env.String("DB_USERNAME", ""),
             Password = env.Secret("DB_PASSWORD"),
@@ -66,7 +67,7 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
         ArgumentException.ThrowIfNullOrWhiteSpace(connection);
         CheckRequired();
         CheckRanges();
-        return new PostgresConnectionOptions(connection, Host, Port, Database, Username, Password)
+        return new PostgresConnectionOptions(connection, Host, Port!.Value, Database, Username, Password)
         {
             ReadHosts = ReadHosts,
             Sticky = Sticky,
@@ -87,6 +88,8 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
             throw SettingsError.Example("DB_PASSWORD");
         if (string.IsNullOrWhiteSpace(Host))
             throw SettingsError.Missing("DB_HOST");
+        if (Port is null)
+            throw SettingsError.Missing("DB_PORT");
         if (string.IsNullOrWhiteSpace(Database))
             throw SettingsError.Missing("DB_DATABASE");
         if (string.IsNullOrWhiteSpace(Username))
@@ -97,9 +100,11 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
     {
         if (Port is < 1 or > 65535)
             throw SettingsError.Of("DB_PORT", "must be a number from 1 to 65535.");
-        if (CommandTimeoutSeconds is < 0 or > 3600)
-            throw SettingsError.Of("DB_TIMEOUT", "must be a number from 0 to 3600.");
+        if (CommandTimeoutSeconds is < 1 or > 3600)
+            throw SettingsError.Of("DB_TIMEOUT", "must be a number from 1 to 3600.");
         if (MaxPoolSize is < 1 or > 10000)
             throw SettingsError.Of("DB_MAX_POOL_SIZE", "must be a number from 1 to 10000.");
+        if (!string.IsNullOrWhiteSpace(SslMode) && !PostgresConnectionString.TryParseSslMode(SslMode, out _))
+            throw SettingsError.Of("DB_SSLMODE", $"must be one of: {PostgresConnectionString.SupportedSslModes}.");
     }
 }

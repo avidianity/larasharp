@@ -70,6 +70,9 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        if (services.GetService<ApplicationOptions>()?.SampleSettings is { } sample)
+            CheckSample(services, sample);
+
         var required = IsRequired(services);
         var driverName = ResolveDriverName(services);
         if (string.IsNullOrWhiteSpace(driverName))
@@ -83,10 +86,21 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
             services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driverName);
 
         var resolved = services.GetKeyedService<IDatabaseDriver>(driverName);
-        if (resolved is null || !required || resolved.IsConfigured(services))
+        if (resolved is null || !required)
             return;
 
         _ = resolved.ReadCentralSettings(services, "default", ResolveRoot(services));
+    }
+
+    private static void CheckSample(IServiceProvider services, SettingsStore sample)
+    {
+        var sampleDriverName = sample.Get<DatabaseOptions>().ResolveDriverName(services);
+        if (sampleDriverName is not null
+            && services.GetKeyedService<IDatabaseDriver>(sampleDriverName) is { } sampleDriver
+            && sampleDriver.IsConfigured(sample))
+        {
+            throw new InvalidDataException("APP_ENV");
+        }
     }
 
     private string ResolveRoot(IServiceProvider services) =>
@@ -107,14 +121,5 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         });
     }
 
-    internal static string NormalizeDriverName(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return value;
-        return string.Create(value.Length, value, static (span, text) =>
-        {
-            for (var i = 0; i < span.Length; i++)
-                span[i] = char.ToLowerInvariant(text[i]);
-        });
-    }
+    internal static string NormalizeDriverName(string value) => NormalizeDriver(value) ?? "";
 }

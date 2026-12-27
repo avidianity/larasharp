@@ -24,6 +24,11 @@ public static class SettingsServices
             ?? services.GetService<ApplicationOptions>()?.Settings.Get<T>();
     }
 
+    /// <summary>Gets registered or stored settings of type <typeparamref name="T"/>, failing when no store is registered.</summary>
+    public static T RequireSettings<T>(this IServiceProvider services)
+        where T : class, ISettings<T> =>
+        services.FindSettings<T>() ?? throw new InvalidOperationException("No settings store is registered.");
+
     /// <summary>Reads settings while providers register.</summary>
     public static T Settings<T>(this IServiceCollection services)
         where T : class, ISettings<T> =>
@@ -53,6 +58,33 @@ public static class SettingsServices
         return services.AddSingleton(_ => store.Get<T>())
             .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }
+
+    /// <summary>Registers driver-specific settings that are read and checked only when <paramref name="isSelected"/> returns true.</summary>
+    public static IServiceCollection AddSettingsWhen<T>(this IServiceCollection services, Func<IServiceProvider, bool> isSelected)
+        where T : class, ISettings<T>
+    {
+        ArgumentNullException.ThrowIfNull(isSelected);
+        if (FindStore(services) is not { } store || !store.Includes(T.Section))
+            return services;
+        services.TryAddSingleton(store);
+        if (store.SelectSection is not null)
+            services.AddSingleton(new SettingsReader(provider => { if (isSelected(provider)) _ = store.Get<T>(); }));
+        if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
+            && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
+            return services;
+        return services.AddSingleton(_ => store.Get<T>())
+            .AddSingleton(new SettingsCheck(typeof(T), provider => { if (isSelected(provider)) provider.GetRequiredService<T>().Check(provider); }));
+    }
+
+    /// <summary>Runs deferred section readers for <c>config:show</c> once all providers have registered.</summary>
+    public static void ReadSelectedSettings(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        foreach (var reader in services.GetServices<SettingsReader>())
+            reader.Read(services);
+    }
+
+    private sealed record SettingsReader(Action<IServiceProvider> Read);
 
     /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a value that can be a driver name.</summary>
     public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name, string? subject = null)

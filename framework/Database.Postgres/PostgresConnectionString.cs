@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Npgsql;
 
 namespace Larasharp.Framework.Database;
@@ -5,6 +6,7 @@ namespace Larasharp.Framework.Database;
 /// <summary>Turns the settings of a connection into a connection string for Npgsql.</summary>
 internal static class PostgresConnectionString
 {
+    internal static string SupportedSslModes { get; } = string.Join(", ", Enum.GetNames<SslMode>());
     internal static string Build(PostgresConnectionOptions options, bool readOnly)
     {
         if (readOnly && !string.IsNullOrWhiteSpace(options.ReadConnectionString))
@@ -25,10 +27,21 @@ internal static class PostgresConnectionString
         return builder.ConnectionString;
     }
 
+    internal static bool TryParseSslMode(string? value, out SslMode mode)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            mode = default;
+            return false;
+        }
+        return Enum.TryParse(value, ignoreCase: true, out mode)
+            && value.Equals(Enum.GetName(mode), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static SslMode ReadSslMode(string value) =>
-        Enum.TryParse<SslMode>(value, ignoreCase: true, out var mode)
+        TryParseSslMode(value, out var mode)
             ? mode
-            : throw new InvalidDataException($"Unsupported PostgreSQL SslMode '{value}'.");
+            : throw SettingsError.Of("DB_SSLMODE", $"must be one of: {SupportedSslModes}.");
 
     private static void AddOptional(NpgsqlConnectionStringBuilder builder, PostgresConnectionOptions options)
     {

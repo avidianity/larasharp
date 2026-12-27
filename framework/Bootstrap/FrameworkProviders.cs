@@ -94,8 +94,13 @@ public static class FrameworkProviders
     ];
 
     /// <summary>Lets every provider read its settings without building a host, because only the providers know their sections.</summary>
-    internal static void ReadSettings(ApplicationOptions options, ApplicationDefinition definition) =>
-        Register(new ServiceCollection(), options, definition, []);
+    internal static void ReadSettings(ApplicationOptions options, ApplicationDefinition definition)
+    {
+        var services = new ServiceCollection();
+        Register(services, options, definition, []);
+        using var provider = services.BuildServiceProvider();
+        provider.ReadSelectedSettings();
+    }
 
     public static Task BindAsync(IServiceProvider provider, Func<Task> action) =>
         ServiceScope.RunAsync(provider.GetRequiredService<ApplicationServices>(), action);

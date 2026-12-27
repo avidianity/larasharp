@@ -24,7 +24,7 @@ public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
         foreach (var files in PackageSql.FindAll(Package, typeof(DatabaseCacheServiceProvider).Assembly, "Larasharp.Framework.Cache.Sql"))
             services.AddSingleton(files with { IsRequired = false });
         services.AddAtomicStore(new AtomicStoreCandidate(5,
-            provider => provider.GetService<DatabaseOptions>()?.IsConfigured(provider) == true
+            provider => (provider.GetService<DatabaseOptions>() is not { } database || database.IsConfigured(provider))
                 && provider.GetService<PackageSqlFiles>() is { } files && files.SupportsCentral(Package)
                 ? files.CentralReach : null,
             provider =>

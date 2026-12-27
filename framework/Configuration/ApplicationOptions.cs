@@ -8,7 +8,7 @@ public sealed class ApplicationOptions
 {
     private readonly FrozenDictionary<string, string> display;
 
-    private ApplicationOptions(EnvironmentValues values, string fileName, string? basePath = null)
+    private ApplicationOptions(EnvironmentValues values, string fileName, string? basePath = null, SettingsStore? sampleSettings = null)
     {
         FileName = fileName;
         App = values.ReadApp();
@@ -24,6 +24,7 @@ public sealed class ApplicationOptions
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Vars = new Env(Raw);
         Settings = new SettingsStore(Raw, basePath);
+        SampleSettings = sampleSettings;
         Services = FrozenDictionary<string, object?>.Empty;
         Custom = FrozenDictionary<string, object?>.Empty;
     }
@@ -43,6 +44,7 @@ public sealed class ApplicationOptions
         display = source.display;
         Vars = builder.Vars;
         Settings = builder.Settings;
+        SampleSettings = source.SampleSettings;
         Services = builder.Services.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
@@ -78,6 +80,9 @@ public sealed class ApplicationOptions
 
     /// <summary>The settings that packages own.</summary>
     public SettingsStore Settings { get; }
+
+    /// <summary>The un-overridden settings of <c>.env.example</c> when loaded as local defaults, or null.</summary>
+    public SettingsStore? SampleSettings { get; }
 
     /// <summary>The settings that were read so far, with masked secrets.</summary>
     public FrozenDictionary<string, string> Display => MergeDisplay();
@@ -121,7 +126,10 @@ public sealed class ApplicationOptions
 
     public static ApplicationOptions LoadLocalDefaults(string root)
     {
-        var options = Read(SamplePath(root), overrides: null);
+        var raw = ReadFileRaw(SamplePath(root));
+        var basePath = Path.GetDirectoryName(Path.GetFullPath(SamplePath(root)));
+        var sample = new SettingsStore(new Dictionary<string, string>(raw, StringComparer.Ordinal), basePath);
+        var options = Read(SamplePath(root), overrides: null, sample);
         if (options.App.Environment != "local")
             throw new InvalidDataException("APP_ENV");
         return options;
@@ -130,8 +138,8 @@ public sealed class ApplicationOptions
     /// <summary>Only the sample itself must be harmless. The values of the process environment are real.</summary>
     internal static ApplicationOptions LoadLocalDefaults(string root, IReadOnlyDictionary<string, string> overrides)
     {
-        _ = LoadLocalDefaults(root);
-        return Read(SamplePath(root), overrides);
+        var sample = LoadLocalDefaults(root);
+        return Read(SamplePath(root), overrides, sample.SampleSettings);
     }
 
     internal static string SamplePath(string root) => Path.Combine(root, ".env.example");
@@ -163,7 +171,7 @@ public sealed class ApplicationOptions
         }
     }
 
-    private static ApplicationOptions Read(string path, IReadOnlyDictionary<string, string>? overrides)
+    private static ApplicationOptions Read(string path, IReadOnlyDictionary<string, string>? overrides, SettingsStore? sampleSettings = null)
     {
         var data = new Dictionary<string, string>(ReadFileRaw(path), StringComparer.Ordinal);
         if (overrides is not null)
@@ -175,7 +183,7 @@ public sealed class ApplicationOptions
                     data[key] = trimmed;
             }
         }
-        return new(new EnvironmentValues(data), Path.GetFileName(path), Path.GetDirectoryName(Path.GetFullPath(path)));
+        return new(new EnvironmentValues(data), Path.GetFileName(path), Path.GetDirectoryName(Path.GetFullPath(path)), sampleSettings);
     }
 
     private static Dictionary<string, string> CopyOverrides(IReadOnlyDictionary<string, string> variables)

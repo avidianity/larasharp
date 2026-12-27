@@ -1,4 +1,6 @@
 using Larasharp.Framework.Configuration.Contracts;
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -7,6 +9,7 @@ public sealed class SettingsStore
 {
     private readonly Lock gate = new();
     private readonly IReadOnlyDictionary<string, string> raw;
+    private readonly ConcurrentDictionary<string, byte> secretKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry> sections = new(StringComparer.OrdinalIgnoreCase);
     private bool frozen;
     private IReadOnlyDictionary<string, string>? selectedKeys;
@@ -40,7 +43,7 @@ public sealed class SettingsStore
     public string? BasePath { get; }
 
     /// <summary>Creates an environment reader over the raw variables of this store.</summary>
-    public Env CreateEnv() => new(raw);
+    public Env CreateEnv() => new(raw, secretKeys);
 
     /// <summary>Gets the settings of one package.</summary>
     public T Get<T>()
@@ -48,6 +51,22 @@ public sealed class SettingsStore
     {
         lock (gate)
             return (T)Find<T>().Value;
+    }
+
+    /// <summary>Gets settings of type <typeparamref name="T"/> only if already read or changed, without reading the environment.</summary>
+    public bool TryGet<T>([NotNullWhen(true)] out T? value)
+        where T : class, ISettings<T>
+    {
+        lock (gate)
+        {
+            if (sections.TryGetValue(T.Section, out var found) && found.Value is T typed)
+            {
+                value = typed;
+                return true;
+            }
+            value = null;
+            return false;
+        }
     }
 
     /// <summary>Replaces the settings of one package. Call it in a configuration file, before the providers register.</summary>
@@ -77,6 +96,8 @@ public sealed class SettingsStore
     internal SettingsStore Copy()
     {
         var copy = new SettingsStore(raw, BasePath);
+        foreach (var key in secretKeys.Keys)
+            copy.secretKeys[key] = 0;
         lock (gate)
         {
             foreach (var (name, entry) in sections)
@@ -103,7 +124,7 @@ public sealed class SettingsStore
                 foreach (var (key, value) in entry.Env.Display)
                 {
                     if (combined.GetValueOrDefault(key) != ConfigMasking.Hidden)
-                        combined[key] = value;
+                        combined[key] = secretKeys.ContainsKey(key) ? ConfigMasking.Hidden : value;
                 }
             }
             return combined;
@@ -113,7 +134,10 @@ public sealed class SettingsStore
     internal IReadOnlyDictionary<string, string>[] DisplayAll()
     {
         lock (gate)
-            return [.. sections.Values.Select(static entry => entry.Env.Display)];
+        {
+            var hidden = secretKeys.Keys.ToDictionary(static key => key, static _ => ConfigMasking.Hidden, StringComparer.Ordinal);
+            return [.. sections.Values.Select(static entry => entry.Env.Display), hidden];
+        }
     }
 
     private Entry Find<T>()
@@ -125,7 +149,7 @@ public sealed class SettingsStore
                 ? found
                 : throw new InvalidOperationException($"The settings section '{T.Section}' belongs to {found.Value.GetType().FullName}, so {typeof(T).FullName} needs another name.");
         }
-        var env = new Env(selectedKeys is not null && SelectSection?.Invoke(T.Section) == false ? selectedKeys : raw);
+        var env = new Env(selectedKeys is not null && SelectSection?.Invoke(T.Section) == false ? selectedKeys : raw, secretKeys);
         var entry = new Entry(T.Read(env), env);
         sections[T.Section] = entry;
         return entry;

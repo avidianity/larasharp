@@ -17,10 +17,9 @@ public sealed class SqliteDatabaseServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<IDatabaseDriver, SqliteDatabaseDriver>(SqliteConnectionOptions.DriverName);
-        if (services.IncludesSettings<SqliteSettings>()
-            && services.Settings<DatabaseOptions>().Driver == SqliteConnectionOptions.DriverName)
-        {
-            services.AddSettings<SqliteSettings>();
-        }
+        services.AddSettingsWhen<SqliteSettings>(IsSelected);
     }
+
+    private static bool IsSelected(IServiceProvider provider) =>
+        provider.FindSettings<DatabaseOptions>()?.ResolveDriverName(provider) == SqliteConnectionOptions.DriverName;
 }

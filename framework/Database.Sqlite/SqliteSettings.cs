@@ -102,8 +102,8 @@ public sealed record SqliteSettings : ISettings<SqliteSettings>
     {
         if (BusyTimeoutMilliseconds is < 0 or > LongestBusyTimeout)
             throw SettingsError.Of("DB_BUSY_TIMEOUT", $"must be a number from 0 to {LongestBusyTimeout}.");
-        if (CommandTimeoutSeconds is < 0 or > LongestTimeout)
-            throw SettingsError.Of("DB_TIMEOUT", $"must be a number from 0 to {LongestTimeout}.");
+        if (CommandTimeoutSeconds is < 1 or > LongestTimeout)
+            throw SettingsError.Of("DB_TIMEOUT", $"must be a number from 1 to {LongestTimeout}.");
     }
 
     private void CheckPragmas()

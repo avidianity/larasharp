@@ -54,12 +54,11 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
     public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => SqliteSettings.Read(env, connection, basePath);
 
     /// <inheritdoc />
-    public bool IsConfigured(IServiceProvider services) => services.FindSettings<SqliteSettings>()?.IsConfigured == true;
+    public bool IsConfigured(SettingsStore store) => (store ?? throw new ArgumentNullException(nameof(store))).Get<SqliteSettings>().IsConfigured;
 
     /// <inheritdoc />
     public DatabaseConnectionOptions ReadCentralSettings(IServiceProvider services, string connection, string basePath) =>
-        (services.FindSettings<SqliteSettings>() ?? throw new InvalidOperationException("No settings store is registered."))
-            .ToConnectionOptions(connection, basePath);
+        services.RequireSettings<SqliteSettings>().ToConnectionOptions(connection, basePath);
 
     /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) =>

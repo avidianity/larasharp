@@ -33,8 +33,16 @@ public interface IDatabaseDriver
     /// <param name="basePath">The folder of the application, for a path that is not absolute.</param>
     DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath);
 
+    /// <summary>Tells whether this driver has enough settings in <paramref name="store"/> to open the central database.</summary>
+    bool IsConfigured(SettingsStore store) => true;
+
     /// <summary>Tells whether this driver has enough settings to open the central database.</summary>
-    bool IsConfigured(IServiceProvider services) => true;
+    bool IsConfigured(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var store = services.GetService<SettingsStore>() ?? services.GetService<ApplicationOptions>()?.Settings;
+        return store is null || IsConfigured(store);
+    }
 
     /// <summary>Reads the settings of the central connection from registered driver settings or the environment.</summary>
     /// <param name="services">The service provider holding registered settings.</param>

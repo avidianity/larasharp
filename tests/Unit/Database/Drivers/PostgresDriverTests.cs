@@ -23,7 +23,7 @@ public sealed class PostgresDriverTests
     public void ReadsItsSettings()
     {
         var options = Read(
-            ("DB_HOST", "primary"), ("DB_DATABASE", "shop"), ("DB_USERNAME", "app"), ("DB_PASSWORD", "app-pass"),
+            ("DB_HOST", "primary"), ("DB_PORT", "5432"), ("DB_DATABASE", "shop"), ("DB_USERNAME", "app"), ("DB_PASSWORD", "app-pass"),
             ("DB_READ_HOSTS", "one, two"), ("DB_STICKY", "false"), ("DB_SSLMODE", "Require"), ("DB_TIMEOUT", "15"), ("DB_MAX_POOL_SIZE", "30"));
 
         Assert.Equal(("reports", "pgsql", "primary", 5432, "shop", "app"), (options.Name, options.Driver, options.Host, options.Port, options.Database, options.Username));
@@ -41,13 +41,14 @@ public sealed class PostgresDriverTests
     [InlineData("DB_USERNAME", null, "DB_USERNAME is required.")]
     [InlineData("DB_PASSWORD", null, "DB_PASSWORD is required.")]
     [InlineData("DB_PASSWORD", "change-me", "DB_PASSWORD still has the value of the example file.")]
+    [InlineData("DB_PORT", null, "DB_PORT is required.")]
     [InlineData("DB_PORT", "70000", "DB_PORT must be a number from 1 to 65535.")]
-    [InlineData("DB_TIMEOUT", "-1", "DB_TIMEOUT must be a number from 0 to 3600.")]
+    [InlineData("DB_TIMEOUT", "-1", "DB_TIMEOUT must be a number from 1 to 3600.")]
     public void NamesTheSettingThatIsWrong(string key, string? value, string expected)
     {
         var settings = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["DB_HOST"] = "primary", ["DB_DATABASE"] = "shop", ["DB_USERNAME"] = "app", ["DB_PASSWORD"] = "app-pass", [key] = value ?? "",
+            ["DB_HOST"] = "primary", ["DB_PORT"] = "5432", ["DB_DATABASE"] = "shop", ["DB_USERNAME"] = "app", ["DB_PASSWORD"] = "app-pass", [key] = value ?? "",
         };
 
         var error = Assert.Throws<InvalidDataException>(() => Driver.ReadSettings(new Env(settings), "reports", ""));

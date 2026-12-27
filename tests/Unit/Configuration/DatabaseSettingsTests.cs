@@ -53,6 +53,7 @@ public sealed class DatabaseSettingsTests
         var postgresEnv = BaseEnv(
             ("DB_CONNECTION", "pgsql"),
             ("DB_HOST", "primary"),
+            ("DB_PORT", "5432"),
             ("DB_DATABASE", "app"),
             ("DB_USERNAME", "app"),
             ("DB_PASSWORD", "secret"));
@@ -76,6 +77,7 @@ public sealed class DatabaseSettingsTests
                 ("APP_ENV", "production"),
                 ("DB_CONNECTION", "pgsql"),
                 ("DB_HOST", "primary"),
+                ("DB_PORT", "5432"),
                 ("DB_DATABASE", "app"),
                 ("DB_USERNAME", "app"),
                 ("DB_PASSWORD", "secret"),
@@ -97,6 +99,7 @@ public sealed class DatabaseSettingsTests
         var env = BaseEnv(
             (triggerKey, triggerValue),
             ("DB_HOST", "primary"),
+            ("DB_PORT", "5432"),
             ("DB_DATABASE", "app"),
             ("DB_USERNAME", "app"),
             (dbKey, dbValue));
@@ -109,7 +112,7 @@ public sealed class DatabaseSettingsTests
     [Fact]
     public async Task CodeChangeCanSupplyMissingPasswordBeforeCheck()
     {
-        var env = BaseEnv(("APP_ENV", "production"), ("DB_HOST", "primary"), ("DB_DATABASE", "app"), ("DB_USERNAME", "app"));
+        var env = BaseEnv(("APP_ENV", "production"), ("DB_HOST", "primary"), ("DB_PORT", "5432"), ("DB_DATABASE", "app"), ("DB_USERNAME", "app"));
         var options = ApplicationOptions.FromEnvironment(env)
             .Configure(config => config.Settings.Change<PostgresSettings>((pg, _) => pg with { Password = new("from-code") }));
 
@@ -162,7 +165,7 @@ public sealed class DatabaseSettingsTests
     [InlineData("DB_READ_HOSTS", "replica", "DB_READ_HOSTS is not supported by the sqlite database driver.")]
     [InlineData("DB_SSLMODE", "Require", "DB_SSLMODE is not supported by the sqlite database driver.")]
     [InlineData("DB_BUSY_TIMEOUT", "-1", "DB_BUSY_TIMEOUT must be a number from 0 to 3600000.")]
-    [InlineData("DB_TIMEOUT", "-1", "DB_TIMEOUT must be a number from 0 to 3600.")]
+    [InlineData("DB_TIMEOUT", "-1", "DB_TIMEOUT must be a number from 1 to 3600.")]
     [InlineData("DB_JOURNAL_MODE", "slow", "DB_JOURNAL_MODE must be one of: DELETE, TRUNCATE, PERSIST, MEMORY, WAL, OFF.")]
     [InlineData("DB_SYNCHRONOUS", "slow", "DB_SYNCHRONOUS must be one of: OFF, NORMAL, FULL, EXTRA.")]
     public async Task SqliteCheckReportsUnsupportedAndInvalidOptions(string key, string value, string expected)
@@ -211,7 +214,7 @@ public sealed class DatabaseSettingsTests
         Assert.EndsWith(Path.Combine("code", "tenants", "acme_db.sqlite"), tenantOptions.Database, StringComparison.Ordinal);
     }
 
-    private static Dictionary<string, string> BaseEnv(params (string Key, string Value)[] overrides)
+    internal static Dictionary<string, string> BaseEnv(params (string Key, string Value)[] overrides)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -252,10 +255,10 @@ public sealed class DatabaseSettingsTests
         return output.ToString();
     }
 
-    private static Task StartAsync(Dictionary<string, string> env, bool includePackages = false) =>
+    internal static Task StartAsync(Dictionary<string, string> env, bool includePackages = false) =>
         StartAsync(ApplicationOptions.FromEnvironment(env), includePackages);
 
-    private static async Task StartAsync(ApplicationOptions options, bool includePackages = false)
+    internal static async Task StartAsync(ApplicationOptions options, bool includePackages = false, bool includeAcme = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -269,6 +272,8 @@ public sealed class DatabaseSettingsTests
             new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);
             new Larasharp.Framework.Queue.DatabaseQueueServiceProvider().Register(services);
         }
+        if (includeAcme)
+            new AcmeDatabaseServiceProvider(canStart: true).Register(services);
 
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);

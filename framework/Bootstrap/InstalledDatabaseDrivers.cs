@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
@@ -8,11 +7,9 @@ namespace Larasharp.Framework.Bootstrap;
 /// <summary>Names the database drivers that an application can use. It starts nothing, and it also works when the settings are missing or wrong.</summary>
 internal static class InstalledDatabaseDrivers
 {
-    internal static (string[] Drivers, string? Default) Discover(ApplicationDefinition definition, ApplicationOptions? options)
+    internal static (string[] Drivers, string? Default) Discover(ApplicationDefinition definition)
     {
         var services = new ServiceCollection();
-        if (options is not null)
-            services.AddSingleton(options);
         BootstrapServiceProvider.RegisterDatabaseDrivers(services);
         var providers = definition.CreateProviders();
         foreach (var provider in providers.Concat(FrameworkProviders.Discover(definition, providers)))

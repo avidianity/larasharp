@@ -14,10 +14,15 @@ namespace Larasharp.Framework.Configuration;
 public sealed class Env
 {
     private readonly IReadOnlyDictionary<string, string> raw;
+    private readonly ConcurrentDictionary<string, byte>? secretKeys;
     private readonly ConcurrentDictionary<string, string> display = new(StringComparer.Ordinal);
 
     /// <param name="raw">The values, which already contain the process environment when the application loaded them.</param>
-    internal Env(IReadOnlyDictionary<string, string> raw) => this.raw = raw;
+    internal Env(IReadOnlyDictionary<string, string> raw, ConcurrentDictionary<string, byte>? secretKeys = null)
+    {
+        this.raw = raw;
+        this.secretKeys = secretKeys;
+    }
 
     /// <summary>The keys that were read and have a value, with masked secrets.</summary>
     internal IReadOnlyDictionary<string, string> Display => display;
@@ -131,6 +136,12 @@ public sealed class Env
     }
 
     /// <summary>Keeps a value hidden when any reader treated it as a secret.</summary>
-    private void Remember(string key, string value) =>
+    private void Remember(string key, string value)
+    {
+        if (value == ConfigMasking.Hidden)
+            secretKeys?.TryAdd(key, 0);
+        else if (secretKeys?.ContainsKey(key) == true)
+            value = ConfigMasking.Hidden;
         display.AddOrUpdate(key, value, (_, known) => known == ConfigMasking.Hidden ? known : value);
+    }
 }

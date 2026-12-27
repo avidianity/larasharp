@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
@@ -169,11 +170,16 @@ public sealed class DatabaseManager : IDatabaseManager
         {
             return drivers.TryGetValue(normalized, out var driver)
                 ? driver
-                : throw new InvalidOperationException($"Database driver '{driverName}' is not registered.");
+                : throw UnregisteredDriver(normalized);
         }
         return services!.GetKeyedService<IDatabaseDriver>(normalized)
-            ?? throw new InvalidOperationException($"Database driver '{driverName}' is not registered.");
+            ?? throw UnregisteredDriver(normalized);
     }
+
+    private static InvalidOperationException UnregisteredDriver(string normalized) =>
+        new(DriverName.IsValid(normalized)
+            ? $"Database driver '{normalized}' is not registered."
+            : "Database driver is not registered.");
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Query listeners are isolated so one faulty listener cannot abort remaining listeners or mask database exceptions.")]
