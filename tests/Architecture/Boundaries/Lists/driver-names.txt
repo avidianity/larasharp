@@ -22,10 +22,6 @@ framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | rever
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2
-framework/Configuration/ApplicationOptions.cs | IsDatabaseConfigured | sqlite
-framework/Configuration/ApplicationOptions.cs | ValidateDatabase | sqlite
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #3

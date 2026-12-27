@@ -8,15 +8,6 @@ framework/Configuration/ApplicationOptions.cs | ApplicationOptions | QUEUE_CONNE
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | RATE_LIMIT_PER_MINUTE
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION #2
-framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_DATABASE
-framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_PASSWORD
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
-framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY
-framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY #2
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
@@ -27,24 +18,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.http_only
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.path
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.same_site
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.secure
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.database
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.driver
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.host
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.port
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.require_history_triggers
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.sticky
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.username
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.driver
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.host
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.name
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.port
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.disk
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.shared
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.azure.container
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.local.url
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.shared
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.memory
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.threads
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.time
