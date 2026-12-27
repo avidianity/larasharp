@@ -14,6 +14,13 @@ public sealed class CacheAtomicTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public Task ProcessStore()
+    {
+        var store = new Framework.Foundation.MemoryAtomicStore(TimeProvider.System);
+        return VerifyAsync(_ => store, sharedClock: true);
+    }
+
+    [Fact]
     public async Task LocalCache()
     {
         using var driver = new ArrayCache();
@@ -68,12 +75,15 @@ public sealed class CacheAtomicTests
         await direct.UnlockAsync("shared", "other", Token);
     }
 
-    private static async Task VerifyAsync(Func<TimeProvider, IAtomicStore> create)
+    internal static async Task VerifyAsync(Func<TimeProvider, IAtomicStore> create, bool sharedClock = false)
     {
         var fast = new Clock();
         var slow = new Clock();
-        fast.Freeze(DateTimeOffset.UtcNow.AddSeconds(5));
-        slow.Freeze(fast.GetUtcNow().AddSeconds(-10));
+        if (!sharedClock)
+        {
+            fast.Freeze(DateTimeOffset.UtcNow.AddSeconds(5));
+            slow.Freeze(fast.GetUtcNow().AddSeconds(-10));
+        }
         var left = create(fast);
         var right = create(slow);
         var ttl = TimeSpan.FromSeconds(4);
@@ -89,9 +99,10 @@ public sealed class CacheAtomicTests
         var count = await left.IncrementAsync("rate", ttl, Token).ConfigureAwait(true);
         Assert.Equal(1, count.Value);
         Assert.Equal(2, (await right.IncrementAsync("rate", ttl, Token).ConfigureAwait(true)).Value);
+        Assert.Equal(3, (await left.IncrementAsync("rate", ttl, Token).ConfigureAwait(true)).Value);
         var read = await right.ReadCountAsync("rate", Token).ConfigureAwait(true);
         Assert.NotNull(read);
-        Assert.Equal(2, read.Value);
+        Assert.Equal(3, read.Value);
         Assert.InRange(count.ResetAt - fast.GetUtcNow(), TimeSpan.FromSeconds(1), ttl);
         Assert.InRange(read.ResetAt - slow.GetUtcNow(), TimeSpan.FromSeconds(1), ttl);
         await right.SetAsync("rate", long.MaxValue, ttl, Token).ConfigureAwait(true);

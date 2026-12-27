@@ -65,6 +65,15 @@ public sealed class DatabaseQueueContractTests
         clock.Freeze(DateTimeOffset.UtcNow.AddSeconds(5));
         var locks = new DatabaseAtomicStore(files, manager, clock);
         await PruneBacklogAsync(manager, files, dialect).ConfigureAwait(true);
+        await Cache.CacheAtomicTests.VerifyAsync(time => new DatabaseAtomicStore(files, manager, time)).ConfigureAwait(true);
+        if (dialect != "acme")
+        {
+            foreach (var row in dialect == "sqlite" ? new[] { "3" } : new[] { "13", "17" })
+            {
+                var winners = await Task.WhenAll(ClaimAsync(dialect, location, row), ClaimAsync(dialect, location, row)).ConfigureAwait(true);
+                Assert.Equal([0, 10], winners.Order());
+            }
+        }
         Task RollBackAsync(IDatabaseConnection connection, string key) =>
             Assert.ThrowsAsync<InvalidOperationException>(() => connection.TransactionAsync(async _ =>
             {
@@ -183,14 +192,14 @@ public sealed class DatabaseQueueContractTests
         Assert.Equal(0, (await batches.FindAsync(id, Token).ConfigureAwait(true))!.FailedJobs);
     }
 
-    private static async Task<int> ClaimAsync(string dialect, string location)
+    private static async Task<int> ClaimAsync(string dialect, string location, string? row = null)
     {
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo("dotnet")
         {
             UseShellExecute = false,
             ArgumentList = { typeof(Program).Assembly.Location, "--claim", dialect },
-            Environment = { ["QUEUE_TEST_LOCATION"] = location },
+            Environment = { ["QUEUE_TEST_LOCATION"] = location, ["QUEUE_TEST_ROW"] = row },
         };
         process.Start();
         try
@@ -208,6 +217,8 @@ public sealed class DatabaseQueueContractTests
     internal static async Task<int> WorkerAsync(string dialect)
     {
         var manager = Open(dialect, Environment.GetEnvironmentVariable("QUEUE_TEST_LOCATION")!);
+        if (Environment.GetEnvironmentVariable("QUEUE_TEST_ROW") is { Length: > 0 } row)
+            return await LockRecoveryTests.ClaimAsync(manager, row).ConfigureAwait(false);
         await using var lifetime = manager.ConfigureAwait(false);
         var files = Sql(manager, dialect);
         await using var sqlLifetime = files.ConfigureAwait(false);
