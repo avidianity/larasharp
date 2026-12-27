@@ -6,6 +6,8 @@ internal sealed class DelegatingAtomicStore(IAtomicStore inner) : IAtomicStore
 {
     public StoreReach Reach { get; init; } = inner.Reach;
 
+    public Func<CancellationToken, Task<int>>? OnPrune { get; init; }
+
     public Func<string, Task>? OnGet { get; init; }
 
     public Func<string, Task>? OnUnlock { get; init; }
@@ -42,7 +44,8 @@ internal sealed class DelegatingAtomicStore(IAtomicStore inner) : IAtomicStore
     public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) =>
         inner.SetAsync(key, value, ttl, cancellationToken);
 
-    public Task<int> PruneAsync(CancellationToken cancellationToken) => inner.PruneAsync(cancellationToken);
+    public Task<int> PruneAsync(CancellationToken cancellationToken) =>
+        OnPrune?.Invoke(cancellationToken) ?? inner.PruneAsync(cancellationToken);
 
     public async Task<long?> GetAsync(string key, CancellationToken cancellationToken)
     {

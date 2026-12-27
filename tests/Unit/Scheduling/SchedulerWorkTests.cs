@@ -19,6 +19,36 @@ public sealed class SchedulerWorkTests
     private static CancellationToken Token => Harness.Token;
 
     [Fact]
+    public async Task RunLogsUnexpectedPruneCancellationAfterDispatch()
+    {
+        var logger = new RecordingLogger();
+        var error = new OperationCanceledException("store timeout");
+        var dispatched = false;
+        var queue = new QueueManager(new QueueSetup
+        {
+            Default = "main",
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Atomics = new DelegatingAtomicStore(new MemoryAtomicStore(TimeProvider.System))
+            {
+                OnPrune = _ => dispatched ? throw error : throw new InvalidOperationException("early prune"),
+            },
+            Failed = new NullFailedJobStore(),
+            Logger = logger,
+        });
+        var schedule = new Schedule();
+        schedule.Call("minute", _ =>
+        {
+            dispatched = true;
+            return Task.CompletedTask;
+        }).EveryMinute();
+
+        var runs = await new Scheduler(schedule, queue).RunAsync(Token).ConfigureAwait(true);
+        Assert.True(Assert.Single(runs).Dispatched);
+        Assert.Same(error, Assert.Single(logger.Exceptions));
+    }
+
+    [Fact]
     public Task SubMinuteTickSurvivesClockSkewUntilTheStorePrunesIt() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var schedule = new Schedule();

@@ -62,7 +62,7 @@ public sealed class DatabaseAtomicStore(PackageSqlFiles files, IDatabaseManager 
 
     /// <inheritdoc />
     public Task<int> PruneAsync(CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("atomic_prune", cancellationToken);
+        sql.WithLimit(TimeSpan.FromSeconds(2)).ExecuteAsync("atomic_prune", cancellationToken);
 
     private AtomicCount ReadCount(DbDataReader reader) => new(reader.GetInt64(0), time.GetUtcNow().AddMilliseconds(reader.GetInt64(1)));
 }

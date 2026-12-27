@@ -221,6 +221,11 @@ For example, `*/61 * * * *` runs at minute 1 of every hour.
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
 With [`Larasharp.Tenancy`](tenancy.md#schedules), `PerTenant()` runs a task once for each active tenant, in the time zone of that tenant.
 `OnOneServer` lets one of several racing schedulers dispatch each due minute (or due second for sub-minute schedules).
+After dispatching minute tasks, `schedule:work` and `schedule:run` start removing expired locks and counters, even on minute-only schedules.
+Ticks and later passes continue while cleanup runs.
+A scheduler skips cleanup if its previous sweep is still running and logs failures.
+PostgreSQL leaves locked rows for another pass.
+A minute-only `schedule:run` gives cleanup up to three seconds before exiting.
 With [`APP_INSTANCE`](scaling.md#replacing-a-release), the schedulers of one installation run every task once, also without `OnOneServer`.
 During maintenance mode, `schedule:run` and `schedule:work` skip scheduled tasks unless the entry calls `EvenInMaintenanceMode()`.
 

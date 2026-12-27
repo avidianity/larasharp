@@ -1,0 +1,92 @@
+using Larasharp.Framework.Scheduling;
+using Larasharp.Tests.Support.Queue;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Scheduling;
+
+public sealed class SchedulerPruningTests
+{
+    private static CancellationToken Token => Harness.Token;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task MinuteOnlyPassPrunesExpiredClaims(bool work) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var pruned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new DelegatingAtomicStore(harness.CreateAtomics())
+        {
+            OnPrune = _ =>
+            {
+                pruned.SetResult();
+                return Task.FromResult(0);
+            },
+        };
+        var schedule = new Schedule();
+        schedule.Call("minute", _ => Task.CompletedTask).EveryMinute().OnOneServer();
+        var scheduler = new Scheduler(schedule, harness.Manager(atomics: store));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var pass = work ? scheduler.WorkAsync(stop.Token) : scheduler.RunAsync(stop.Token);
+        try
+        {
+            await pruned.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            await stop.CancelAsync().ConfigureAwait(true);
+            await pass.WaitAsync(Timeout, Token).ConfigureAwait(true);
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FailedOrBlockedPruneDoesNotDelayTicksOrTheNextPass(bool block) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Advance(TimeSpan.FromSeconds(58));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var ticks = 0;
+        var store = new DelegatingAtomicStore(harness.CreateAtomics())
+        {
+            OnPrune = async token =>
+            {
+                Interlocked.Increment(ref calls);
+                started.TrySetResult();
+                if (!block)
+                    throw new IOException("prune failed");
+                using var registration = token.Register(() => cancelled.TrySetResult());
+                await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, token).ConfigureAwait(true);
+                return 0;
+            },
+        };
+        var schedule = new Schedule();
+        schedule.Call("tick", _ =>
+        {
+            ticks++;
+            return Task.CompletedTask;
+        }).EverySecond();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var work = new Scheduler(schedule, harness.Manager(atomics: store)).WorkAsync(stop.Token);
+        try
+        {
+            await started.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+            Assert.Equal(1, ticks);
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(2, ticks);
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(3, ticks);
+            if (block)
+                Assert.Equal(1, calls);
+        }
+        finally
+        {
+            await stop.CancelAsync().ConfigureAwait(true);
+            await work.WaitAsync(Timeout, Token).ConfigureAwait(true);
+        }
+        if (block)
+            await cancelled.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+    });
+}

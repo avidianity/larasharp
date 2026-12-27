@@ -28,6 +28,9 @@ internal static partial class JobsLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Worker stopped: {Reason}")]
     public static partial void Stopped(ILogger logger, WorkerStop reason);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to prune expired scheduler locks and counters")]
+    public static partial void SchedulePruneFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to schedule {Name} at {Minute}")]
     public static partial void ScheduleFailed(ILogger logger, string name, DateTimeOffset minute, Exception exception);
 

@@ -79,7 +79,7 @@ public sealed class EmbeddedSql
 
     /// <summary>Returns the same SQL files with another limit for each statement.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The limit is not positive, or longer than <see cref="LongestLimit"/>.</exception>
-    internal EmbeddedSql WithLimit(TimeSpan limit)
+    public EmbeddedSql WithLimit(TimeSpan limit)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, LongestLimit);

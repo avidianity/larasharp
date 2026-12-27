@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
@@ -15,6 +16,45 @@ namespace Larasharp.Tests.Integration.Queue;
 public sealed class PostgresQueueHardeningTests
 {
     private static CancellationToken Token => Harness.Token;
+
+    [Fact]
+    public Task MissingJobsTablePreservesPushErrorAndRollsBackUniqueLock() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            await ExecuteAsync(harness, "alter table framework.jobs rename to unavailable_jobs").ConfigureAwait(true);
+            var job = new UniqueJob { Key = "missing-table" };
+            var error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
+                DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
+                {
+                    await queue.DispatchAsync(job, Token).ConfigureAwait(true);
+                }, Token)).ConfigureAwait(true);
+            Assert.Equal(PostgresErrorCodes.UndefinedTable, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+            await ExecuteAsync(harness, "alter table framework.unavailable_jobs rename to jobs").ConfigureAwait(true);
+            Assert.True(await queue.DispatchAsync(job, Token).ConfigureAwait(true));
+        });
+
+    [Fact]
+    public Task PruneSkipsLockedRowsUntilTheNextPass() =>
+        Harness.RunAsync(Harness.Database, async harness =>
+        {
+            var store = harness.CreateAtomics();
+            await store.SetAsync("busy", 1, TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+            await store.SetAsync("free", 1, TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true);
+            var connection = await harness.DataSource!.OpenConnectionAsync(Token).ConfigureAwait(true);
+            await using var connectionLifetime = connection.ConfigureAwait(true);
+            var transaction = await connection.BeginTransactionAsync(Token).ConfigureAwait(true);
+            await using var transactionLifetime = transaction.ConfigureAwait(true);
+            var command = connection.CreateCommand();
+            await using var commandLifetime = command.ConfigureAwait(true);
+            command.CommandText = "select key from framework.job_atomics where key = 'busy' for update";
+            Assert.Equal("busy", await command.ExecuteScalarAsync(Token).ConfigureAwait(true));
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, await store.PruneAsync(limit.Token).ConfigureAwait(true));
+            await transaction.RollbackAsync(Token).ConfigureAwait(true);
+            Assert.Equal(1, await store.PruneAsync(Token).ConfigureAwait(true));
+        });
 
     [Fact]
     public Task BatchPruneSkipsInFlightCancelledBatchUntilRemainingJobsSettle() =>

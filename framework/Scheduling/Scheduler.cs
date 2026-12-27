@@ -15,6 +15,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     internal const string MaintenanceReason = "application is in maintenance mode";
     internal const string ClaimedReason = "another scheduler ran it";
 
+    private readonly SchedulePruner pruner = new(queue);
     private readonly ScheduleLocks locks = new(queue, schedule);
     private readonly ScheduledTaskStart start = new(queue, schedule);
     private readonly ScopedTasks scoped = new(queue, schedule, exceptions);
@@ -55,7 +56,11 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         var now = queue.Runtime.Time.GetUtcNow();
         var minute = ScheduleObservability.FloorMinute(now);
         if (!HasSubMinuteTasks())
-            return await RunDueAsync(schedule.Jobs, minute, cancellationToken).ConfigureAwait(false);
+        {
+            var runs = await RunDueAsync(schedule.Jobs, minute, cancellationToken).ConfigureAwait(false);
+            await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
+            return runs;
+        }
 
         var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
         return await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
@@ -126,6 +131,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
                 return true;
             }
             await RunDueAsync(schedule.Jobs.Where(job => !hasSubMinute || job.RepeatSeconds is null), minute, cancellationToken).ConfigureAwait(false);
+            _ = pruner.Start(cancellationToken);
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -159,9 +165,9 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         DateTimeOffset startedAt, DateTimeOffset minute, long? interruptBaseline, CancellationToken cancellationToken)
     {
         var time = queue.Runtime.Time;
-        await queue.Runtime.Atomics.PruneAsync(cancellationToken).ConfigureAwait(false);
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
         var runs = new List<ScheduleRun>(await RunDueAsync(minuteJobs, minute, cancellationToken).ConfigureAwait(false));
+        _ = pruner.Start(cancellationToken);
         var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();
         var minuteEnd = minute.AddMinutes(1);
         var afterMinuteJobs = ScheduleObservability.FloorSecond(time.GetUtcNow());
