@@ -22,7 +22,10 @@ internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICom
             cancellationToken).ConfigureAwait(false);
         foreach (var migration in published)
             await output.WriteLineAsync(migration.Summary.AsMemory(), cancellationToken).ConfigureAwait(false);
-        var next = published.Where(static migration => migration.IsNew).Select(static migration => migration.NextStep)
+        // The other migrations can need a table of the central database, whatever the order of the packages is.
+        var next = published.Where(static migration => migration.IsNew)
+            .OrderByDescending(static migration => migration.Folder.StartsWith(PackageSql.CentralFolder + "/", StringComparison.Ordinal))
+            .Select(static migration => migration.NextStep)
             .Distinct(StringComparer.Ordinal).DefaultIfEmpty("There is nothing to publish.");
         foreach (var sentence in next)
             await output.WriteLineAsync(sentence.AsMemory(), cancellationToken).ConfigureAwait(false);

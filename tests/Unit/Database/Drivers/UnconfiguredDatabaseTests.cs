@@ -45,7 +45,7 @@ public sealed class UnconfiguredDatabaseTests
     /// <summary>These applications cannot start without a database, so not even a command that needs no connection runs.</summary>
     [Theory]
     [InlineData("CACHE_STORE=database\n" + Postgres, Missing)]
-    [InlineData("QUEUE_CONNECTION=database\n" + Postgres + "DB_PASSWORD=change-me\n", Missing)]
+    [InlineData("QUEUE_CONNECTION=database\n" + Postgres + "DB_PASSWORD=change-me\n", Example)]
     [InlineData("DB_CONNECTION=sqlite\nDB_DATABASE=\n", "DB_DATABASE is required.")]
     [InlineData("DB_CONNECTION=sqlite\nDB_DATABASE='  '\n", "DB_DATABASE is required.")]
     [InlineData("DB_CONNECTION=sqlite\n", "DB_DATABASE is required.")]

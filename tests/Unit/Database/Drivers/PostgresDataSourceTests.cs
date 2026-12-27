@@ -38,7 +38,7 @@ public sealed class PostgresDataSourceTests
     public void WithoutACentralPostgresDatabaseThereIsNone(string environment) =>
         Assert.DoesNotContain(Register(environment), static service => service.ServiceType == typeof(NpgsqlDataSource));
 
-    /// <summary>The queue, the cache and the locks take this data source, so it must be the central database.</summary>
+    /// <summary>Code that asks for the data source expects the central database.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

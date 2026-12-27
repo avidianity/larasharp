@@ -14,7 +14,7 @@ internal static class PostgresSettings
         ArgumentException.ThrowIfNullOrWhiteSpace(connection);
         var password = env.OptionalSecret("DB_PASSWORD") ?? throw SettingsError.Missing("DB_PASSWORD");
         if (password.Reveal() == ExamplePassword)
-            throw SettingsError.Of("DB_PASSWORD", "still has the value of the example file.");
+            throw SettingsError.Example("DB_PASSWORD");
         return new PostgresConnectionOptions(
             connection,
             Required(env, "DB_HOST"),

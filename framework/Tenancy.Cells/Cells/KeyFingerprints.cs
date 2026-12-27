@@ -53,7 +53,7 @@ internal static class KeyFingerprints
         }
         catch (InvalidDataException error)
         {
-            throw new TenancyException($"{error.Message} is invalid. Correct it in the environment of the cell.", error);
+            throw new TenancyException($"{SettingsError.Describe(error, "is invalid.")} Correct it in the environment of the cell.", error);
         }
     }
 

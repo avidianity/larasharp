@@ -66,7 +66,7 @@ internal sealed class ControlSettings
         }
         catch (InvalidDataException error)
         {
-            throw new TenancyException($"The setting {error.Message} is wrong.", error);
+            throw new TenancyException(SettingsError.Describe(error, "is wrong."), error);
         }
         catch (InvalidOperationException error)
         {
@@ -83,7 +83,7 @@ internal sealed class ControlSettings
         }
         catch (InvalidDataException error)
         {
-            throw new TenancyException($"The setting {error.Message} is missing or wrong. Set it in the environment or in the file '.env' of the control tool.", error);
+            throw new TenancyException($"{SettingsError.Describe(error, "is missing or wrong.")} Set it in the environment or in the file '.env' of the control tool.", error);
         }
 
         if (database.Driver != ControlSql.Driver)

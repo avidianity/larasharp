@@ -19,6 +19,7 @@ namespace Larasharp.Framework.Database;
 /// <param name="Prefix">The start of every resource name, before the driver.</param>
 public sealed record PackageSql(string Package, string Driver, Assembly Assembly, string Prefix)
 {
+    internal const string CentralFolder = "database/migrations";
     private const string Extension = ".sql";
     private const string Tables = "migrations.";
 
@@ -26,7 +27,7 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     public string Driver { get; init; } = DatabaseOptions.NormalizeDriver(Driver);
 
     /// <summary>Gets the folder where <c>migrations:publish</c> writes the tables, relative to the application and without the driver.</summary>
-    public string MigrationFolder { get; init; } = "database/migrations";
+    public string MigrationFolder { get; init; } = CentralFolder;
 
     /// <summary>Gets the sentence that <c>migrations:publish</c> prints after it wrote a table of this package. It names the commands to run next.</summary>
     public string NextStep { get; init; } = "Next, run 'migrate'.";

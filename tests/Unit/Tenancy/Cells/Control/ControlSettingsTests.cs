@@ -70,14 +70,14 @@ public sealed class ControlSettingsTests
 
     [Theory]
     [InlineData("DB_CONNECTION", "sqlite", "DB_CONNECTION=pgsql")]
-    [InlineData("DB_PORT", "none", "DB_PORT")]
-    [InlineData("DB_HOST", "", "DB_HOST")]
+    [InlineData("DB_PORT", "none", "DB_PORT is missing or wrong. Set it in the environment")]
+    [InlineData("DB_HOST", "", "DB_HOST is required. Set it in the environment")]
     public void TheCentralDatabaseMustBeComplete(string name, string value, string expected) =>
         Assert.Contains(expected, Assert.Throws<TenancyException>(() => Read((name, value))).Message, StringComparison.Ordinal);
 
     [Theory]
     [InlineData("TENANCY_SHARED_HOSTS", "not a host", "TENANCY_SHARED_HOSTS")]
-    [InlineData("TENANCY_DB_PORT", "none", "TENANCY_DB_PORT")]
+    [InlineData("TENANCY_DB_PORT", "none", "TENANCY_DB_PORT is wrong.")]
     public void AWrongSettingOfTheApplicationIsNamed(string name, string value, string expected) =>
         Assert.Contains(expected, Assert.Throws<TenancyException>(() => Read((name, value))).Message, StringComparison.Ordinal);
 

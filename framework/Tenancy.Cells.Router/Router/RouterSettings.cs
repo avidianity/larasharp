@@ -46,7 +46,7 @@ internal sealed record RouterSettings(
         }
         catch (InvalidDataException error)
         {
-            throw new TenancyException($"The setting {error.Message} is missing or wrong. Set it in the environment or in the file '.env' of the router.", error);
+            throw new TenancyException($"{SettingsError.Describe(error, "is missing or wrong.")} Set it in the environment or in the file '.env' of the router.", error);
         }
     }
 

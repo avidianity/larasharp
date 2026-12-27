@@ -38,11 +38,11 @@ public sealed class RouterSettingsTests
     }
 
     [Theory]
-    [InlineData("TENANCY_SHARED_HOSTS", "api.example.com", "FILESYSTEM_URL")]
+    [InlineData("TENANCY_SHARED_HOSTS", "api.example.com", "FILESYSTEM_URL is required. Set it in the environment")]
     [InlineData("DB_PORT", "none", "DB_PORT")]
-    [InlineData("DB_HOST", "", "DB_HOST")]
+    [InlineData("DB_HOST", "", "DB_HOST is required. Set it in the environment")]
     [InlineData("DB_CONNECTION", "sqlite", "DB_CONNECTION=pgsql")]
-    [InlineData("ROUTER_TLS_PROXIES", "proxy.internal", "ROUTER_TLS_PROXIES")]
+    [InlineData("ROUTER_TLS_PROXIES", "proxy.internal", "ROUTER_TLS_PROXIES is missing or wrong. Set it in the environment")]
     [InlineData("ROUTER_STOP_DELAY_SECONDS", "-1", "ROUTER_STOP_DELAY_SECONDS")]
     [InlineData("ROUTER_STOP_LIMIT_SECONDS", "3601", "ROUTER_STOP_LIMIT_SECONDS")]
     public void WrongSettingIsNamed(string name, string value, string expected) =>

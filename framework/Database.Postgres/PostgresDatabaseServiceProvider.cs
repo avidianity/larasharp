@@ -21,7 +21,7 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
-        // The queue, the cache and the locks take this data source, so one that is already there must not win. After the first registration,
+        // Code that asks for the data source expects the central database, so one that is already there must not win. After the first registration,
         // a package can replace it, and a second registration must not take that back.
         if (!IsCentral(services) || services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
             return;
