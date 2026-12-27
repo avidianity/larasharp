@@ -33,6 +33,7 @@ SELF_TESTS = (
     "tools/test_check.py",
     "tools/test_affected.py",
     "tools/test_guide.py",
+    "tools/test_cells_listener.py",
     "tools/test_cells_proof.py",
     "tools/test_sql_translation_app.py",
 )

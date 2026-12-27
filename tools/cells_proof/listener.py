@@ -23,16 +23,25 @@ class Closed(Exception):
         self.code = code
 
 
-class Listener(threading.Thread):
+class Listener:
+    """It has a thread and is not one: a private name of ours could otherwise replace one of `threading.Thread`."""
+
     def __init__(self, tenant, routers):
-        super().__init__(name=f"listener of {tenant}", daemon=True)
         self.tenant = tenant
         self.events = []
         self.closings = []
         self._routers = routers
         self._stopping = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"listener of {tenant}", daemon=True)
 
-    def run(self):
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stopping.set()
+        self._thread.join(READ_LIMIT * 2)
+
+    def _run(self):
         turn = 0
         while not self._stopping.is_set():
             names = sorted(self._routers)
@@ -44,10 +53,6 @@ class Listener(threading.Thread):
             except OSError:
                 self.closings.append((time.time(), None))
             self._stopping.wait(PAUSE)
-
-    def stop(self):
-        self._stopping.set()
-        self.join(READ_LIMIT * 2)
 
     def _listen(self, port):
         with socket.create_connection((HOST, port), timeout=READ_LIMIT) as connection, connection.makefile("rb") as stream:
