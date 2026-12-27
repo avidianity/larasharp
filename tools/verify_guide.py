@@ -1,5 +1,6 @@
-"""Build and run the code of docs/tenancy.md and docs/cells.md in a freshly installed application."""
+"""Build and run the code of docs/tenancy.md, docs/cells.md and docs/cells-guide.md in freshly installed applications."""
 
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ from services import application_postgres, postgres_settings, runs_linux_contain
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/tenancy.md"
 CELLS_GUIDE = ROOT / "docs/cells.md"
+FIRST_CELLS_GUIDE = ROOT / "docs/cells-guide.md"
 CELLS_DATABASE = "CELLS_GUIDE_DATABASE_URL"
 CELLS_INSTALL = "dotnet run --project app -- cell:install"
 # The commands that only read the settings and files of an application never connect to this server.
@@ -20,6 +22,9 @@ NO_POSTGRES = {"DB_CONNECTION": "pgsql", "DB_HOST": "127.0.0.1", "DB_PORT": "1",
 GUIDE_NAME = "MyApp"
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 FILE_NAME = re.compile(r"`([\w/]+\.cs)`")
+# A guide lets the reader put the current time into the name of a migration, so it sorts after the ones of the packages.
+MIGRATION = re.compile(r"""^cat > "([\w/]+)/\$\(date -u \+%Y%m%d%H%M%S\)_(\w+\.sql)" <<'SQL'\n(.*?)^SQL$""", re.MULTILINE | re.DOTALL)
+STAMP = "%Y%m%d%H%M%S"
 USING = re.compile(r"^using [\w.= ]+;\n", re.MULTILINE)
 ORDERS = "-- +migrate Up\ncreate table orders (id integer primary key);\ninsert into orders (id) values (1), (2);\n-- +migrate Down\ndrop table orders;\n"
 UNFINISHED = "Results.StatusCode(StatusCodes.Status501NotImplemented)"
@@ -53,6 +58,25 @@ public sealed class GuideTests
     }
 }
 """
+NOTES_CHECKS = """using Larasharp.Framework.Testing;
+using Shop.Tests.Support.Http;
+using Xunit;
+
+namespace Shop.Tests.Feature;
+
+public sealed class CellsGuideTests
+{
+    [Fact]
+    public async Task ANoteNeedsAText()
+    {
+        await using var app = TestApi.Create();
+        var client = (await app.StartTestClientAsync(TestApi.Cancellation)).ForTenant("acme");
+        (await client.PostJsonAsync("/notes", null, TestApi.Cancellation)).AssertUnprocessable();
+        (await client.PostJsonAsync("/notes?body=hello", null, TestApi.Cancellation)).AssertNoContent();
+        (await client.GetJsonAsync("/notes", TestApi.Cancellation)).AssertOk().AssertSee("[\\"hello\\"]");
+    }
+}
+"""
 
 
 def code_files(text):
@@ -74,6 +98,18 @@ def commands(text):
     return [line for block in BLOCK.finditer(text) if block[1] == "sh" for line in block[2].splitlines()]
 
 
+def migrations(text):
+    """Return the folder, the name and the SQL of each migration that the guide lets the reader write."""
+    return MIGRATION.findall(text)
+
+
+def next_stamp(folder):
+    """Return the current time for the name of a migration, or the second after the last file when that is later."""
+    now = datetime.now(timezone.utc).strftime(STAMP)
+    last = max((path.name[:14] for path in folder.glob("*.sql")), default="")
+    return now if last < now else (datetime.strptime(last, STAMP) + timedelta(seconds=1)).strftime(STAMP)
+
+
 def merge(existing, sample):
     """Put the usings and the shown part of a sample into the file that the installer wrote."""
     usings = "".join(USING.findall(sample))
@@ -93,7 +129,7 @@ def write_samples(app_dir, text):
     for name, sample in code_files(text):
         sample = sample.replace(GUIDE_NAME, app_dir.name)
         path = app_dir / name
-        if "\nnamespace " not in sample:
+        if "\nnamespace " not in f"\n{sample}":
             sample = merge(path.read_text(encoding="utf-8"), sample)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(sample, encoding="utf-8")
@@ -166,6 +202,51 @@ def verify_cells_guide(app_dir, version, env):
     # Without a name, the application serves its tenants as before, also with SQLite.
     subprocess.run(["dotnet", "run", "--project", "tests"], cwd=app_dir, env=env | sqlite_settings(app_dir), check=True)
     print("The code of docs/cells.md builds and runs in the application of docs/tenancy.md.")
+
+
+def verify_first_cells_guide(app_dir, version, env):
+    """Write the application of the guide, build it, and run its migrations and its requests. tools/verify_cells.py runs the cells."""
+    text = FIRST_CELLS_GUIDE.read_text(encoding="utf-8")
+    settings = env | NO_POSTGRES
+    run_steps(app_dir, version, settings, [step for step in commands(text) if step.startswith(("dotnet add app ", "dotnet run --project app "))])
+    startup = dict(code_files(GUIDE.read_text(encoding="utf-8")))["bootstrap/Application.cs"]
+    path = app_dir / "bootstrap/Application.cs"
+    path.write_text(merge(path.read_text(encoding="utf-8"), startup), encoding="utf-8")
+    write_samples(app_dir.parent, text)
+    (app_dir / "tests/Feature/CellsGuideTests.cs").write_text(NOTES_CHECKS, encoding="utf-8")
+    first, second = migrations(text)
+    write_migration(app_dir, first)
+    if not runs_linux_containers():
+        write_migration(app_dir, second)
+        require_last_migrations(app_dir, settings, first, second)
+        print("Left out, because this system runs no PostgreSQL container: the migrations and the requests of docs/cells-guide.md.")
+        return
+    with application_postgres(CELLS_DATABASE):
+        settings = env | postgres_settings(CELLS_DATABASE)
+        run_steps(app_dir, version, settings, ["dotnet run --project app -- migrate", "dotnet run --project app -- tenant:create acme --hostname=acme.example.com"])
+        write_migration(app_dir, second)
+        require_last_migrations(app_dir, settings, first, second)
+        run_steps(app_dir, version, settings, [
+            "dotnet run --project app -- tenant:migrate",
+            "dotnet run --project tests -- -class Shop.Tests.Feature.CellsGuideTests",
+        ])
+    print("The code of docs/cells-guide.md builds and runs in a new application.")
+
+
+def write_migration(app_dir, migration):
+    folder, name, sql = migration
+    path = app_dir.parent / folder
+    (path / f"{next_stamp(path)}_{name}").write_text(sql, encoding="utf-8")
+
+
+def require_last_migrations(app_dir, env, *expected):
+    """A tenant can only move to a version that adds its migrations after all others."""
+    subprocess.run(["dotnet", "build", "app"], cwd=app_dir, env=env, check=True)
+    described = run_console(app_dir, env, "cell:describe")
+    require(described.returncode == 0, f"cell:describe failed: {described.stderr}")
+    names = [migration["name"] for migration in json.loads(described.stdout)["migrations"]["tenant"]]
+    wanted = [name for _, name, _ in expected]
+    require([name[15:] for name in names[-len(wanted):]] == wanted, f"The migrations of the guide must be the last ones, found {names}.")
 
 
 def run_console(app_dir, env, *arguments):

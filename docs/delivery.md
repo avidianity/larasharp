@@ -118,7 +118,9 @@ A skipped test of another suite does not fail it, but the output names the test 
 `tools/verify_packages.py` runs in CI and not in the hook.
 It packs the NuGet packages and tests `Larasharp.Installer` end to end.
 It also follows [the tenancy guide](tenancy.md) in a second new application, so its samples must build and run.
-The line before each C# sample of that guide names the file of the sample.
+In a third application it follows the parts of [the first guide of the cells](cells-guide.md) that write code: it builds the samples, runs both migrations, and sends the requests.
+It does not run the Docker commands of that guide, because `tools/verify_cells.py` runs the same steps with its own application.
+The line before each C# sample of these guides names the file of the sample.
 
 `tools/verify_cells.py` also runs in CI and not in the hook.
 It needs Docker, and takes about three minutes.
@@ -135,7 +137,7 @@ Every pull request and push to `main` runs `.github/workflows/ci.yml`:
 - `checks` (`ubuntu-latest`): secret scan (`gitleaks`), `lefthook validate`, `dotnet restore --locked-mode`, strict `dotnet build`, `dotnet format` (`IDE0005`), `codeint check --ignore-baseline`, NuGet vulnerability audit and Python tool self-tests.
 - `test` (`ubuntu-latest`, `macos-latest`, `windows-latest`): architecture, unit and feature tests, Release NuGet pack for all library packages and `Larasharp.Installer`, and installer end-to-end verification (`larasharp new DemoApp`, build, `about`, `contract:check`, `make:controller`, `contract:generate`, `DemoApp.Tests`).
   No system of this job runs the integration tests, only `integration-and-coverage` does.
-  The Windows and macOS jobs also leave out the steps of `tools/verify_packages.py` that need a PostgreSQL container: the migrations, the new tenant and the refused cell of [the cells guide](cells.md), and the translated queries on a real PostgreSQL server.
+  The Windows and macOS jobs also leave out the steps of `tools/verify_packages.py` that need a PostgreSQL container: the migrations, the new tenant and the refused cell of [the cells guide](cells.md), the migrations and requests of [the first guide of the cells](cells-guide.md), and the translated queries on a real PostgreSQL server.
   There the translated queries on SQLite are compared with recorded PostgreSQL results.
   A few unit and feature tests check file permissions, open files and names that differ only in case, and pass without these steps on Windows, or on both systems.
   A failure of the macOS job does not fail the workflow.

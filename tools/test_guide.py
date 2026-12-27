@@ -1,4 +1,4 @@
-"""Check how the samples of the tenancy guide enter a new application."""
+"""Check how the samples of the guides enter a new application."""
 
 from pathlib import Path
 import tempfile
@@ -12,7 +12,7 @@ APPLICATION = "class Application\n{\n    static void Configure(IApp app)\n    {\
 
 class GuideTests(unittest.TestCase):
     def test_every_sample_of_the_guides_names_its_file(self):
-        for guide in (verify_guide.GUIDE, verify_guide.CELLS_GUIDE):
+        for guide in (verify_guide.GUIDE, verify_guide.CELLS_GUIDE, verify_guide.FIRST_CELLS_GUIDE):
             self.assertTrue(verify_guide.code_files(guide.read_text(encoding="utf-8")), guide.name)
 
     def test_every_sample_names_its_file(self):
@@ -24,6 +24,18 @@ class GuideTests(unittest.TestCase):
 
     def test_commands_keep_their_order(self):
         self.assertEqual(["one", "two", "three"], verify_guide.commands("```sh\none\ntwo\n```\ntext\n```sh\nthree\n```\n"))
+
+    def test_the_reader_dates_the_migrations_of_the_cells_guide(self):
+        text = verify_guide.FIRST_CELLS_GUIDE.read_text(encoding="utf-8")
+        self.assertEqual(["create_notes.sql", "add_pinned_to_notes.sql"], [name for _, name, _ in verify_guide.migrations(text)])
+        self.assertNotRegex(text, r"\d{14}_")
+
+    def test_a_migration_sorts_after_a_later_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            self.assertRegex(verify_guide.next_stamp(folder), r"^20\d{12}$")
+            (folder / "20991231235959_create_revoked_tokens.sql").touch()
+            self.assertEqual("21000101000000", verify_guide.next_stamp(folder))
 
     def test_list_entry_joins_the_existing_list(self):
         merged = verify_guide.merge(PROVIDERS, "using B;\n\nnew Second(),\n")

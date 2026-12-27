@@ -192,6 +192,7 @@ When that transaction rolls back, the token is valid again, so revoke tokens out
   It never prints a key.
 - `cell:migrate` applies the central migrations.
   It does nothing when a cell with a newer version already applied more of them.
+  It needs the login that owns the central tables, not the [login of the cell](#database-rights).
 - `cell:prepare {move}` checks and migrates the database that a move brings to this cell.
 
 The deployment tools run the last three commands, so you rarely need them yourself.

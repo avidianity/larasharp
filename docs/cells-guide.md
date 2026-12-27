@@ -4,6 +4,9 @@ This guide starts with an empty folder and ends with two versions of one applica
 You run every command on your own computer, with Docker Compose.
 It takes about half an hour.
 
+**This guide is for a deployment without tenants.**
+If you already have tenants, do not create a cell: no command brings them into one, and they stop working.
+
 ## What a cell is
 
 A normal deployment has one version of your application, and all customers use it.
@@ -27,7 +30,9 @@ You do not need cells for these reasons:
 - **A deployment without downtime.** Replace the processes of one application [one after the other](scaling.md#replacing-a-release).
 - **Separate data.** [Tenants with their own databases](tenancy.md) have it without cells.
 
-Cells cost something: each cell needs its own processes, and you operate a router and a control tool.
+Cells cost something: each cell needs its own processes, and you operate two more programs.
+The router stands in front of the cells and sends each request to the right one.
+The control tool is a command line program that creates cells and moves tenants.
 
 ## The parts
 
@@ -50,10 +55,9 @@ The control tool tells you what must run, waits until it runs, and tells you wha
 Use the tool that you already have for this, such as Docker Compose, systemd or Kubernetes.
 This guide uses Docker Compose.
 
-**Cells have no way to take over tenants that you already have.**
-A tenant that you created without cells belongs to no cell, and no command assigns it to one.
-As soon as the first cell exists, no process without a cell starts any more, so nobody would serve such a tenant.
-So start with cells before your first real tenant, and do not create a cell in a deployment that already has tenants.
+**Start with cells before your first real tenant.**
+As soon as the first cell exists, no process without a cell starts any more, so nobody would serve a tenant without a cell.
+`cell:create` therefore refuses the first cell while such tenants exist.
 
 ## 1. Create the projects
 
@@ -71,6 +75,8 @@ Create the application with the [installer](installer.md):
 dotnet tool install -g Larasharp.Installer
 larasharp new Shop --no-interaction
 ```
+
+When Linux does not find `larasharp`, run `export PATH="$PATH:$HOME/.dotnet/tools"` first.
 
 Commands of the application read `Shop/.env`, and refuse the password `change-me` of a new application.
 Change the line in `Shop/.env` to any other password.
@@ -133,9 +139,10 @@ Only the router may reach the cells, because everybody in this network can now c
 ## 3. Add a feature
 
 A list of notes is enough to see in which database a request arrives.
-Create the table in `Shop/database/tenant/migrations/pgsql/20270101000000_create_notes.sql`:
+Create the table with a migration for the databases of the tenants:
 
-```sql
+```sh
+cat > "Shop/database/tenant/migrations/pgsql/$(date -u +%Y%m%d%H%M%S)_create_notes.sql" <<'SQL'
 -- +migrate Up
 create table notes (
     id bigint generated always as identity primary key,
@@ -146,10 +153,38 @@ create trigger capture after insert or update or delete on notes
 
 -- +migrate Down
 drop table notes;
+SQL
 ```
 
-The name must sort after the migrations that are already in this folder.
+The name starts with the current time in UTC, so it sorts after the migrations that are already in this folder.
 A new application records every change of a table, so each table needs the trigger, and each write needs [a session context](database.md).
+
+A request for a new note needs a text.
+Describe it in `Shop/app/Modules/Notes/Http/Requests/CreateNoteRequest.cs`:
+
+```csharp
+namespace Shop.App.Modules.Notes.Http.Requests;
+
+internal sealed class CreateNoteRequest
+{
+    public string Body { get; init; } = "";
+}
+```
+
+[Validate](validation.md) it in `Shop/app/Modules/Notes/Http/Validators/CreateNoteValidator.cs`:
+
+```csharp
+using Larasharp.Framework.Validation;
+using Shop.App.Modules.Notes.Http.Requests;
+
+namespace Shop.App.Modules.Notes.Http.Validators;
+
+internal sealed class CreateNoteValidator : Validator<CreateNoteRequest>
+{
+    protected override void Rules(RuleBuilder<CreateNoteRequest> rules) =>
+        rules.Field(request => request.Body, "required|max:1000");
+}
+```
 
 Create the controller in `Shop/app/Modules/Notes/Http/Controllers/NotesController.cs`:
 
@@ -157,6 +192,7 @@ Create the controller in `Shop/app/Modules/Notes/Http/Controllers/NotesControlle
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Microsoft.AspNetCore.Mvc;
+using Shop.App.Modules.Notes.Http.Requests;
 using Controller = Larasharp.Framework.Http.Controllers.Controller;
 
 namespace Shop.App.Modules.Notes.Http.Controllers;
@@ -169,10 +205,10 @@ internal sealed class NotesController(IDatabaseConnection database) : Controller
         Ok(await database.ScalarAsync<string[]>($"select coalesce(array_agg(body order by id), '{{}}') from notes", cancellationToken));
 
     [HttpPost]
-    public async Task<IActionResult> Store([FromQuery] string body, CancellationToken cancellationToken)
+    public async Task<IActionResult> Store([FromQuery] CreateNoteRequest request, CancellationToken cancellationToken)
     {
         await database.WithContextAsync(new DatabaseSessionContext("guest", HttpContext.TraceIdentifier), db =>
-            db.ExecuteAsync($"insert into notes (body) values ({body})", cancellationToken), cancellationToken);
+            db.ExecuteAsync($"insert into notes (body) values ({request.Body})", cancellationToken), cancellationToken);
         return NoContent();
     }
 }
@@ -454,6 +490,7 @@ The command creates a login, and then waits up to 5 minutes for you:
   give login 'cell_a_af863b88d78b4351' its rights on the central tables
   wait for the processes of cell 'cell-a'
   Start serve, queue, schedule of version 1.0.0 with APP_INSTANCE=cell-a, DB_USERNAME=cell_a_af863b88d78b4351 and TENANCY_DB_USERNAME=cell_a_af863b88d78b4351.
+  The password of both logins is the one that you gave the control tool. The login has no rights on the tables of your application yet.
 ```
 
 Let it wait.
@@ -555,14 +592,16 @@ The rest of this guide adds the second one.
 ## 10. Create the second cell
 
 Change the application, so there is a new version.
-Create `Shop/database/tenant/migrations/pgsql/20270201000000_add_pinned_to_notes.sql`:
+Add a second migration:
 
-```sql
+```sh
+cat > "Shop/database/tenant/migrations/pgsql/$(date -u +%Y%m%d%H%M%S)_add_pinned_to_notes.sql" <<'SQL'
 -- +migrate Up
 alter table notes add column pinned boolean not null default false;
 
 -- +migrate Down
 alter table notes drop column pinned;
+SQL
 ```
 
 Add new migrations, and never change old ones.
@@ -620,6 +659,7 @@ docker compose run --rm control tenant:move acme --to=cell-b
 The tool closes the tenant, copies its database, and then waits for the migrations of the new version:
 
 ```text
+  The database has 7.9 MB, and server 'postgres:5432' needs this much free space.
   close tenant 'acme' for move 01a2b46a-6812-7154-88e4-c548e75eac21
   wait until the cell that serves tenant 'acme' has no work for it
   close database 'acme_3853aefdacbf41a3abf1b72b296862e5'
@@ -678,11 +718,25 @@ It names the old copy of the database, and ends with exit code `1`.
 This is right as long as you keep the copy for the way back.
 
 Bring the tenant back when the new version does not work for it.
-Read first [what this deletes](cells-control.md#bring-a-tenant-back):
+**This deletes every change of the tenant since the move**, for example new notes and changed passwords.
+Read first [what else it does](cells-control.md#bring-a-tenant-back):
 
 ```sh
 docker compose run --rm control tenant:move acme --back --discard-changes
 ```
+
+The way back ends when `cell-a` drains or retires, and when you delete the old copy.
+So keep `cell-a` active as long as you may need it.
+
+Stop the processes of one cell by their names:
+
+```sh
+docker compose stop cell-a-web cell-a-queue cell-a-schedule
+```
+
+The tenants of this cell get the answer `502` until you start it again.
+Do not use `docker compose --profile cell-a stop`, because it also stops PostgreSQL and Redis, which all cells need.
+To end a cell for good, follow [Remove a cell](cells-control.md#remove-a-cell).
 
 Delete the whole example with its databases:
 
@@ -702,3 +756,11 @@ docker compose --profile '*' down --volumes
   The cells continue by themselves when it is back.
 - [A cell can have its own PostgreSQL server](cells-control.md#settings) for the databases of its tenants.
 - Make backups of the central database and of the tenant databases.
+- Watch the deployment.
+  Let your monitoring ask each router for `/health/ready`, collect the logs of all processes, and run [`server:check`](cells-control.md#check-the-deployment) regularly.
+  Its exit code is `1` when it finds a problem.
+- All processes of all cells need the same files.
+  Here they share the volume `files` of one computer.
+  With several machines, use [a shared network file system or Azure storage](scaling.md#recommended-configuration).
+- Redis has no password here, and everybody in its network can read and change the cache.
+  Set a password in Redis and in `REDIS_CONNECTION`, and let only the cells reach it.

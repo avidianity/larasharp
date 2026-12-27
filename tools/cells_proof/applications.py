@@ -6,9 +6,10 @@ from pathlib import Path
 import re
 import shutil
 
-from verify_guide import NO_POSTGRES
+from verify_guide import NO_POSTGRES, next_stamp
 
 SOURCES = Path(__file__).resolve().parent / "app"
+MIGRATIONS = "database/tenant/migrations/pgsql"
 GUIDES = Path(__file__).resolve().parents[2] / "docs"
 APPLICATION = "Shop"
 PLACE = "        // Register custom middleware with `pipeline.UseMiddleware<T>()`.\n"
@@ -45,7 +46,7 @@ class Applications:
         self._folder.mkdir()
         old = self._create_application()
         new = shutil.copytree(old, self._folder / "newer" / APPLICATION)
-        shutil.copytree(SOURCES / "1.1", new, dirs_exist_ok=True)
+        add_sources("1.1", new)
         lanes = [
             lambda: [self._publish(old / "app", f"shop-{version}", version) for version in ("1.0.0", "1.0.1")],
             lambda: self._publish(new / "app", "shop-1.1.0", "1.1.0"),
@@ -65,7 +66,7 @@ class Applications:
             self._run("add", "app", "package", package, "--version", self._installer.version, folder=application)
         for command in ("tenant:install", "cell:install"):
             self._run("run", "--project", "app", "--", command, folder=application, env=NO_POSTGRES)
-        shutil.copytree(SOURCES / "1.0", application, dirs_exist_ok=True)
+        add_sources("1.0", application)
         startup = application / "bootstrap/Application.cs"
         text = startup.read_text(encoding="utf-8")
         startup.write_text(USINGS + text.replace(PLACE, PIPELINE), encoding="utf-8")
@@ -83,6 +84,14 @@ class Applications:
         sample = re.search(r"^```csharp\n(.*?)^```$", (GUIDES / guide).read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
         (project / "Program.cs").write_text(sample[1], encoding="utf-8")
         self._publish(project, name.lower(), "1.0.0")
+
+
+def add_sources(version, application):
+    """Copy the code of a version. Its migrations get the current time, because the ones of the packages have it too."""
+    shutil.copytree(SOURCES / version, application, ignore=shutil.ignore_patterns("*.sql"), dirs_exist_ok=True)
+    folder = application / MIGRATIONS
+    for source in sorted((SOURCES / version / MIGRATIONS).glob("*.sql")):
+        shutil.copy(source, folder / f"{next_stamp(folder)}_{source.name}")
 
 
 def environment(settings):

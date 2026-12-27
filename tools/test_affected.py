@@ -156,7 +156,7 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(affected.select(None, REPOSITORY).everything)
 
     def test_documentation_selects_only_the_check_that_reads_it(self):
-        selection = affected.select(["docs/tenancy.md", "README.md", "SECURITY.md"], REPOSITORY)
+        selection = affected.select(["docs/tenancy.md", "docs/cells-guide.md", "README.md", "SECURITY.md"], REPOSITORY)
         self.assertFalse(selection.runs_code or selection.everything or selection.folders)
         self.assertEqual(["tools/test_guide.py"], selection.checks)
         self.assertEqual([], affected.select(["docs/services.md"], REPOSITORY).checks)

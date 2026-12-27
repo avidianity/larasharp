@@ -11,7 +11,7 @@ import zipfile
 
 from process import require, run
 from sql_translation_app import verify_translated_application
-from verify_guide import require_not_installed, verify_cells_guide, verify_tenancy_guide
+from verify_guide import require_not_installed, verify_cells_guide, verify_first_cells_guide, verify_tenancy_guide
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_ID = "Larasharp.Installer"
@@ -137,6 +137,7 @@ def run_installer_e2e(feed, version, scratch):
     guide_app = installer.create("DemoApp", guide)
     verify_tenancy_guide(guide_app, version, env)
     verify_cells_guide(guide_app, version, env)
+    verify_first_cells_guide(installer.create("Shop", guide), version, env)
 
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
     for optional in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Control", "Larasharp.Tenancy.Cells.Router"):
