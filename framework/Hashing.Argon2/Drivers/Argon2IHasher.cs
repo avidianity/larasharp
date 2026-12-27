@@ -1,5 +1,4 @@
 using Isopoh.Cryptography.Argon2;
-using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Hashing.Drivers;
 

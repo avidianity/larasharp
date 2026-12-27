@@ -12,11 +12,21 @@ public sealed class Argon2HashingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<ArgonOptions>(static _ => { });
         services.TryAddKeyedSingleton<IHasher>("argon", static (provider, _) =>
-            new Argon2IHasher(provider.GetRequiredService<HashingOptions>().Argon));
+            new Argon2IHasher(ResolveOptions(provider)));
         services.TryAddKeyedSingleton("argon2i", static (provider, _) =>
             provider.GetRequiredKeyedService<IHasher>("argon"));
         services.TryAddKeyedSingleton<IHasher>("argon2id", static (provider, _) =>
-            new Argon2IdHasher(provider.GetRequiredService<HashingOptions>().Argon));
+            new Argon2IdHasher(ResolveOptions(provider)));
+    }
+
+    private static ArgonOptions ResolveOptions(IServiceProvider provider)
+    {
+        var options = provider.GetService<ArgonOptions>() ?? new ArgonOptions();
+        var hashing = provider.GetService<HashingOptions>();
+        return options.Verify is null && hashing is not null
+            ? options with { Verify = hashing.Verify }
+            : options;
     }
 }

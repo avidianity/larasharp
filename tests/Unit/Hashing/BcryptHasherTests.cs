@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Drivers;
 using Xunit;

@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Contracts;
@@ -9,11 +8,8 @@ namespace Larasharp.Tests.Unit.Hashing;
 
 public sealed class HashingPackagesTests
 {
-    private static readonly HashingOptions Options = new()
-    {
-        Bcrypt = new BcryptOptions(Rounds: 4),
-        Argon = new ArgonOptions(Memory: 1024, Threads: 1, Time: 1),
-    };
+    private static readonly BcryptOptions FastBcrypt = new(Rounds: 4);
+    private static readonly ArgonOptions FastArgon = new(Memory: 1024, Threads: 1, Time: 1);
 
     [Theory]
     [InlineData("bcrypt", "needs the package Larasharp.Hashing.Bcrypt.")]
@@ -51,7 +47,7 @@ public sealed class HashingPackagesTests
     [Fact]
     public async Task AHashOfTheOtherPackageNeedsARehashAfterTheDefaultChanges()
     {
-        var old = new BcryptHasher(Options.Bcrypt).Make("secret");
+        var old = new BcryptHasher(FastBcrypt).Make("secret");
         await using var services = Build("argon2id", new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider());
         var manager = services.GetRequiredService<IHashManager>();
 
@@ -66,7 +62,7 @@ public sealed class HashingPackagesTests
     [Fact]
     public async Task AHashWhosePackageIsMissingNeverPasses()
     {
-        var stored = new Argon2IdHasher(Options.Argon).Make("secret");
+        var stored = new Argon2IdHasher(FastArgon).Make("secret");
         await using var services = Build("bcrypt", new BcryptHashingServiceProvider());
         var manager = services.GetRequiredService<IHashManager>();
 
@@ -81,7 +77,10 @@ public sealed class HashingPackagesTests
 
     private static ServiceProvider Build(string driver, params IServiceProviderModule[] packages)
     {
-        var services = new ServiceCollection().AddSingleton(Options with { Driver = driver });
+        var services = new ServiceCollection()
+            .AddSingleton(new HashingOptions(driver))
+            .AddSingleton(FastBcrypt)
+            .AddSingleton(FastArgon);
         new HashingServiceProvider().Register(services);
         foreach (var package in packages)
             package.Register(services);

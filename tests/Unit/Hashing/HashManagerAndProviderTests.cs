@@ -14,14 +14,11 @@ namespace Larasharp.Tests.Unit.Hashing;
 
 public sealed class HashManagerAndProviderTests
 {
-    private static readonly HashingOptions FastOptions = new("bcrypt")
-    {
-        Bcrypt = new BcryptOptions(Rounds: 4, Verify: true, Limit: null),
-        Argon = new ArgonOptions(Memory: 1024, Threads: 1, Time: 1, Verify: true),
-    };
+    private static readonly BcryptOptions FastBcrypt = new(Rounds: 4, Verify: true, Limit: null);
+    private static readonly ArgonOptions FastArgon = new(Memory: 1024, Threads: 1, Time: 1, Verify: true);
 
     private static HashManager Manager(string driver = "bcrypt") => new(driver,
-        [new BcryptHasher(FastOptions.Bcrypt), new Argon2IHasher(FastOptions.Argon), new Argon2IdHasher(FastOptions.Argon)]);
+        [new BcryptHasher(FastBcrypt), new Argon2IHasher(FastArgon), new Argon2IdHasher(FastArgon)]);
 
     [Fact]
     public void ResolvesDriversCustomExtensionsAndVerifiesConfiguration()
@@ -97,7 +94,7 @@ public sealed class HashManagerAndProviderTests
         var appOptions = ApplicationOptions.Load(fixture.PathName);
 
         var configuredServices = new ServiceCollection();
-        configuredServices.AddSingleton(appOptions);
+        new ConfigurationServiceProvider(appOptions).Register(configuredServices);
         RegisterAll(configuredServices);
         await using (var configuredProvider = configuredServices.BuildServiceProvider())
         {

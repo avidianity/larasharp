@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Isopoh.Cryptography.Argon2;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing.Contracts;
 
 namespace Larasharp.Framework.Hashing;
@@ -68,7 +67,7 @@ public abstract class Argon2HasherBase : IHasher
         if (string.IsNullOrEmpty(hashedValue))
             return false;
 
-        var verify = options?.Verify ?? defaults.Verify;
+        var verify = options?.Verify ?? defaults.Verify ?? true;
         if (!IsHashed(hashedValue))
         {
             if (verify)

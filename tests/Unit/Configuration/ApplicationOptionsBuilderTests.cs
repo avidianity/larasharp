@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
@@ -34,7 +35,7 @@ public sealed class ApplicationOptionsBuilderTests
             config.Settings.Change<StorageOptions>((storage, _) => storage with { Disk = "local" });
             config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
             config.Settings.Change<LogOptions>((log, _) => log with { Channel = "single", DailyDays = 7 });
-            config.RateLimits = new RateLimitOptions(120);
+            config.Settings.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
             config.Settings.Change<TelemetryOptions>((_, _) => new TelemetryOptions(true, new Uri("http://localhost:4318")));
             config.Settings.Change<NotificationSettings>((_, _) => new NotificationSettings("array"));
             config.RedisConnection = null;
@@ -49,7 +50,7 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal("en-PH", customized.App.Locale);
         Assert.Equal("jwt", customized.Settings.Get<AuthOptions>().Guard);
         Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
-        Assert.Equal(120, customized.RateLimits.PerMinute);
+        Assert.Equal(120, customized.Settings.Get<RateLimitOptions>().PerMinute);
         Assert.True(customized.Settings.Get<TelemetryOptions>().Enabled);
         Assert.Equal("array", customized.Settings.Get<NotificationSettings>().Transport);
         Assert.Equal("uploads", customized.Settings.Get<AzureStorageOptions>().Container);
@@ -88,7 +89,7 @@ public sealed class ApplicationOptionsBuilderTests
                 ["OTEL_ENABLED"] = "true",
                 ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4317",
             });
-        Assert.Equal(120, overridden.RateLimits.PerMinute);
+        Assert.Equal(120, overridden.Settings.Get<RateLimitOptions>().PerMinute);
         Assert.True(overridden.Settings.Get<TelemetryOptions>().Enabled);
         Assert.Equal(new Uri("http://127.0.0.1:4317"), overridden.Settings.Get<TelemetryOptions>().Endpoint);
 

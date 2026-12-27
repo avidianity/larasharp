@@ -26,10 +26,16 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        RegisterSettings(services);
         services.AddTelemetrySource(ErrorReporter.MeterName);
         new AuthorizationServiceProvider().Register(services);
         services.AddAuthorization();
-        services.AddOptions<HttpOptions>().Configure(options => configure?.Invoke(options));
+        services.AddOptions<HttpOptions>().Configure<IServiceProvider>((options, provider) =>
+        {
+            if (provider.GetService<RateLimitOptions>()?.PerMinute is { } perMinute)
+                options.RateLimits[HttpOptions.DefaultLimiter] = perMinute;
+            configure?.Invoke(options);
+        });
         services.ConfigureHttpJsonOptions(options => HttpKernel.Json(options.SerializerOptions));
         services.AddControllers()
             .ConfigureApplicationPartManager(manager =>
@@ -78,13 +84,26 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             provider.GetService<IIsolationScope>()));
         services.AddOptions<CookieEncryptionOptions>();
         services.TryAddScoped<CookieScopeCapture>();
-        services.TryAddScoped<ICookieJar>(provider => new CookieJar(
-            provider.GetService<ApplicationOptions>()?.Cookies,
-            provider.GetService<TimeProvider>(),
-            requireMiddleware: true));
+        services.TryAddScoped<ICookieJar>(provider =>
+        {
+            var cookies = provider.GetService<CookieDefaultsOptions>();
+            var environment = provider.GetService<AppOptions>()?.Environment;
+            return new CookieJar(
+                cookies?.ForEnvironment(environment),
+                provider.GetService<TimeProvider>(),
+                requireMiddleware: true);
+        });
         services.AddHttpClient();
         services.AddSingleton<IHttpClient, LarasharpHttpClient>();
         services.AddHealthChecks();
+    }
+
+    /// <summary>Registers HTTP settings without adding ASP.NET Core host services, so console commands and workers check them too.</summary>
+    public static void RegisterSettings(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<CookieDefaultsOptions>(static _ => { });
+        services.AddSettings<RateLimitOptions>(static _ => { });
     }
 
     public static void RegisterPreflight(IServiceCollection services) =>

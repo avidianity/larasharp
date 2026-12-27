@@ -101,11 +101,8 @@ public static class ApplicationHost
         options.ValidateScopes = context.HostingEnvironment.IsDevelopment();
     }
 
-    private static void ConfigureHttp(HttpOptions http, ApplicationOptions settings, ApplicationDefinition definition)
-    {
-        http.RateLimits[HttpOptions.DefaultLimiter] = settings.RateLimits.PerMinute;
+    private static void ConfigureHttp(HttpOptions http, ApplicationOptions settings, ApplicationDefinition definition) =>
         definition.ConfigureHttp?.Invoke(http, settings);
-    }
 
     private static void MapRuntime(WebApplication app)
     {

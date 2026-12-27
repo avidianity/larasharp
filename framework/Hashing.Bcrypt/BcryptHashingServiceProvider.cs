@@ -12,7 +12,16 @@ public sealed class BcryptHashingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<BcryptOptions>(static _ => { });
+        services.TryAddSingleton(new DefaultHashDriver("bcrypt"));
         services.TryAddKeyedSingleton<IHasher>("bcrypt", static (provider, _) =>
-            new BcryptHasher(provider.GetRequiredService<HashingOptions>().Bcrypt));
+        {
+            var options = provider.GetService<BcryptOptions>() ?? new BcryptOptions();
+            var hashing = provider.GetService<HashingOptions>();
+            var resolved = options.Verify is null && hashing is not null
+                ? options with { Verify = hashing.Verify }
+                : options;
+            return new BcryptHasher(resolved);
+        });
     }
 }

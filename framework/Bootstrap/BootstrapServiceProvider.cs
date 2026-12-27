@@ -15,6 +15,7 @@ using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling;
@@ -60,6 +61,7 @@ public sealed class BootstrapServiceProvider(
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        HttpServiceProvider.RegisterSettings(services);
         new DatabaseCacheServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new AzureFilesystemServiceProvider().Register(services);

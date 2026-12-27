@@ -12,14 +12,11 @@ public sealed class ApplicationOptions
     {
         FileName = fileName;
         App = values.ReadApp();
-        Cookies = values.ReadCookies(App.Environment);
         Encryption = values.ReadEncryption();
         Queue = new(values.Get("QUEUE_CONNECTION"));
         Cache = new(values.Get("CACHE_STORE"));
-        Hashing = values.ReadHashing();
         if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
-        RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Vars = new Env(Raw);
@@ -33,13 +30,10 @@ public sealed class ApplicationOptions
     {
         FileName = source.FileName;
         App = builder.App with { Instance = source.App.Instance };
-        Cookies = builder.Cookies;
         Encryption = builder.Encryption;
         Queue = builder.Queue;
         Cache = builder.Cache;
-        Hashing = builder.Hashing;
         RedisConnection = builder.RedisConnection;
-        RateLimits = builder.RateLimits;
         Raw = source.Raw;
         display = source.display;
         Vars = builder.Vars;
@@ -71,12 +65,9 @@ public sealed class ApplicationOptions
     public string FileName { get; }
     public Secret? RedisConnection { get; }
     public AppOptions App { get; }
-    public CookieDefaultsOptions Cookies { get; }
     public EncryptionOptions Encryption { get; }
     public QueueOptions Queue { get; }
     public CacheOptions Cache { get; }
-    public HashingOptions Hashing { get; }
-    public RateLimitOptions RateLimits { get; }
 
     /// <summary>The settings that packages own.</summary>
     public SettingsStore Settings { get; }

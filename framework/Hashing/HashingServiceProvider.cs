@@ -12,15 +12,15 @@ public sealed class HashingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<HashingOptions>(static _ => { });
         services.AddTelemetrySource(HashingTelemetry.SourceName);
 
-        services.TryAddSingleton(static provider =>
-            provider.GetService<ApplicationOptions>()?.Hashing ?? new HashingOptions());
         services.TryAddSingleton<IHashManager>(static provider =>
         {
-            var driver = provider.GetRequiredService<HashingOptions>().Driver;
-            provider.CheckDriver<IHasher>("HASH_DRIVER", driver);
-            return new HashManager(driver, provider);
+            var options = provider.GetService<HashingOptions>() ?? new HashingOptions();
+            var driver = options.ResolveDriver(provider);
+            provider.CheckDriver<IHasher>("HASH_DRIVER", driver ?? "");
+            return new HashManager(driver!, provider);
         });
         services.TryAddSingleton<IHasher>(static provider => provider.GetRequiredService<IHashManager>());
     }

@@ -1,5 +1,4 @@
 using System.Text;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing.Contracts;
 
 namespace Larasharp.Framework.Hashing.Drivers;
@@ -20,7 +19,7 @@ public sealed class BcryptHasher : IHasher
         ValidateRounds(resolved.Rounds);
         ValidateLimit(resolved.Limit);
         defaultRounds = resolved.Rounds;
-        verifyAlgorithm = resolved.Verify;
+        verifyAlgorithm = resolved.Verify ?? true;
         defaultLimit = resolved.Limit;
     }
 

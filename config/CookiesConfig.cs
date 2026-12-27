@@ -1,34 +1,19 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Http.Cookies;
 
 namespace Larasharp.App.Config;
 
 internal static class CookiesConfig
 {
-    internal static void Configure(ApplicationOptionsBuilder config, Env env)
+    internal static void Configure(SettingsStore settings)
     {
-        var defaults = config.Cookies;
-        var path = env.String("COOKIE_PATH", defaults.Path);
-        var domain = env.OptionalString("COOKIE_DOMAIN", defaults.Domain);
-        var secure = env.Bool("COOKIE_SECURE", defaults.Secure);
-        var httpOnly = env.Bool("COOKIE_HTTP_ONLY", defaults.HttpOnly);
-        var sameSite = env.String("COOKIE_SAME_SITE", defaults.SameSite);
-
-        config.Cookies = new CookieDefaultsOptions
+        settings.Change<CookieDefaultsOptions>(static (cookies, env) => new CookieDefaultsOptions
         {
-            Path = path,
-            Domain = domain,
-            Secure = secure,
-            HttpOnly = httpOnly,
-            SameSite = sameSite,
-        };
-
-        config.Section("cookies", new()
-        {
-            ["path"] = path,
-            ["domain"] = domain,
-            ["secure"] = secure,
-            ["http_only"] = httpOnly,
-            ["same_site"] = sameSite,
+            Secure = env.OptionalBool("COOKIE_SECURE", cookies.Secure),
+            HttpOnly = env.Bool("COOKIE_HTTP_ONLY", cookies.HttpOnly),
+            SameSite = env.String("COOKIE_SAME_SITE", cookies.SameSite),
+            Path = env.String("COOKIE_PATH", cookies.Path),
+            Domain = env.OptionalString("COOKIE_DOMAIN", cookies.Domain),
         });
     }
 }

@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Hashing;
 

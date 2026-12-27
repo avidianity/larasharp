@@ -20,15 +20,15 @@ internal static class Application
                 AppConfig.Configure(config, env);
                 AuthConfig.Configure(config.Settings);
                 CacheConfig.Configure(config, env);
-                CookiesConfig.Configure(config, env);
+                CookiesConfig.Configure(config.Settings);
                 DatabaseConfig.Configure(config.Settings);
                 FilesystemsConfig.Configure(config.Settings);
+                HttpConfig.Configure(config.Settings);
                 LoggingConfig.Configure(config.Settings);
                 MailConfig.Configure(config.Settings);
                 QueueConfig.Configure(config, env);
                 ServicesConfig.Configure(config, env);
             })
-            .WithHttp(AppConfig.ConfigureHttp)
             .WithOpenApi(OpenApiConfig.Document)
             .WithRouting(
                 api: ApiRoutes.Map,

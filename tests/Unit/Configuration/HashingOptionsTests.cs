@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Hashing;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -6,87 +7,80 @@ namespace Larasharp.Tests.Unit.Configuration;
 
 public sealed class HashingOptionsTests
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly string[] LegacyHashingKeys =
+    [
+        "hashing.driver", "hashing.bcrypt.rounds", "hashing.bcrypt.verify", "hashing.bcrypt.limit",
+        "hashing.argon.memory", "hashing.argon.threads", "hashing.argon.time", "hashing.argon.verify",
+    ];
 
     [Fact]
-    public void DefaultsToBcryptAndSeedsConfigRepository()
+    public void UsesPackageDefaultsAndDoesNotSeedLegacyRepositoryKeys()
     {
         using var fixture = new Fixture();
         var options = ApplicationOptions.Load(fixture.PathName);
-
-        Assert.Equal("bcrypt", options.Hashing.Driver);
-        Assert.Equal(12, options.Hashing.Bcrypt.Rounds);
-        Assert.True(options.Hashing.Bcrypt.Verify);
-        Assert.Null(options.Hashing.Bcrypt.Limit);
-        Assert.Equal(65536, options.Hashing.Argon.Memory);
-        Assert.Equal(1, options.Hashing.Argon.Threads);
-        Assert.Equal(4, options.Hashing.Argon.Time);
-        Assert.True(options.Hashing.Argon.Verify);
-
         var config = new ConfigRepository(options);
-        Assert.Equal("bcrypt", config.String("hashing.driver"));
-        Assert.Equal(12, config.Integer("hashing.bcrypt.rounds"));
-        Assert.True(config.Boolean("hashing.bcrypt.verify"));
-        Assert.False(config.Has("hashing.bcrypt.limit"));
-        Assert.Equal(65536, config.Integer("hashing.argon.memory"));
-        Assert.Equal(1, config.Integer("hashing.argon.threads"));
-        Assert.Equal(4, config.Integer("hashing.argon.time"));
-        Assert.True(config.Boolean("hashing.argon.verify"));
+        Assert.All(LegacyHashingKeys, key => Assert.False(config.Has(key)));
+
+        Assert.Equal(new HashingOptions(), options.Settings.Get<HashingOptions>());
+        Assert.Equal(new BcryptOptions(), options.Settings.Get<BcryptOptions>());
+        Assert.Equal(new ArgonOptions(), options.Settings.Get<ArgonOptions>());
     }
 
     [Fact]
     public async Task LoadsCustomHashingSettingsFromEnvironment()
     {
+        var token = TestContext.Current.CancellationToken;
         using var fixture = new Fixture();
-        await AppendAsync(fixture.PathName, """
-            HASH_DRIVER=argon2id
-            HASH_VERIFY=false
-            BCRYPT_ROUNDS=10
-            BCRYPT_LIMIT=72
-            ARGON_MEMORY=32768
-            ARGON_THREADS=2
-            ARGON_TIME=3
-            """);
+        await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=argon2id\nHASH_VERIFY=false\nBCRYPT_ROUNDS=10\nBCRYPT_LIMIT=72\nARGON_MEMORY=32768\nARGON_THREADS=2\nARGON_TIME=3\n", token);
 
         var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal("argon2id", options.Hashing.Driver);
-        Assert.Equal(10, options.Hashing.Bcrypt.Rounds);
-        Assert.False(options.Hashing.Bcrypt.Verify);
-        Assert.Equal(72, options.Hashing.Bcrypt.Limit);
-        Assert.Equal(32768, options.Hashing.Argon.Memory);
-        Assert.Equal(2, options.Hashing.Argon.Threads);
-        Assert.Equal(3, options.Hashing.Argon.Time);
-        Assert.False(options.Hashing.Argon.Verify);
+        var hashing = options.Settings.Get<HashingOptions>();
+        var bcrypt = options.Settings.Get<BcryptOptions>();
+        var argon = options.Settings.Get<ArgonOptions>();
 
-        var config = new ConfigRepository(options);
-        Assert.Equal("argon2id", config.String("hashing.driver"));
-        Assert.Equal(72, config.Integer("hashing.bcrypt.limit"));
+        Assert.Equal(("argon2id", false), (hashing.Driver, hashing.Verify));
+        Assert.Equal((10, (bool?)null, (int?)72), (bcrypt.Rounds, bcrypt.Verify, bcrypt.Limit));
+        Assert.Equal((32768, 2, 3, (bool?)null), (argon.Memory, argon.Threads, argon.Time, argon.Verify));
 
         using var argonFixture = new Fixture();
-        await AppendAsync(argonFixture.PathName, "HASH_DRIVER=argon2i");
-        Assert.Equal("argon2i", ApplicationOptions.Load(argonFixture.PathName).Hashing.Driver);
+        await File.AppendAllTextAsync(argonFixture.PathName, "\nHASH_DRIVER=argon2i\n", token);
+        Assert.Equal("argon2i", ApplicationOptions.Load(argonFixture.PathName).Settings.Get<HashingOptions>().Driver);
     }
 
     [Theory]
-    [InlineData("HASH_DRIVER=md5")]
-    [InlineData("BCRYPT_ROUNDS=3")]
-    [InlineData("BCRYPT_ROUNDS=32")]
-    [InlineData("BCRYPT_ROUNDS=abc")]
-    [InlineData("BCRYPT_LIMIT=0")]
-    [InlineData("HASH_VERIFY=maybe")]
-    [InlineData("ARGON_MEMORY=0")]
-    [InlineData("ARGON_THREADS=0")]
-    [InlineData("ARGON_TIME=0")]
-    [InlineData("ARGON_MEMORY=2097153")]
-    [InlineData("ARGON_THREADS=65")]
-    [InlineData("ARGON_TIME=101")]
-    public async Task RejectsInvalidHashingEnvironmentSettings(string line)
+    [InlineData("HASH_DRIVER=md5", "HASH_DRIVER=md5 names a driver that no installed package registers.")]
+    [InlineData("HASH_VERIFY=maybe", "HASH_VERIFY must be true or false.")]
+    [InlineData("BCRYPT_ROUNDS=3", "BCRYPT_ROUNDS")]
+    [InlineData("BCRYPT_ROUNDS=32", "BCRYPT_ROUNDS")]
+    [InlineData("BCRYPT_ROUNDS=abc", "BCRYPT_ROUNDS must be a whole number.")]
+    [InlineData("BCRYPT_LIMIT=0", "BCRYPT_LIMIT")]
+    [InlineData("BCRYPT_LIMIT=-5", "BCRYPT_LIMIT")]
+    [InlineData("BCRYPT_LIMIT=abc", "BCRYPT_LIMIT must be a whole number.")]
+    [InlineData("ARGON_MEMORY=0", "ARGON_MEMORY")]
+    [InlineData("ARGON_THREADS=0", "ARGON_THREADS")]
+    [InlineData("ARGON_TIME=0", "ARGON_TIME")]
+    [InlineData("ARGON_MEMORY=2097153", "ARGON_MEMORY")]
+    [InlineData("ARGON_THREADS=65", "ARGON_THREADS")]
+    [InlineData("ARGON_TIME=101", "ARGON_TIME")]
+    public async Task RejectsInvalidHashingEnvironmentSettings(string line, string expectedMessage)
     {
+        var token = TestContext.Current.CancellationToken;
         using var fixture = new Fixture();
-        await AppendAsync(fixture.PathName, line);
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
-    }
+        await File.AppendAllTextAsync(fixture.PathName, "\n" + line + "\n", token);
+        var options = ApplicationOptions.Load(fixture.PathName);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            var services = new ServiceCollection();
+            var config = new ConfigurationServiceProvider(options);
+            config.Register(services);
+            new HashingServiceProvider().Register(services);
+            new BcryptHashingServiceProvider().Register(services);
+            new Argon2HashingServiceProvider().Register(services);
 
-    private static Task AppendAsync(string path, string lines) =>
-        File.AppendAllTextAsync(path, "\n" + lines + "\n", Token);
+            var provider = services.BuildServiceProvider();
+            await using (provider.ConfigureAwait(false))
+                await config.BootAsync(provider, token).ConfigureAwait(false);
+        });
+        Assert.Equal(expectedMessage, error.Message);
+    }
 }

@@ -42,31 +42,18 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand
             """),
         ["hashing"] = ("HashingConfig.cs", static ns => $$"""
             using Larasharp.Framework.Configuration;
+            using Larasharp.Framework.Hashing;
 
             namespace {{ns}}.Config;
 
             internal static class HashingConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config, Env env)
-                {
-                    config.Hashing = config.Hashing with
+                internal static void Configure(SettingsStore settings) =>
+                    settings.Change<HashingOptions>((hashing, env) => hashing with
                     {
-                        Driver = env.String("HASH_DRIVER", config.Hashing.Driver),
-                        Bcrypt = config.Hashing.Bcrypt with
-                        {
-                            Rounds = env.Int("BCRYPT_ROUNDS", config.Hashing.Bcrypt.Rounds),
-                            Verify = env.Bool("HASH_VERIFY", config.Hashing.Bcrypt.Verify),
-                            Limit = env.OptionalInt("BCRYPT_LIMIT") ?? config.Hashing.Bcrypt.Limit,
-                        },
-                        Argon = config.Hashing.Argon with
-                        {
-                            Memory = env.Int("ARGON_MEMORY", config.Hashing.Argon.Memory),
-                            Threads = env.Int("ARGON_THREADS", config.Hashing.Argon.Threads),
-                            Time = env.Int("ARGON_TIME", config.Hashing.Argon.Time),
-                            Verify = env.Bool("HASH_VERIFY", config.Hashing.Argon.Verify),
-                        },
-                    };
-                }
+                        Driver = env.OptionalString("HASH_DRIVER", hashing.Driver),
+                        Verify = env.Bool("HASH_VERIFY", hashing.Verify),
+                    });
             }
             """),
         ["telemetry"] = ("TelemetryConfig.cs", static ns => $$"""

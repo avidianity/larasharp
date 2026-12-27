@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Http;

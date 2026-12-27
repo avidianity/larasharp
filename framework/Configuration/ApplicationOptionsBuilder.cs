@@ -13,12 +13,9 @@ public sealed class ApplicationOptionsBuilder
         Vars = source.Vars;
         Settings = source.Settings.Copy();
         App = source.App;
-        Cookies = source.Cookies;
         Encryption = source.Encryption;
         Queue = source.Queue;
         Cache = source.Cache;
-        Hashing = source.Hashing;
-        RateLimits = source.RateLimits;
         RedisConnection = source.RedisConnection;
         services = new Dictionary<string, object?>(source.Services, StringComparer.OrdinalIgnoreCase);
         custom = new Dictionary<string, object?>(source.Custom, StringComparer.OrdinalIgnoreCase);
@@ -30,12 +27,9 @@ public sealed class ApplicationOptionsBuilder
     public SettingsStore Settings { get; }
 
     public AppOptions App { get; set; }
-    public CookieDefaultsOptions Cookies { get; set; }
     public EncryptionOptions Encryption { get; set; }
     public QueueOptions Queue { get; set; }
     public CacheOptions Cache { get; set; }
-    public HashingOptions Hashing { get; set; }
-    public RateLimitOptions RateLimits { get; set; }
     public Secret? RedisConnection { get; set; }
 
     internal IReadOnlyDictionary<string, object?> Services => services;

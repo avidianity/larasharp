@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Http.Contracts;
 
 namespace Larasharp.Framework.Http.Cookies;
@@ -172,7 +171,7 @@ public sealed class CookieJar : ICookieJar
         var isSecurePrefix = name is not null && name.StartsWith("__Secure-", StringComparison.OrdinalIgnoreCase);
         var resolvedPath = path ?? (isHostPrefix ? "/" : defaults.Path);
         var resolvedDomain = domain ?? (isHostPrefix ? null : defaults.Domain);
-        var resolvedSecure = secure ?? (isHostPrefix || isSecurePrefix || defaults.Secure);
+        var resolvedSecure = secure ?? (isHostPrefix || isSecurePrefix || defaults.Secure.GetValueOrDefault(true));
         return (resolvedPath, resolvedDomain, resolvedSecure);
     }
 

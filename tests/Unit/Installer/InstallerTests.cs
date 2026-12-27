@@ -1,6 +1,9 @@
 using System.Security;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Cookies;
 using Larasharp.Framework.Mail;
 using Larasharp.Installer;
 using Xunit;
@@ -85,6 +88,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "config", "CookiesConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "DatabaseConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "FilesystemsConfig.cs")));
+        Assert.True(File.Exists(Path.Combine(appDir, "config", "HttpConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "LoggingConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "MailConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "OpenApiConfig.cs")));
@@ -402,5 +406,41 @@ public sealed class InstallerTests : IDisposable
 
         Assert.Equal(0, await InstallerApp.RunAsync(["new", "-h"], TextReader.Null, output, error, root.FullName, interactive: false));
         Assert.Equal(1, await InstallerApp.RunAsync(["new", "bad-switch", "--force=true"], TextReader.Null, output, error, root.FullName, interactive: false));
+    }
+
+    [Fact]
+    public async Task ScaffoldedAppAppliesChangedCookieRateLimitAndHashingValues()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(0, await InstallerApp.RunAsync(
+            ["new", "settings-app", "--database=none", "--cache=array", "--queue=sync", "--mail=log", "--no-install", "-n"],
+            TextReader.Null,
+            output,
+            error,
+            root.FullName,
+            interactive: false));
+
+        var appDir = Path.Combine(root.FullName, "settings-app");
+        var appBootstrap = await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), token);
+        Assert.Contains("CookiesConfig.Configure(config.Settings);", appBootstrap, StringComparison.Ordinal);
+        Assert.Contains("HttpConfig.Configure(config.Settings);", appBootstrap, StringComparison.Ordinal);
+        Assert.DoesNotContain("AppConfig.ConfigureHttp", appBootstrap, StringComparison.Ordinal);
+
+        var envPath = Path.Combine(appDir, ".env");
+        var env = (await File.ReadAllTextAsync(envPath, token))
+            .Replace("RATE_LIMIT_PER_MINUTE=60", "RATE_LIMIT_PER_MINUTE=180", StringComparison.Ordinal)
+            + "\nCOOKIE_PATH=/app\nCOOKIE_SAME_SITE=strict\nHASH_DRIVER=argon2id\nARGON_MEMORY=32768\nBCRYPT_ROUNDS=10\n";
+        await File.WriteAllTextAsync(envPath, env, token);
+
+        var loaded = ApplicationOptions.Load(envPath);
+        Assert.Equal("/app", loaded.Settings.Get<CookieDefaultsOptions>().Path);
+        Assert.Equal("strict", loaded.Settings.Get<CookieDefaultsOptions>().SameSite);
+        Assert.Equal(180, loaded.Settings.Get<RateLimitOptions>().PerMinute);
+        Assert.Equal("argon2id", loaded.Settings.Get<HashingOptions>().Driver);
+        Assert.Equal(32768, loaded.Settings.Get<ArgonOptions>().Memory);
+        Assert.Equal(10, loaded.Settings.Get<BcryptOptions>().Rounds);
     }
 }

@@ -50,7 +50,9 @@ public sealed class Env
             : throw SettingsError.Of(key, "must be a whole number.");
     }
 
-    public bool Bool(string key, bool defaultValue)
+    public bool Bool(string key, bool defaultValue) => OptionalBool(key) ?? defaultValue;
+
+    public bool? OptionalBool(string key, bool? defaultValue = null)
     {
         var text = OptionalString(key);
         if (text is null)

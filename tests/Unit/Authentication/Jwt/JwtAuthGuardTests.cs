@@ -3,7 +3,6 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Drivers;
 using Larasharp.Framework.Support;

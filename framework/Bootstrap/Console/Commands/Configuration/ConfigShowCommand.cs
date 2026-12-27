@@ -14,9 +14,7 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         ["cache"] = ["CACHE_", "REDIS_"],
         ["queue"] = ["QUEUE_"],
         ["log"] = ["LOG_"],
-        ["rate_limits"] = ["RATE_LIMIT_"],
         ["auth"] = ["AUTH_", "JWT_"],
-        ["hashing"] = ["HASH_", "BCRYPT_", "ARGON_"],
     };
 
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)

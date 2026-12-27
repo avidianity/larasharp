@@ -19,7 +19,6 @@ using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
-using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Mail.Contracts;
@@ -259,7 +258,6 @@ public sealed class ContainerIntegrityTests
 
         FrameworkProviders.Register(services, configuration, definition, providers);
         services.AddSingleton<Action<ExceptionConfiguration>>(Application.ConfigureExceptions);
-        services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         HttpServiceProvider.RegisterPreflight(services);
 
         var app = builder.Build();

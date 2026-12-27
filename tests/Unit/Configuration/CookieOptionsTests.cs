@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Http.Cookies;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -6,68 +7,58 @@ namespace Larasharp.Tests.Unit.Configuration;
 
 public sealed class CookieOptionsTests
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly string[] LegacyCookieKeys =
+        ["cookies.path", "cookies.domain", "cookies.secure", "cookies.http_only", "cookies.same_site"];
+
+    internal static async Task<Fixture> CreateFixtureForEnvironmentAsync(string environment, CancellationToken token)
+    {
+        var fixture = new Fixture();
+        var content = (await File.ReadAllTextAsync(fixture.PathName, token).ConfigureAwait(false))
+            .Replace("APP_ENV=local", $"APP_ENV={environment}", StringComparison.Ordinal)
+            .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=super-secret-password", StringComparison.Ordinal)
+            .Replace("FILESYSTEM_KEY=change-me", $"FILESYSTEM_KEY={new string('a', 64)}", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, content, token).ConfigureAwait(false);
+        return fixture;
+    }
 
     [Theory]
     [InlineData("local", false)]
     [InlineData("testing", false)]
     [InlineData("staging", true)]
     [InlineData("production", true)]
-    public async Task DefaultsSecureFlagBasedOnEnvironmentAndSeedsConfigRepository(string environment, bool expectedSecure)
+    public async Task DefaultsSecureFlagBasedOnEnvironmentAndDoesNotSeedLegacyRepositoryKeys(string environment, bool expectedSecure)
     {
-        using var fixture = new Fixture();
-        var content = (await File.ReadAllTextAsync(fixture.PathName, Token))
-            .Replace("APP_ENV=local", $"APP_ENV={environment}", StringComparison.Ordinal)
-            .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=super-secret-password", StringComparison.Ordinal)
-            .Replace("FILESYSTEM_KEY=change-me", $"FILESYSTEM_KEY={new string('a', 64)}", StringComparison.Ordinal);
-        await File.WriteAllTextAsync(fixture.PathName, content, Token);
-
+        using var fixture = await CreateFixtureForEnvironmentAsync(environment, TestContext.Current.CancellationToken);
         var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal("/", options.Cookies.Path);
-        Assert.Null(options.Cookies.Domain);
-        Assert.Equal(expectedSecure, options.Cookies.Secure);
-        Assert.True(options.Cookies.HttpOnly);
-        Assert.Equal("lax", options.Cookies.SameSite);
+        var cookies = options.Settings.Get<CookieDefaultsOptions>();
+        Assert.Equal("/", cookies.Path);
+        Assert.Null(cookies.Domain);
+        Assert.Null(cookies.Secure);
+        Assert.Equal(expectedSecure, cookies.EffectiveSecure(options.App.Environment));
+        Assert.True(cookies.HttpOnly);
+        Assert.Equal("lax", cookies.SameSite);
 
         var config = new ConfigRepository(options);
-        Assert.Equal("/", config.String("cookies.path"));
-        Assert.False(config.Has("cookies.domain"));
-        Assert.Equal(expectedSecure, config.Boolean("cookies.secure"));
-        Assert.True(config.Boolean("cookies.http_only"));
-        Assert.Equal("lax", config.String("cookies.same_site"));
+        Assert.All(LegacyCookieKeys, key => Assert.False(config.Has(key)));
     }
 
     [Fact]
-    public async Task LoadsCustomCookieSettingsAndSupportsBuilderOverrides()
+    public async Task LoadsCustomCookieSettingsAndSupportsSettingsStoreOverrides()
     {
         using var fixture = new Fixture();
-        await File.AppendAllTextAsync(fixture.PathName, """
-
-            COOKIE_PATH=/api
-            COOKIE_DOMAIN=.example.test
-            COOKIE_SECURE=true
-            COOKIE_HTTP_ONLY=false
-            COOKIE_SAME_SITE=None
-            """, Token);
+        await File.AppendAllTextAsync(fixture.PathName, "\nCOOKIE_PATH=/api\nCOOKIE_DOMAIN=.example.test\nCOOKIE_SECURE=true\nCOOKIE_HTTP_ONLY=false\nCOOKIE_SAME_SITE=None\n", TestContext.Current.CancellationToken);
 
         var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal("/api", options.Cookies.Path);
-        Assert.Equal(".example.test", options.Cookies.Domain);
-        Assert.True(options.Cookies.Secure);
-        Assert.False(options.Cookies.HttpOnly);
-        Assert.Equal("none", options.Cookies.SameSite);
+        var cookies = options.Settings.Get<CookieDefaultsOptions>();
+        Assert.Equal(("/api", ".example.test", true, false, "none"), (cookies.Path, cookies.Domain, cookies.Secure, cookies.HttpOnly, cookies.SameSite));
 
-        var config = new ConfigRepository(options);
-        Assert.Equal(".example.test", config.String("cookies.domain"));
-        Assert.Equal("none", config.String("cookies.same_site"));
-
-        var overridden = options.Configure(builder => builder.Cookies = builder.Cookies with
+        var overridden = options.Configure(builder => builder.Settings.Change<CookieDefaultsOptions>((current, _) => current with
         {
             SameSite = "strict",
             HttpOnly = true,
-        });
-        Assert.Equal("strict", overridden.Cookies.SameSite);
-        Assert.True(overridden.Cookies.HttpOnly);
+        }));
+        var updated = overridden.Settings.Get<CookieDefaultsOptions>();
+        Assert.Equal(("strict", true), (updated.SameSite, updated.HttpOnly));
     }
 
     [Theory]
@@ -77,8 +68,8 @@ public sealed class CookieOptionsTests
     public async Task NormalizesValidSameSiteModes(string line, string expected)
     {
         using var fixture = new Fixture();
-        await File.AppendAllTextAsync(fixture.PathName, "\n" + line + "\n", Token);
-        Assert.Equal(expected, ApplicationOptions.Load(fixture.PathName).Cookies.SameSite);
+        await File.AppendAllTextAsync(fixture.PathName, "\n" + line + "\n", TestContext.Current.CancellationToken);
+        Assert.Equal(expected, ApplicationOptions.Load(fixture.PathName).Settings.Get<CookieDefaultsOptions>().SameSite);
     }
 
     [Fact]
@@ -95,21 +86,25 @@ public sealed class CookieOptionsTests
             ("COOKIE_DOMAIN", "bad domain", "COOKIE_DOMAIN"),
             ("COOKIE_DOMAIN", "bad;domain", "COOKIE_DOMAIN"),
             ("COOKIE_DOMAIN", "exámple.test", "COOKIE_DOMAIN"),
-            ("COOKIE_SECURE", "maybe", "COOKIE_SECURE"),
-            ("COOKIE_HTTP_ONLY", "maybe", "COOKIE_HTTP_ONLY"),
+            ("COOKIE_SECURE", "maybe", "COOKIE_SECURE must be true or false."),
+            ("COOKIE_HTTP_ONLY", "maybe", "COOKIE_HTTP_ONLY must be true or false."),
         ];
 
         foreach (var (key, value, expected) in invalidCases)
         {
-            var overrides = new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value };
-            Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName, overrides)).Message);
+            var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value });
+            using var services = new ServiceCollection().AddSingleton(options.App).BuildServiceProvider();
+            Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => options.Settings.Get<CookieDefaultsOptions>().Check(services)).Message);
         }
 
-        var insecureNone = new Dictionary<string, string>(StringComparer.Ordinal)
+        var prodOptions = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["APP_ENV"] = "production",
+            ["DB_PASSWORD"] = "super-secret-password",
             ["COOKIE_SECURE"] = "false",
             ["COOKIE_SAME_SITE"] = "none",
-        };
-        Assert.Equal("COOKIE_SAME_SITE", Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName, insecureNone)).Message);
+        });
+        using var prodServices = new ServiceCollection().AddSingleton(prodOptions.App).BuildServiceProvider();
+        Assert.Equal("COOKIE_SAME_SITE", Assert.Throws<InvalidDataException>(() => prodOptions.Settings.Get<CookieDefaultsOptions>().Check(prodServices)).Message);
     }
 }

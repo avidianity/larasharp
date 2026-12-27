@@ -159,7 +159,7 @@ internal static class TestApplicationRuntime
         new EncryptionServiceProvider().Register(services);
         services.AddKeyedSingleton<IHasher>(HashFake.DriverName, static (_, _) => new HashFake());
         if (!builder.Env.ContainsKey("HASH_DRIVER"))
-            services.AddSingleton(options.Hashing with { Driver = HashFake.DriverName });
+            services.AddSingleton(new DefaultHashDriver(HashFake.DriverName));
         new HashingServiceProvider().Register(services);
         new CacheServiceProvider().Register(services);
         new FilesystemServiceProvider().Register(services);

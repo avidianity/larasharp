@@ -1,5 +1,4 @@
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Http;
 
 namespace Larasharp.App.Config;
 
@@ -19,13 +18,5 @@ internal static class AppConfig
             Locale = env.String("APP_LOCALE", "en"),
             FallbackLocale = env.String("APP_FALLBACK_LOCALE", "en"),
         };
-
-        config.RateLimits = new RateLimitOptions(
-            PerMinute: env.Int("RATE_LIMIT_PER_MINUTE", config.RateLimits.PerMinute));
-    }
-
-    internal static void ConfigureHttp(HttpOptions http, ApplicationOptions settings)
-    {
-        http.RateLimits[HttpOptions.DefaultLimiter] = settings.RateLimits.PerMinute;
     }
 }

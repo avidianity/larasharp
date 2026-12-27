@@ -22,6 +22,7 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Cookies;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mcp;
 using Larasharp.Framework.Mcp.Testing;
@@ -169,9 +170,16 @@ try
         ["LOG_DAILY_DAYS"] = "7", ["MAIL_MAILER"] = "log", ["RATE_LIMIT_PER_MINUTE"] = "60", ["OTEL_ENABLED"] = "false",
         ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
     };
-    var application = ApplicationOptions.FromEnvironment(tenancySettings);
-    application = application.Configure(config => config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("SMOKE_MAILER", "array") }));
-    Assert(application.Settings.Get<MailSettings>().Mailer == "array", "Settings failed");
+    var application = ApplicationOptions.FromEnvironment(tenancySettings).Configure(config =>
+    {
+        config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("SMOKE_MAILER", "array") });
+        config.Settings.Change<CookieDefaultsOptions>((cookies, _) => cookies with { Path = "/smoke" });
+        config.Settings.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
+        config.Settings.Change<HashingOptions>((hashing, _) => hashing with { Verify = false });
+        config.Settings.Change<BcryptOptions>((bcrypt, _) => bcrypt with { Rounds = 10 });
+        config.Settings.Change<ArgonOptions>((argon, _) => argon with { Time = 2 });
+    });
+    Assert(application.Settings.Get<MailSettings>().Mailer == "array" && application.Settings.Get<CookieDefaultsOptions>().Path == "/smoke" && application.Settings.Get<RateLimitOptions>().PerMinute == 120 && !application.Settings.Get<HashingOptions>().Verify && application.Settings.Get<BcryptOptions>().Rounds == 10 && application.Settings.Get<ArgonOptions>().Time == 2, "Settings failed");
     var packages = Packages.All().Select(static provider => provider.GetType()).ToList();
     Assert(packages.Contains(typeof(OAuthServiceProvider)) && packages.IndexOf(typeof(TenancyServiceProvider)) < packages.IndexOf(typeof(CellsTenancyServiceProvider)), "Package list failed");
     var tenancyServices = new ServiceCollection();

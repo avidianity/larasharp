@@ -36,11 +36,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         return valid ? value : throw new InvalidDataException(key);
     }
 
-    internal CookieDefaultsOptions ReadCookies(string environment) => CookieEnvironmentReader.Read(this, environment);
-
     internal EncryptionOptions ReadEncryption() => EncryptionEnvironmentReader.Read(this);
-
-    internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);
 
     internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
 
