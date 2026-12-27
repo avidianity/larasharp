@@ -66,5 +66,5 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
 
     /// <inheritdoc />
     public Task<int> PruneAsync(CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "atomic_prune", cancellationToken, time.GetUtcNow());
+        QueueSql.ExecuteAsync(dataSource, "atomic_prune", cancellationToken);
 }

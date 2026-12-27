@@ -124,14 +124,15 @@ public sealed class PostgresQueueHardeningTests
     public Task DatabaseAtomicStorePrunesExpiredRowsAndHasExpiryIndex() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var store = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
-            Assert.True(await store.LockAsync("expired-lock", "a", TimeSpan.FromSeconds(5), Token).ConfigureAwait(true));
-            await store.SetAsync("expired-val", 1, TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
-            await store.SetAsync("live-val", 2, TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
+            var store = new DatabaseAtomicStore(harness.DataSource!, TimeProvider.System);
+            await store.SetAsync("live-val", 2, TimeSpan.FromMinutes(5), Token).ConfigureAwait(true);
+            var slowClient = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
+            Assert.True(await slowClient.LockAsync("expired-lock", "a", TimeSpan.FromSeconds(5), Token).ConfigureAwait(true));
+            await slowClient.SetAsync("expired-val", 1, TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
 
-            Assert.Equal(0, await store.PruneAsync(Token).ConfigureAwait(true));
-            harness.Time.Advance(TimeSpan.FromSeconds(10));
-            Assert.Equal(2, await store.PruneAsync(Token).ConfigureAwait(true));
+            harness.Time.Advance(DateTimeOffset.UtcNow.AddHours(1) - harness.Time.GetUtcNow());
+            var fastClient = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
+            Assert.Equal(2, await fastClient.PruneAsync(Token).ConfigureAwait(true));
             Assert.Equal(2L, await store.GetAsync("live-val", Token).ConfigureAwait(true));
             Assert.Null(await store.GetAsync("expired-val", Token).ConfigureAwait(true));
 
