@@ -19,6 +19,7 @@ internal abstract class TenantDatabaseCommand(
         Justification = "Every failure must end with the list of the tenants that are done, failed, and not started.")]
     protected sealed override async Task<int> RunAsync(ConsoleContext context)
     {
+        databases.EnsureSupported();
         var tenants = await SelectAsync(context).ConfigureAwait(false);
         string[] arguments = [command, .. Options(context)];
         for (var index = 0; index < tenants.Count; index++)

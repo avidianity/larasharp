@@ -25,6 +25,8 @@ internal sealed class TenantConnections(IDatabaseManager manager, TenancyOptions
     internal Task CreateIfMissingAsync(Tenant tenant, CancellationToken cancellationToken) =>
         Databases.CreateIfMissingAsync(manager.CentralOptions with { Name = "tenancy" }, TargetOf(tenant), cancellationToken);
 
+    internal void EnsureSupported() => _ = Databases;
+
     internal bool IsMissingDatabase(Exception error, Tenant tenant) =>
         Driver is IDatabaseServer server && server.IsMissingDatabase(error, tenant.DatabaseName);
 
@@ -44,7 +46,7 @@ internal sealed class TenantConnections(IDatabaseManager manager, TenancyOptions
     private IDatabaseDriver Driver => manager.CentralConnection().Driver;
 
     private IDatabaseServer Databases => Driver as IDatabaseServer
-        ?? throw new InvalidOperationException($"One database per tenant is not supported by the database driver '{Driver.Name}'.");
+        ?? throw new TenancyException($"One database per tenant is not supported by the database driver '{Driver.Name}'.");
 
     private DatabaseTarget TargetOf(Tenant tenant) => new(
         TenantDatabaseName.Validate(tenant.DatabaseName),

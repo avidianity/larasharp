@@ -4,6 +4,7 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Core;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database.Drivers;
@@ -83,7 +84,38 @@ public sealed class SqliteDriverTests
 
         Assert.Equal(Path.Combine("/srv/app", "storage/tenants", "app_12.sqlite"), options.Database);
         Assert.False(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'app_123.sqlite' does not exist."), "app_12"));
+        Assert.False(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'my_app_12.sqlite' does not exist."), "app_12"));
+        Assert.False(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'app_12.sqlite' does not exist."), "12"));
         Assert.True(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'app_12.sqlite' does not exist."), "app_12"));
+        Assert.True(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'bob's/app_12.sqlite' does not exist."), "app_12"));
+        Assert.False(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'bob's/my_app_12.sqlite' does not exist."), "app_12"));
+    }
+
+    [Fact]
+    public async Task UnreadableFolderIsNotReportedAsMissingDatabase()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var workspace = new TempWorkspace();
+        var folder = workspace.CreateSubdirectory("locked");
+        var file = Path.Combine(folder, "app.sqlite");
+        var options = new SqliteConnectionOptions("default", file);
+        await Driver.CreateIfMissingAsync(options, new DatabaseTarget(file), Token).ConfigureAwait(true);
+
+        File.SetUnixFileMode(folder, UnixFileMode.None);
+        try
+        {
+            var source = Driver.CreateDataSource(options);
+            await using (source.ConfigureAwait(true))
+            {
+                var error = await Assert.ThrowsAsync<SqliteException>(async () => await source.OpenConnectionAsync(Token).ConfigureAwait(true)).ConfigureAwait(true);
+                Assert.False(Driver.IsMissingDatabase(error, file));
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]

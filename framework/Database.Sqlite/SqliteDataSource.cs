@@ -168,7 +168,7 @@ public sealed class SqliteDataSource : DbDataSource
                 }
             }
         }
-        if (settings.RequireExistingFile && settings.FilePath is not null && !File.Exists(settings.FilePath))
+        if (settings.RequireExistingFile && settings.FilePath is not null && IsMissingFile(settings.FilePath))
         {
             ClearPool();
             throw MigrationFailure.MarkSafe(
@@ -203,6 +203,22 @@ public sealed class SqliteDataSource : DbDataSource
             {
                 // The last connection removes these files.
             }
+        }
+    }
+
+    private static bool IsMissingFile(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.Directory) != 0;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

@@ -1,12 +1,19 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
+using System.Reflection;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Tenancy;
@@ -110,9 +117,64 @@ public sealed class TenantConnectionsTests
         await using var lifetime = manager.ConfigureAwait(true);
 
         var connections = new TenantConnections(manager, new TenancyOptions());
-        var error = Assert.Throws<InvalidOperationException>(() => connections.Settings(Sample));
+        var error = Assert.Throws<TenancyException>(() => connections.Settings(Sample));
         Assert.Contains("not supported", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("acme", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CommandsRefuseDriverWithoutDatabaseServerWithoutWritingTenantRow()
+    {
+        using var workspace = new TempWorkspace();
+        var sample = await File.ReadAllTextAsync(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), ".env.example"), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        workspace.WriteOwnerOnly(".env", sample + $"""
+
+
+            APP_ENV=testing
+            APP_NAME=AcmeTenancy
+            APP_KEY=base64:{Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}
+            APP_URL=https://localhost
+            DB_CONNECTION=acme
+            ACME_FILE={workspace.PathOf("central.db")}
+            QUEUE_CONNECTION=sync
+            CACHE_STORE=array
+            FILESYSTEM_DISK=local
+            FILESYSTEM_URL=https://localhost/files/
+            FILESYSTEM_KEY={RandomNumberGenerator.GetHexString(64, lowercase: true)}
+            LOG_CHANNEL=null
+            MAIL_MAILER=log
+            OTEL_ENABLED=false
+            """);
+
+        var definition = ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithPackages(static () => [new TenancyServiceProvider()])
+            .WithProviders(static () => [new AcmeTenancySqlProvider()]);
+
+        async Task<(int Exit, string Output)> RunAsync(params string[] arguments)
+        {
+            using var output = new StringWriter();
+            var exit = await definition.CreateConsole(workspace.Root).RunAsync(arguments, output, output, input: null, TestContext.Current.CancellationToken).ConfigureAwait(false);
+            return (exit, output.ToString());
+        }
+
+        var installed = await RunAsync("tenant:install").ConfigureAwait(true);
+        Assert.True(installed.Exit == 0, installed.Output);
+        var migrated = await RunAsync("migrate").ConfigureAwait(true);
+        Assert.True(migrated.Exit == 0, migrated.Output);
+
+        var create = await RunAsync("tenant:create", "beta", "--hostname=beta.example.com").ConfigureAwait(true);
+        Assert.Equal(1, create.Exit);
+        Assert.Contains("not supported", create.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("acme", create.Output, StringComparison.Ordinal);
+
+        var list = await RunAsync("tenant:list").ConfigureAwait(true);
+        Assert.Equal(0, list.Exit);
+        Assert.DoesNotContain("beta", list.Output, StringComparison.Ordinal);
+
+        var migrate = await RunAsync("tenant:migrate").ConfigureAwait(true);
+        Assert.Equal(1, migrate.Exit);
+        Assert.Contains("not supported", migrate.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("acme", migrate.Output, StringComparison.Ordinal);
     }
 
     private static Task<string?> ServerAsync(Action<TenancyOptions> change) => UseAsync(change, static connections => connections.Server);
@@ -133,5 +195,29 @@ public sealed class TenantConnectionsTests
         var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver> { ["pgsql"] = new PostgresDatabaseDriver() }, PostgresConnectionOptions.FromOptions(application.Database));
         await using var lifetime = manager.ConfigureAwait(true);
         return read(new TenantConnections(manager, options));
+    }
+
+    private sealed class AcmeTenancySqlProvider : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            services.AddDatabaseDriver<AcmeDatabaseDriver>("acme");
+            services.AddSingleton(new PackageSql("Larasharp.Tenancy", "acme", new AcmeTenancySqlAssembly(), "Larasharp.Framework.Tenancy.Sql"));
+        }
+    }
+
+    private sealed class AcmeTenancySqlAssembly : Assembly
+    {
+        private const string SqlitePrefix = "Larasharp.Framework.Tenancy.Sql.sqlite.";
+        private const string AcmePrefix = "Larasharp.Framework.Tenancy.Sql.acme.";
+        private static readonly Assembly Inner = typeof(TenancyServiceProvider).Assembly;
+
+        public override string[] GetManifestResourceNames() =>
+            [.. Inner.GetManifestResourceNames().Where(static n => n.StartsWith(SqlitePrefix, StringComparison.Ordinal)).Select(static n => AcmePrefix + n[SqlitePrefix.Length..])];
+
+        public override Stream? GetManifestResourceStream(string name) =>
+            name.StartsWith(AcmePrefix, StringComparison.Ordinal)
+                ? Inner.GetManifestResourceStream(SqlitePrefix + name[AcmePrefix.Length..])
+                : null;
     }
 }

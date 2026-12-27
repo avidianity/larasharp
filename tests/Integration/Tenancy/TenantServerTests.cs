@@ -42,7 +42,7 @@ public sealed class TenantServerTests(SecondServer second)
     public async Task CentralReadHostsServeOnlyTenantsOnCentralServer(string driver)
     {
         var central = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_URL"));
-        var replica = new TcpForwarder(IPAddress.Parse("127.0.0.2"), central.Port, IPAddress.Parse(central.Host!), central.Port);
+        var replica = new TcpForwarder(IPAddress.IPv6Loopback, central.Port, IPAddress.Parse(central.Host!), central.Port);
         await using var replicaLifetime = replica.ConfigureAwait(true);
 
         await TenancyDrivers.RunAsync(
@@ -55,9 +55,9 @@ public sealed class TenantServerTests(SecondServer second)
                 Assert.Equal("central", await ReadItemAsync(app).ConfigureAwait(true));
                 Assert.True(replica.Connections > 0);
             },
-            "DB_READ_HOSTS=127.0.0.2\nDB_STICKY=false").ConfigureAwait(true);
+            "DB_READ_HOSTS=::1\nDB_STICKY=false").ConfigureAwait(true);
 
-        await RunRemoteAsync(driver, "DB_READ_HOSTS=127.0.0.2\nDB_STICKY=false\n", async (app, _, _) =>
+        await RunRemoteAsync(driver, "DB_READ_HOSTS=::1\nDB_STICKY=false\n", async (app, _, _) =>
         {
             await app.CreateTenantsAsync("aa").ConfigureAwait(true);
             await WriteItemAsync(app, "other").ConfigureAwait(true);

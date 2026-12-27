@@ -57,15 +57,14 @@ internal static class SqliteServer
             return false;
         var file = Path.GetFileName(database);
         var withExtension = file.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? file : file + Extension;
-        var parts = error.Message.Split('\'');
-        for (var index = 1; index < parts.Length; index += 2)
-        {
-            var name = Path.GetFileName(parts[index]);
-            if (string.Equals(name, file, StringComparison.Ordinal) || string.Equals(name, withExtension, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
+        var message = error.Message;
+        return MatchesName(message, file) || MatchesName(message, withExtension);
     }
+
+    private static bool MatchesName(string message, string name) =>
+        message.Contains($"'{name}'", StringComparison.Ordinal)
+        || message.Contains($"/{name}'", StringComparison.Ordinal)
+        || message.Contains($"\\{name}'", StringComparison.Ordinal);
 
     private static string PathOf(SqliteConnectionOptions central, string database)
     {

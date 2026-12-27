@@ -10,6 +10,7 @@ internal sealed class TenantCreator(
 {
     internal async Task<Tenant> CreateAsync(NewTenant draft, Action<string> report, CancellationToken cancellationToken)
     {
+        databases.EnsureSupported();
         if (!Tenant.IsValidCode(draft.Code))
             throw new TenancyException("A tenant code has 2 to 31 lowercase letters, digits, or dashes, and starts with a letter.");
         if (draft.TimeZone is { } zone && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))

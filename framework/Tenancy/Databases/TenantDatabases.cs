@@ -16,6 +16,8 @@ internal sealed class TenantDatabases(
 {
     private const string SeedCommand = "db:seed";
 
+    internal void EnsureSupported() => connections.EnsureSupported();
+
     /// <summary>Creates the database when it is missing, and marks it as the property of the tenant.</summary>
     internal async Task CreateAsync(Tenant tenant, CancellationToken cancellationToken)
     {
