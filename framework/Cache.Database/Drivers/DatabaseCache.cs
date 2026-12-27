@@ -86,12 +86,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     {
         try
         {
-            var entry = await sql.FirstAsync(Query(operation),
-                static row => new CacheEntry(row.GetString(0), TimeSpan.FromMilliseconds(row.GetInt64(1))),
-                cancellationToken, ("scope", operation.Scope), ("key", operation.Key), ("value", operation.Value),
-                ("ttl", (long)operation.Lifetime.GetValueOrDefault().TotalMilliseconds),
-                ("expected", operation.Expected ?? ""), ("verb", operation.Verb.ToString())).ConfigureAwait(false);
-            return entry?.Remaining <= TimeSpan.Zero ? null : entry;
+            return await WriteOrReadAsync(operation, cancellationToken).ConfigureAwait(false);
         }
         catch (DbException error) when (operation.Verb == CacheVerb.Increment &&
             (error.SqlState is "22P02" or "23502" || error.Message.Contains("NOT NULL constraint failed", StringComparison.OrdinalIgnoreCase)))
@@ -103,4 +98,29 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
             throw new OverflowException("Cache counter overflow.", error);
         }
     }
+
+    private async Task<CacheEntry?> WriteOrReadAsync(CacheOperation operation, CancellationToken cancellationToken)
+    {
+        var query = Query(operation);
+        while (true)
+        {
+            // Adjust only live counters. If another writer opens the window first, count against its window.
+            if (operation is { Verb: CacheVerb.Increment, Lifetime: not null })
+            {
+                var adjust = Query(operation with { Lifetime = null });
+                if (await ExecuteQueryAsync(adjust, operation, cancellationToken).ConfigureAwait(false) is { } count)
+                    return count;
+            }
+            var entry = await ExecuteQueryAsync(query, operation, cancellationToken).ConfigureAwait(false);
+            if (entry is not null || operation is not { Verb: CacheVerb.Put or CacheVerb.Increment, Lifetime: not null })
+                return operation.Verb == CacheVerb.Forget && entry?.Remaining <= TimeSpan.Zero ? null : entry;
+        }
+    }
+
+    private Task<CacheEntry?> ExecuteQueryAsync(string query, CacheOperation operation, CancellationToken cancellationToken) =>
+        sql.FirstAsync(query,
+            static row => new CacheEntry(row.GetString(0), TimeSpan.FromMilliseconds(row.GetInt64(1))),
+            cancellationToken, ("scope", operation.Scope), ("key", operation.Key), ("value", operation.Value),
+            ("ttl", (long)operation.Lifetime.GetValueOrDefault().TotalMilliseconds),
+            ("expected", operation.Expected ?? ""), ("verb", operation.Verb.ToString()));
 }

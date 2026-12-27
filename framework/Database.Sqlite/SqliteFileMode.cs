@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Larasharp.Framework.Database;
 
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -12,9 +14,13 @@ internal static class SqliteFileMode
         catch (UnauthorizedAccessException)
         {
             // The creator's umask can restrict the file until the creator sets its final mode.
-            Thread.Sleep(25);
-            if (File.GetUnixFileMode(path) != mode)
-                throw;
+            var started = Stopwatch.GetTimestamp();
+            while (File.GetUnixFileMode(path) != mode)
+            {
+                if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(1))
+                    throw;
+                Thread.Sleep(25);
+            }
         }
     }
 }

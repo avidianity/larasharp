@@ -4,7 +4,9 @@ using Larasharp.Framework.Cache.Contracts;
 
 namespace Larasharp.Framework.Http.Idempotency;
 
-internal sealed class CacheIdempotencyClaimStore(ICacheDriver driver, string prefix, TimeSpan lifetime) : IIdempotencyClaimStore
+internal sealed partial class CacheIdempotencyClaimStore(
+    ICacheDriver driver, string prefix, TimeSpan lifetime, ILogger<CacheIdempotencyClaimStore>? logger = null)
+    : IIdempotencyClaimStore, IAsyncDisposable
 {
     private readonly HttpCache cache = new(driver);
     private readonly string scope = prefix + "claim";
@@ -38,12 +40,19 @@ internal sealed class CacheIdempotencyClaimStore(ICacheDriver driver, string pre
 
     public Task AbandonAsync(IdempotencyOwner owner) => ReplaceAsync(owner, null);
 
-    private Task<CacheEntry?> ReplaceAsync(IdempotencyOwner owner, StoredResponse? response)
+    private async Task ReplaceAsync(IdempotencyOwner owner, StoredResponse? response)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        return cache.ExecuteAsync(new(scope, owner.Key, CacheVerb.Replace,
-            HttpIdempotencyCodec.Encode(owner, response), lifetime, HttpIdempotencyCodec.Encode(owner, null)));
+        var entry = await cache.ExecuteAsync(new(scope, owner.Key, CacheVerb.Replace,
+            HttpIdempotencyCodec.Encode(owner, response), lifetime, HttpIdempotencyCodec.Encode(owner, null))).ConfigureAwait(false);
+        if (entry is null && logger is not null)
+            ClaimExpired(logger);
     }
+
+    public ValueTask DisposeAsync() => cache.StopAsync();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The idempotency claim expired or changed owners before the action finished.")]
+    private static partial void ClaimExpired(ILogger logger);
 
     public Task ReleaseAsync(IdempotencyOwner owner)
     {

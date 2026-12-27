@@ -180,14 +180,19 @@ Implement `IQueueObserver` or enable `QueueMetrics` to observe job lifecycle tra
   On the final attempt or on the `sync` queue, `ThrottlesExceptions` records the failure and rethrows the original exception instead of releasing.
 
 They use the `IAtomicStore` of the application, from `Larasharp.Framework.Foundation.Contracts`.
-There is one store for all queue connections, and the framework chooses it in this order:
+All queue connections share one store.
+An `IAtomicStore` that you register yourself always wins.
+Otherwise the framework chooses the first available store that reaches all required workers.
+If none reaches them all, it chooses the store with the widest reach.
+It considers stores in this order.
 
 1. Redis, when it is configured and `QUEUE_CONNECTION=redis`.
-2. The table `job_atomics`, when PostgreSQL or SQLite reaches all workers.
-3. Redis, when it is configured for any other use.
-4. The memory of the process.
+2. The table `job_atomics`, when PostgreSQL or SQLite is configured.
+3. The configured cache, except `array` and `null`.
+4. Redis, when configured for another use.
+5. The database cache in the `cache_locks` table on PostgreSQL or SQLite.
+6. The memory of the process.
 
-An `IAtomicStore` that you register yourself always wins.
 Its `Reach` says who sees its locks: only this process, every process of this machine, or every server.
 A package offers a store with `services.AddAtomicStore(new AtomicStoreCandidate(...))`.
 

@@ -19,6 +19,23 @@ internal sealed class StallingProxy : IAsyncDisposable
     private readonly ConcurrentBag<Task> work = [];
     private readonly string host;
     private readonly int port;
+    private volatile TaskCompletionSource? pause;
+
+    internal void Pause() => pause = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal void Resume() => pause?.TrySetResult();
+
+    private async Task SendAsync(NetworkStream source, NetworkStream destination, CancellationToken token)
+    {
+        var buffer = new byte[16384];
+        while (await source.ReadAsync(buffer, token).ConfigureAwait(false) is var size && size > 0)
+        {
+            if (pause is { } gate)
+                await gate.Task.WaitAsync(token).ConfigureAwait(false);
+            await destination.WriteAsync(buffer.AsMemory(0, size), token).ConfigureAwait(false);
+        }
+    }
+
     private long delay;
     private volatile bool isRefusing;
 
@@ -56,6 +73,7 @@ internal sealed class StallingProxy : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Resume();
         await stopped.CancelAsync().ConfigureAwait(false);
         listener.Dispose();
         await Task.WhenAll(work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -85,7 +103,7 @@ internal sealed class StallingProxy : IAsyncDisposable
             await Task.Delay(TimeSpan.FromTicks(Interlocked.Exchange(ref delay, 0)), stopped.Token).ConfigureAwait(false);
             await server.ConnectAsync(host, port, stopped.Token).ConfigureAwait(false);
             var (near, far) = (client.GetStream(), server.GetStream());
-            await Task.WhenAny(near.CopyToAsync(far, stall.Token), far.CopyToAsync(near, stall.Token)).ConfigureAwait(false);
+            await Task.WhenAny(SendAsync(near, far, stall.Token), far.CopyToAsync(near, stall.Token)).ConfigureAwait(false);
             // A stalled connection stays open without an answer until the proxy ends.
             if (stall.IsCancellationRequested)
                 await Task.Delay(Timeout.Infinite, stopped.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

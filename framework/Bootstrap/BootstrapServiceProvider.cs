@@ -90,7 +90,8 @@ public sealed class BootstrapServiceProvider(
             return driver is ArrayCache or NullCache
                 ? new MemoryIdempotencyClaimStore(provider.GetRequiredService<TimeProvider>(), http.IdempotencyLifetime,
                     http.MaxIdempotencyEntries, http.MaxIdempotencyBodyBytes)
-                : new CacheIdempotencyClaimStore(driver, prefix, http.IdempotencyLifetime);
+                : new CacheIdempotencyClaimStore(driver, prefix, http.IdempotencyLifetime,
+                    provider.GetService<ILogger<CacheIdempotencyClaimStore>>());
         });
     }
 

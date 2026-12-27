@@ -59,6 +59,13 @@ public sealed class CacheAtomicTests
         var scope = Guid.NewGuid().ToString("N");
         await VerifyAsync(time => new Larasharp.Framework.Redis.RedisScriptStore(() => connection.GetDatabase(), time, scope + "-direct"));
         await VerifyAsync(time => new CacheAtomicStore(driver, time, scope));
+        var direct = new Larasharp.Framework.Redis.RedisScriptStore(() => connection.GetDatabase(), TimeProvider.System, scope);
+        var cache = new CacheAtomicStore(driver, TimeProvider.System, scope);
+        Assert.True(await direct.LockAsync("shared", "owner", TimeSpan.FromMinutes(1), Token));
+        Assert.False(await cache.LockAsync("shared", "other", TimeSpan.FromMinutes(1), Token));
+        await cache.UnlockAsync("shared", "owner", Token);
+        Assert.True(await direct.LockAsync("shared", "other", TimeSpan.FromMinutes(1), Token));
+        await direct.UnlockAsync("shared", "other", Token);
     }
 
     private static async Task VerifyAsync(Func<TimeProvider, IAtomicStore> create)

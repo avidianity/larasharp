@@ -187,6 +187,11 @@ Replays of TOON framework errors rewrite `request_id` in the TOON payload just l
 `Idempotency-Key` rejects blank values, control characters, duplicate headers and keys longer than 255 characters with 422.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
 After an owner failure, reconcile the operation against durable records before retrying.
+Stop all old processes before starting any upgraded process.
+Redis cannot find responses saved by the previous version, so retrying a request after the upgrade runs its action again.
+Redis rate counters restart, and Redis lock keys change where the configured cache takes over from the previous lock store.
+PostgreSQL claims and counters remain valid.
+
 The claim namespace is `http:{environment}:{SHA256(app name)}:claim` and the key is `SHA256(scope)`, with uppercase hexadecimal hashes.
 Redis stores one string per claim under `framework:{namespace length}:{namespace}:{key}`.
 PostgreSQL stores the namespace and key in `framework.cache_entries`.

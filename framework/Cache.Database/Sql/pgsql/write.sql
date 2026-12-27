@@ -1,13 +1,12 @@
+with locked as materialized (
+    select expires from framework.cache_entries where scope = @scope and key = @key for update
+), stamp as materialized (
+    select max(expires) is not null as present, floor(extract(epoch from clock_timestamp()) * 1000)::bigint as ms from locked limit 1
+)
 insert into framework.cache_entries as old (scope, key, value, expires)
-values (@scope, @key, @value, floor(extract(epoch from clock_timestamp()) * 1000)::bigint + @ttl)
+select @scope, @key, @value, ms + @ttl from stamp limit 1
 on conflict (scope, key) do update set
-    value = case when @verb = 'Increment' and old.expires > floor(extract(epoch from clock_timestamp()) * 1000)::bigint
-        then case
-            when old.value !~ '^(0|-?[1-9][0-9]{0,18})$' then null
-            when cast(old.value as numeric) not between -9223372036854775808 and 9223372036854775807 then null
-            else cast(cast(old.value as bigint) + cast(@value as bigint) as text)
-        end else excluded.value end,
-    expires = case when @verb = 'Increment' and old.expires > floor(extract(epoch from clock_timestamp()) * 1000)::bigint
-        then old.expires else floor(extract(epoch from clock_timestamp()) * 1000)::bigint + @ttl end
-where @verb <> 'Add' or old.expires <= floor(extract(epoch from clock_timestamp()) * 1000)::bigint
-returning value, expires - floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
+    value = excluded.value, expires = excluded.expires
+where (select present from stamp limit 1)
+    and (@verb = 'Put' or old.expires <= excluded.expires - @ttl)
+returning value, expires - (select ms from stamp limit 1);

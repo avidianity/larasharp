@@ -9,7 +9,7 @@ namespace Larasharp.Tests.Unit.Database;
 public sealed class SqliteDataSourceTests
 {
     [Fact]
-    public void ASecondUserAcceptsTheModeSetByTheCreator()
+    public async Task ASecondUserAcceptsTheModeSetByTheCreator()
     {
         if (OperatingSystem.IsWindows())
             return;
@@ -23,12 +23,20 @@ public sealed class SqliteDataSourceTests
                 if (!OperatingSystem.IsWindows())
                     SqliteFileMode.Apply(path, mode, (_, _) => throw new UnauthorizedAccessException());
             });
-            SqliteFileMode.Apply(path, mode, (file, expected) =>
+            var creator = Task.Run(async () =>
             {
+                await Task.Delay(150, TestContext.Current.CancellationToken).ConfigureAwait(false);
                 if (!OperatingSystem.IsWindows())
-                    File.SetUnixFileMode(file, expected);
-                throw new UnauthorizedAccessException();
-            });
+                    File.SetUnixFileMode(path, mode);
+            }, TestContext.Current.CancellationToken);
+            try
+            {
+                SqliteFileMode.Apply(path, mode, (_, _) => throw new UnauthorizedAccessException());
+            }
+            finally
+            {
+                await creator.ConfigureAwait(true);
+            }
         }
         finally
         {

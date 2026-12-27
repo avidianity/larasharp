@@ -22,7 +22,7 @@ using Xunit;
 namespace Larasharp.Tests.Integration.Http;
 
 [Trait("Category", "Integration")]
-public sealed class SharedHttpTests
+public sealed partial class SharedHttpTests
 {
     public static TheoryData<string> Stores => ["redis", "database", "sqlite"];
 
@@ -50,9 +50,10 @@ public sealed class SharedHttpTests
             command.CommandText = "lock table framework.cache_entries in access exclusive mode";
             await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
             var requests = Enumerable.Range(0, 12).Select(async _ =>
-                await Assert.ThrowsAsync<TimeoutException>(() =>
+                await Assert.ThrowsAsync<Larasharp.Framework.Http.Exceptions.HttpException>(() =>
                     throttle.IncrementAsync("limit", "id", TimeSpan.FromMinutes(1), token).AsTask()).ConfigureAwait(true));
-            await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            var errors = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
+            Assert.All(errors, error => Assert.Equal(503, error.Status));
         }, token).ConfigureAwait(true);
     }
 
@@ -104,13 +105,19 @@ public sealed class SharedHttpTests
         var right = second.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
         var original = Assert.IsType<IdempotencyOwner>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
+        await Task.Delay(750, token).ConfigureAwait(true);
+        var before = await RemainingTtlAsync(first, original.Key).ConfigureAwait(true);
         await left.AbandonAsync(original).ConfigureAwait(true);
-        Assert.True(await RemainingTtlAsync(first, original.Key).ConfigureAwait(true) > TimeSpan.Zero);
+        Assert.True(await RemainingTtlAsync(first, original.Key).ConfigureAwait(true) > before);
         await left.ReleaseAsync(original).ConfigureAwait(true);
         var current = Assert.IsType<IdempotencyOwner>(await right.ClaimAsync("order", "second", token).ConfigureAwait(true));
         Assert.True(await RemainingTtlAsync(first, current.Key).ConfigureAwait(true) > TimeSpan.Zero);
         await left.AbandonAsync(original).ConfigureAwait(true);
+        using var log = new LogCapture(LogLevel.Warning);
+        first.Service<ILoggerFactory>().AddProvider(log);
         await left.CompleteAsync(original, new StoredResponse(200, null, null, ReadOnlyMemory<byte>.Empty)).ConfigureAwait(true);
+        var warning = Assert.Single(log.Errors, line => line.Contains("claim expired", StringComparison.Ordinal));
+        Assert.DoesNotContain(original.Key, warning, StringComparison.Ordinal);
         await left.ReleaseAsync(original).ConfigureAwait(true);
         Assert.IsType<IdempotencyMismatch>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
         await right.ReleaseAsync(current).ConfigureAwait(true);
@@ -138,9 +145,10 @@ public sealed class SharedHttpTests
         var driver = Driver(first);
         var prefix = Prefix(first);
         var token = TestApi.Cancellation;
-        var window = TimeSpan.FromMilliseconds(500);
+        var window = TimeSpan.FromSeconds(3);
         var throttle = new CacheThrottleStore(driver, prefix, TimeProvider.System);
         var claims = new CacheIdempotencyClaimStore(driver, prefix, window);
+        await using var cleanup = claims.ConfigureAwait(true);
         var owner = Assert.IsType<IdempotencyOwner>(await claims.ClaimAsync("job", "fp-1", token).ConfigureAwait(true));
         var one = await throttle.IncrementAsync("api", "caller", window, token).ConfigureAwait(true);
         await driver.ExecuteAsync(new("data:" + prefix, "*", CacheVerb.Clear), token).ConfigureAwait(true);
@@ -182,7 +190,8 @@ public sealed class SharedHttpTests
     private static async Task<TimeSpan> RemainingTtlAsync(WebApplication app, string key) =>
         (await Driver(app).ExecuteAsync(new(Prefix(app) + "claim", key, CacheVerb.Get), TestApi.Cancellation).ConfigureAwait(true))!.Remaining;
 
-    private static async Task WithHostsAsync(string store, Func<WebApplication, WebApplication, Task> test)
+    private static async Task WithHostsAsync(string store, Func<WebApplication, WebApplication, Task> test,
+        Func<string, string>? redirect = null, TimeSpan? timeout = null)
     {
         var envKey = store == "redis" ? "DRIVER_REDIS" : "DRIVER_POSTGRES";
         using var fixture = new Fixture();
@@ -190,9 +199,11 @@ public sealed class SharedHttpTests
         Assert.SkipWhen(string.IsNullOrEmpty(address), $"Requires disposable {store}");
         if (store == "database")
             await CacheSchema.EnsureAsync().ConfigureAwait(true);
-        var config = await LoadStoreConfigAsync(fixture, store, address!).ConfigureAwait(true);
-        var setup = Widgets.Setup(options => options.RateLimits["sign-in"] = 1, services =>
+        var config = await LoadStoreConfigAsync(fixture, store, redirect?.Invoke(address!) ?? address!).ConfigureAwait(true);
+        ApplicationBuilderOptions Setup(bool local) => Widgets.Setup(options => options.RateLimits["sign-in"] = 1, services =>
         {
+            if (local)
+                services.AddSingleton<IThrottleStore>(new MemoryThrottleStore(TimeProvider.System));
             services.AddSingleton(config);
             if (store == "redis")
                 new RedisServiceProvider(config).Register(services);
@@ -200,15 +211,15 @@ public sealed class SharedHttpTests
                 new DatabaseServiceProvider(config).Register(services);
             new BootstrapServiceProvider(config).Register(services);
         });
-        var first = TestApi.Create(setup);
+        var first = TestApi.Create(Setup(redirect is not null));
         await using (first.ConfigureAwait(true))
         {
-            var second = TestApi.Create(setup);
+            var second = TestApi.Create(Setup(false));
             await using (second.ConfigureAwait(true))
             {
                 try
                 {
-                    await test(first, second).ConfigureAwait(true);
+                    await test(first, second).WaitAsync(timeout ?? TimeSpan.FromSeconds(35), TestApi.Cancellation).ConfigureAwait(true);
                 }
                 finally
                 {

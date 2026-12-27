@@ -2,6 +2,9 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Routing;
+using Larasharp.Tests.Support.Http;
 using Npgsql;
 using System.Net;
 using System.Net.Sockets;
@@ -88,21 +91,43 @@ public sealed class DatabaseStartupFailureTests
         Assert.Equal("The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.", entry.Description);
     }
 
-    private static async Task<HealthReportEntry> CheckAsync(NpgsqlConnectionStringBuilder settings, TimeSpan? limit = null)
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Requires PostgreSQL")]
+    public async Task CanceledProbeDoesNotReportAnOutage()
+    {
+        var result = await CheckAsync(new NpgsqlConnectionStringBuilder(Admin!), cancel: true);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    private static async Task<HealthReportEntry> CheckAsync(NpgsqlConnectionStringBuilder settings, TimeSpan? limit = null, bool cancel = false)
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName,
-            $"\nCACHE_STORE=database\nDB_HOST={settings.Host}\nDB_PORT={settings.Port}\nDB_DATABASE={settings.Database}\nDB_USERNAME={settings.Username}\nDB_PASSWORD={settings.Password}\n",
+            $"\nCACHE_STORE=database\nDB_MAX_POOL_SIZE=4\nDB_HOST={settings.Host}\nDB_PORT={settings.Port}\nDB_DATABASE={settings.Database}\nDB_USERNAME={settings.Username}\nDB_PASSWORD={settings.Password}\n",
             Token).ConfigureAwait(true);
         var services = new ServiceCollection();
-        services.AddLogging();
+        using var log = new LogCapture();
+        services.AddLogging(builder => builder.AddProvider(log));
         new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         if (limit is { } time)
             services.PostConfigure<HealthCheckServiceOptions>(options => options.Registrations.Single(static check => check.Name == "database").Timeout = time);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
-        return (await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true)).Entries["database"];
+        var checks = provider.GetRequiredService<HealthCheckService>();
+        if (cancel)
+        {
+            var source = provider.GetRequiredService<NpgsqlDataSource>();
+            using var first = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+            using var second = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+            using var third = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+            using var fourth = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+            using var caller = new CancellationTokenSource(700);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                ReadinessCheck.CheckAsync(checks, new HttpOptions(), caller.Token)).ConfigureAwait(true);
+            Assert.Empty(log.Errors);
+        }
+        return (await checks.CheckHealthAsync(Token).ConfigureAwait(true)).Entries["database"];
     }
 
     private static async Task RunAsync(string address, string sql)

@@ -110,6 +110,13 @@ public sealed class HttpException : Exception, IHttpException
             Headers = retryAfter is { } delay ? RetryAfter(delay) : new Dictionary<string, string>(),
         };
 
+    internal static HttpException CacheUnavailable(Exception? error = null) =>
+        new(StatusCodes.Status503ServiceUnavailable, ErrorCodes.ServiceUnavailable, innerException: error)
+        {
+            UserMessage = "The request cache is temporarily unavailable. Try again shortly.",
+            Headers = RetryAfter(TimeSpan.FromSeconds(1)),
+        };
+
     /// <summary>An upstream service did not respond in time.</summary>
     public static HttpException GatewayTimeout(Exception? innerException = null) =>
         new(StatusCodes.Status504GatewayTimeout, ErrorCodes.GatewayTimeout, innerException: innerException);

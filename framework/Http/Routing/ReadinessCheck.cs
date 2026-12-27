@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
@@ -11,7 +12,7 @@ public static class ReadinessCheck
     {
         ArgumentNullException.ThrowIfNull(checks);
         ArgumentNullException.ThrowIfNull(options);
-        var report = await checks.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+        var report = await HealthProbe.RunAsync(checks, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var healthy = report.Status == HealthStatus.Healthy;
         var entries = report.Entries

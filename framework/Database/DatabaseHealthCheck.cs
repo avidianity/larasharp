@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Database.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Data.Common;
@@ -20,6 +21,7 @@ internal sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthChe
         }
         catch (OperationCanceledException canceled) when (cancellationToken.IsCancellationRequested)
         {
+            HealthProbe.ThrowIfCanceled();
             // The limit of the check can end before the connection is there, and the driver then reports only that it was canceled.
             var timeout = new TimeoutException("The database gave no answer in time.", canceled);
             if (connection.Driver.DescribeConnectionFailure(timeout) is not { } reason)
@@ -28,6 +30,7 @@ internal sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthChe
         }
         catch (Exception error)
         {
+            HealthProbe.ThrowIfCanceled();
             return HealthCheckResult.Unhealthy(Describe(connection.Driver, error), error);
         }
     }
