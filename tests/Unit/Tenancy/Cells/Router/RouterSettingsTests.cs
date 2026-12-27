@@ -52,6 +52,9 @@ public sealed class RouterSettingsTests
     [Theory]
     [InlineData("http://files.example.com/files/")]
     [InlineData("https://files.example.com/files")]
+    [InlineData("https://user:pass@files.example.com/files/")]
+    [InlineData("https://files.example.com/files/?a=1")]
+    [InlineData("https://files.example.com/files/#fragment")]
     public void FileAddressFollowsTheRulesOfTheApplication(string address) =>
         Assert.Contains("FILESYSTEM_URL", Assert.Throws<TenancyException>(
             () => RouterApp.SettingsWith(("TENANCY_SHARED_HOSTS", "api.example.com"), ("FILESYSTEM_URL", address))).Message, StringComparison.Ordinal);

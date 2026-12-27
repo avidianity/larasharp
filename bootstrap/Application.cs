@@ -18,7 +18,7 @@ internal static class Application
             .WithConfig((config, env) =>
             {
                 AppConfig.Configure(config, env);
-                AuthConfig.Configure(config, env);
+                AuthConfig.Configure(config.Settings);
                 CacheConfig.Configure(config, env);
                 CookiesConfig.Configure(config, env);
                 DatabaseConfig.Configure(config, env);

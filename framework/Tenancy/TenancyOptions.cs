@@ -1,11 +1,61 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Databases;
 
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Settings of the tenancy package. The provider fills them from the <c>TENANCY_*</c> variables first.</summary>
-public sealed class TenancyOptions
+public sealed record TenancyOptions : ISettings<TenancyOptions>
 {
+    public static string Section => "tenancy";
+
+    public static TenancyOptions Read(Env env)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+        if (env.OptionalString("TENANCY_SQLITE_DIR") is not null)
+            throw SettingsError.Of("TENANCY_SQLITE_DIR", "is now DB_SQLITE_DIR.");
+        var defaults = new TenancyOptions();
+        return defaults with
+        {
+            DatabasePrefix = env.String("TENANCY_DB_PREFIX", defaults.DatabasePrefix),
+            DatabaseMaxPoolSize = Number(env, "TENANCY_DB_MAX_POOL_SIZE") ?? defaults.DatabaseMaxPoolSize,
+            DatabaseIdleTimeout = Seconds(env, "TENANCY_DB_IDLE_SECONDS", defaults.DatabaseIdleTimeout),
+            DatabaseHost = env.OptionalString("TENANCY_DB_HOST"),
+            DatabasePort = Number(env, "TENANCY_DB_PORT"),
+            DatabaseUsername = env.OptionalString("TENANCY_DB_USERNAME"),
+            DatabasePassword = env.OptionalSecret("TENANCY_DB_PASSWORD"),
+            CentralHosts = env.List("TENANCY_CENTRAL_HOSTS"),
+            SharedHosts = env.List("TENANCY_SHARED_HOSTS"),
+            Header = env.OptionalString("TENANCY_HEADER"),
+            CacheLifetime = Seconds(env, "TENANCY_CACHE_SECONDS", defaults.CacheLifetime),
+            MaxCacheEntries = Number(env, "TENANCY_CACHE_MAX_ENTRIES") ?? defaults.MaxCacheEntries,
+            PauseRetryAfter = Seconds(env, "TENANCY_PAUSE_RETRY_AFTER_SECONDS", defaults.PauseRetryAfter),
+            ScheduleParallelism = Number(env, "TENANCY_SCHEDULE_PARALLELISM") ?? defaults.ScheduleParallelism,
+        };
+    }
+
+    public void Check(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _ = (services.GetService<TenancyOptions>() ?? this).Validated();
+    }
+
+    private static TimeSpan Seconds(Env env, string name, TimeSpan fallback) =>
+        Number(env, name) is { } seconds ? TimeSpan.FromSeconds(seconds) : fallback;
+
+    private static int? Number(Env env, string name)
+    {
+        try
+        {
+            return env.OptionalInt(name);
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException(name, error);
+        }
+    }
+
     /// <summary>Gets or sets the text before the tenant code in the name of a new tenant database.</summary>
     public string DatabasePrefix { get; set; } = "tenant_";
 

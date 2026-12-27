@@ -13,7 +13,9 @@ Tokens carrying `alg: none`, mismatched algorithms, unsupported `crit` header ex
 
 ## Configuration
 
-`JwtOptionsLoader` reads these environment variables from `ApplicationOptions` or `IConfigRepository`:
+`JwtOptions.Read` reads these environment variables through `Env`.
+Register a `SettingsStore` before the JWT provider in a standalone host.
+Startup checks the final key, algorithm and token lifetimes.
 
 - `JWT_ALGORITHM`: signing algorithm (`HS256` by default).
 - `JWT_SECRET`: symmetric signing key (supports `base64:...`, hex, or UTF-8).

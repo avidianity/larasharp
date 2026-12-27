@@ -21,7 +21,6 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         ["telemetry"] = ["OTEL_"],
         ["rate_limits"] = ["RATE_LIMIT_"],
         ["auth"] = ["AUTH_", "JWT_"],
-        ["jwt"] = ["JWT_"],
         ["broadcasting"] = ["BROADCAST_", "PUSHER_", "REVERB_"],
         ["hashing"] = ["HASH_", "BCRYPT_", "ARGON_"],
     };
@@ -46,7 +45,7 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         if (string.IsNullOrWhiteSpace(filter))
             return [.. ordered];
 
-        if (options.Settings.Display(filter) is { } section)
+        if (!filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && options.Settings.Display(filter) is { } section)
             return [.. ordered.Where(pair => section.ContainsKey(pair.Key))];
 
         if (SectionPrefixes.TryGetValue(filter, out var prefixes))

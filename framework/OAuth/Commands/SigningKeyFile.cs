@@ -19,7 +19,9 @@ internal sealed class SigningKeyFile(string root)
         await using var lifetime = exclusive.ConfigureAwait(false);
         FileProtection.Check(path);
         var content = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-        var current = SigningKeyValues.Read(name => EnvironmentText.Read(content, name));
+        string[] names = [OAuthOptions.PrivateKeyName, OAuthOptions.NextKeyName, OAuthOptions.PreviousKeysName];
+        var values = names.ToDictionary(static name => name, name => EnvironmentText.Read(content, name) ?? string.Empty, StringComparer.Ordinal);
+        var current = SigningKeyValues.From(new SettingsStore(values).Get<OAuthOptions>());
         var changed = step(current).ChangesFrom(current)
             .Aggregate(content, (text, change) => EnvironmentText.Upsert(text, change.Name, change.Value));
         if (changed != content)

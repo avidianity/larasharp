@@ -60,11 +60,8 @@ framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | LOG_SLACK_WEBHOOK_URL
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | OAUTH_PREVIOUS_KEYS
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.defaults.guard
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.guard
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.connections.websocket.path
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.default
@@ -136,27 +133,9 @@ framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_TIMEOUT
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ALGORITHM
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_AUDIENCE
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_COOKIE_NAME
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ISSUER
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_KEY_ID
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_LEEWAY_SECONDS
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PREVIOUS_SECRETS
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PRIVATE_KEY
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PUBLIC_KEY
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_REFRESH_TTL_MINUTES
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_SECRET
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_TTL_MINUTES
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | MAIL_MAILER
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT #2
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #2
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #3
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PRIVATE_KEY
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PUBLIC_KEY
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_SECRET
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL #2
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_DAILY_DAYS

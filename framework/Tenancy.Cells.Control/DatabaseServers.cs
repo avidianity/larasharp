@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -17,12 +18,12 @@ internal sealed class DatabaseServers
 
     private DatabaseServers(PostgresConnectionOptions central) => this.central = central;
 
-    internal static DatabaseServers Read(IReadOnlyDictionary<string, string> values, PostgresConnectionOptions central)
+    internal static DatabaseServers Read(Env env, IEnumerable<string> names, PostgresConnectionOptions central)
     {
         var result = new DatabaseServers(central);
-        foreach (var (name, value) in values.Where(static pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal)))
+        foreach (var name in names.Where(static key => key.StartsWith(Prefix, StringComparison.Ordinal)))
         {
-            var server = Parse(name, value, central);
+            var server = Parse(name, env.Secret(name).Reveal(), central);
             if (!result.servers.TryAdd(AddressOf(server), server))
                 throw new TenancyException($"Two settings {Prefix}* name the server '{AddressOf(server)}'. Remove one of them.");
         }

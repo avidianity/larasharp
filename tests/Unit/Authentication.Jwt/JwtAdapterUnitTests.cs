@@ -7,7 +7,6 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Support;
 using Xunit;
 
@@ -30,7 +29,7 @@ public sealed class JwtAdapterUnitTests
         var clock = new Clock();
         clock.Freeze(FixedNow);
 
-        var config = new ConfigRepository(new Dictionary<string, object?>
+        var config = new SettingsStore(new Dictionary<string, string>
         {
             ["JWT_ALGORITHM"] = "RS256",
             ["JWT_PUBLIC_KEY"] = publicPem,
@@ -40,7 +39,7 @@ public sealed class JwtAdapterUnitTests
         });
 
         var services = new ServiceCollection();
-        services.AddSingleton<IConfigRepository>(config);
+        services.AddSingleton(config);
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<ITokenRevocationStore, AtomicMemoryRevocationStore>();
         new JwtAuthenticationServiceProvider().Register(services);

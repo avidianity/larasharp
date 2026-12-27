@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Support;
@@ -23,7 +24,7 @@ public sealed class ApplicationOptionsBuilderTests
             Assert.Equal("fallback", config.Env("LARASHARP_MISSING_ENV_KEY", "fallback"));
 
             config.App = config.App with { Timezone = "Asia/Manila", Locale = "en-PH" };
-            config.Auth = new AuthOptions("jwt");
+            config.Settings.Change<AuthOptions>((_, _) => new("jwt"));
             config.Cache = new CacheOptions("array");
             config.Queue = new QueueOptions("sync");
             config.Storage = new StorageOptions("local");
@@ -43,7 +44,7 @@ public sealed class ApplicationOptionsBuilderTests
 
         Assert.Equal("Asia/Manila", customized.App.Timezone);
         Assert.Equal("en-PH", customized.App.Locale);
-        Assert.Equal("jwt", customized.Auth.Default);
+        Assert.Equal("jwt", customized.Settings.Get<AuthOptions>().Guard);
         Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
         Assert.Equal(120, customized.RateLimits.PerMinute);
         Assert.True(customized.Telemetry.Enabled);

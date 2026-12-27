@@ -6,7 +6,9 @@ The core package has zero JWT-specific dependencies and lets applications plug i
 ## Configuration
 
 Set `AUTH_GUARD` in `.env` to select the default guard driver (for example `jwt`, `null`, or a custom driver name).
-When `AUTH_GUARD` is omitted, `ApplicationOptions` defaults to `jwt` if `JWT_SECRET`, `JWT_PRIVATE_KEY`, or `JWT_PUBLIC_KEY` is present, and otherwise falls back to `null`.
+When `AUTH_GUARD` is omitted, the JWT provider selects `jwt` if `JWT_SECRET`, `JWT_PRIVATE_KEY`, or `JWT_PUBLIC_KEY` is present.
+Otherwise the default guard is `null`.
+Read the effective guard from `IAuthManager.DefaultGuard`.
 Configuring `AUTH_GUARD` to an unregistered guard name fails fast during `AuthenticationServiceProvider.BootAsync` and `AuthManager.Guard()` instead of falling back to `NullAuthGuard`.
 
 ## Guards and custom drivers

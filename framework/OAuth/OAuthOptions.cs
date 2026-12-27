@@ -1,3 +1,6 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.OAuth.Tokens;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Support;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -5,10 +8,48 @@ using Microsoft.AspNetCore.Routing.Patterns;
 namespace Larasharp.Framework.OAuth;
 
 /// <summary>Configures the authorization server: its scopes, resources, lifetimes, and client registration rules.</summary>
-public sealed class OAuthOptions
+public sealed record OAuthOptions : ISettings<OAuthOptions>
 {
-    private readonly Dictionary<string, OAuthScope> scopes = new(StringComparer.Ordinal);
-    private readonly List<OAuthResource> resources = [];
+    internal const string PrivateKeyName = "OAUTH_PRIVATE_KEY";
+    internal const string NextKeyName = "OAUTH_NEXT_KEY";
+    internal const string PreviousKeysName = "OAUTH_PREVIOUS_KEYS";
+
+    public static string Section => "oauth";
+
+    public static OAuthOptions Read(Env env)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+        return new OAuthOptions
+        {
+            Issuer = env.String("OAUTH_ISSUER", "").TrimEnd('/'),
+            ConsentUrl = env.OptionalUri("OAUTH_CONSENT_URL"),
+            PrivateKey = env.OptionalSecret(PrivateKeyName),
+            NextKey = env.OptionalSecret(NextKeyName),
+            PreviousKeys = [.. env.SecretList(PreviousKeysName).Select(static key => key.Reveal())],
+        };
+    }
+
+    public void Check(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var options = services.GetService<OAuthServiceProvider.Configured>()?.Options ?? this;
+        options.RequirePositiveLimits();
+        options.RequireAddresses(required: false);
+        if (options.Issuer.Length > 0)
+            options.RequireRoutes();
+        if (options.PrivateKey is not null || options.NextKey is not null || options.PreviousKeys.Count > 0)
+            _ = SigningKeys.Load(options);
+    }
+
+    internal OAuthOptions ForApplication(AppOptions? app) => this with
+    {
+        Issuer = Issuer.Length > 0 ? Issuer : app?.Url?.AbsoluteUri.TrimEnd('/') ?? "",
+        scopes = new(scopes, StringComparer.Ordinal),
+        resources = [.. resources],
+    };
+
+    private Dictionary<string, OAuthScope> scopes = new(StringComparer.Ordinal);
+    private List<OAuthResource> resources = [];
 
     /// <summary>Gets or sets the issuer URL. Defaults to <c>OAUTH_ISSUER</c>, then <c>APP_URL</c>.</summary>
     public string Issuer { get; set; } = string.Empty;
@@ -135,15 +176,15 @@ public sealed class OAuthOptions
         }
     }
 
-    private void RequireAddresses()
+    private void RequireAddresses(bool required = true)
     {
-        if (!IsIssuer(Issuer))
+        if ((required || Issuer.Length > 0) && !IsIssuer(Issuer))
         {
             throw new InvalidOperationException(
                 "The OAuth issuer must be an HTTPS URL without a trailing slash, query, or fragment. Set OAUTH_ISSUER or APP_URL.");
         }
 
-        if (ConsentUrl is not { IsAbsoluteUri: true, Fragment.Length: 0 } || !WebAddress.IsSecure(ConsentUrl))
+        if ((required || ConsentUrl is not null) && (ConsentUrl is not { IsAbsoluteUri: true, Fragment.Length: 0 } || !WebAddress.IsSecure(ConsentUrl)))
             throw new InvalidOperationException("The OAuth consent URL must be an HTTPS URL without a fragment. Set OAUTH_CONSENT_URL.");
     }
 

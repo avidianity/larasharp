@@ -20,7 +20,7 @@ internal static class KeyFingerprints
         [
             ("APP_KEY", Texts([options.Encryption.Key, .. options.Encryption.PreviousKeys])),
             .. JwtKeys(options),
-            ("OAUTH_PRIVATE_KEY", OAuthKeys(options.Raw)),
+            ("OAUTH_PRIVATE_KEY", OAuthKeys(options.Settings.Get<CellSettings>())),
             ("FILESYSTEM_KEY", options.FileKeyGenerated ? [] : Texts([options.FileKey])),
             ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Broadcast.WebSocket.Secret])),
         ];
@@ -49,7 +49,9 @@ internal static class KeyFingerprints
     {
         try
         {
-            return JwtOptionsLoader.Load(options);
+            var jwt = options.Settings.Get<JwtOptions>();
+            jwt.Validate();
+            return jwt;
         }
         catch (InvalidDataException error)
         {
@@ -64,15 +66,14 @@ internal static class KeyFingerprints
     }
 
     /// <summary>The OAuth package is optional, so its settings are read here.</summary>
-    private static List<byte[]> OAuthKeys(IReadOnlyDictionary<string, string> settings)
+    internal static List<byte[]> OAuthKeys(CellSettings settings)
     {
         try
         {
             return
             [
-                .. Values(settings, "OAUTH_PRIVATE_KEY").Concat(Values(settings, "OAUTH_NEXT_KEY")).Select(static key => ReadPublicKey(ToPem(key, "PRIVATE KEY"))),
-                .. Values(settings, "OAUTH_PREVIOUS_KEYS").SelectMany(static keys => keys.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                    .Select(static key => ReadPublicKey(ToPem(key, "PUBLIC KEY"))),
+                .. new[] { settings.Active, settings.Next }.OfType<Secret>().Select(static key => ReadPublicKey(ToPem(key.Reveal(), "PRIVATE KEY"))),
+                .. settings.Previous.Select(static key => ReadPublicKey(ToPem(key.Reveal(), "PUBLIC KEY"))),
             ];
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException or FormatException)
@@ -80,9 +81,6 @@ internal static class KeyFingerprints
             throw new TenancyException($"{OAuthSettings} is invalid. Correct it in the environment of the cell.", error);
         }
     }
-
-    private static IEnumerable<string> Values(IReadOnlyDictionary<string, string> settings, string name) =>
-        settings.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? [value] : [];
 
     private static string ToPem(string value, string label)
     {

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
@@ -27,11 +29,11 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
         var sections = ParseSections(arguments.Get("only"));
-        var maintenance = await InspectAsync(options, sections.Contains("environment"), output.ErrorWriter, cancellationToken).ConfigureAwait(false);
+        var (maintenance, guard) = await InspectAsync(options, sections.Contains("environment"), output.ErrorWriter, cancellationToken).ConfigureAwait(false);
         var writer = output.Writer;
         if (arguments.Has("json"))
         {
-            await writer.WriteLineAsync(FormatJson(options, maintenance, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.WriteLineAsync(FormatJson(options, maintenance, guard, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -39,19 +41,20 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         if (sections.Contains("environment"))
             await WriteSectionAsync(writer, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("drivers"))
-            await WriteSectionAsync(writer, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
+            await WriteSectionAsync(writer, "Drivers", DriverEntries(options, guard), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Checks the settings and reads the maintenance state. The host is built but never started, so no provider boots and no worker runs.</summary>
-    private async Task<string> InspectAsync(ApplicationOptions options, bool readsState, TextWriter error, CancellationToken cancellationToken)
+    private async Task<(string Maintenance, string Guard)> InspectAsync(ApplicationOptions options, bool readsState, TextWriter error, CancellationToken cancellationToken)
     {
         using var host = ConsoleHost.Build(Definition, root, options, Declaration);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
+        var guard = host.Services.GetRequiredService<AuthOptions>().Guard ?? NullAuthGuard.GuardName;
         if (!readsState)
-            return Unknown;
+            return (Unknown, guard);
         if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
-            return StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false));
-        return await ReadSharedStateAsync(host.Services, options.Cache.Store, error, cancellationToken).ConfigureAwait(false);
+            return (StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false)), guard);
+        return (await ReadSharedStateAsync(host.Services, options.Cache.Store, error, cancellationToken).ConfigureAwait(false), guard);
     }
 
     /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
@@ -118,10 +121,10 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     ];
 
     /// <summary>The name of a driver can hold a login by mistake.</summary>
-    private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options) =>
-        [.. Drivers(options).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskLogin(entry.Value)))];
+    private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options, string guard) =>
+        [.. Drivers(options, guard).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskLogin(entry.Value)))];
 
-    private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options) =>
+    private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options, string guard) =>
     [
         new("database", options.DatabaseConfigured ? options.Database.Driver : "unconfigured"),
         new("cache", options.Cache.Store),
@@ -130,7 +133,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("mail", options.Settings.Get<MailSettings>().Mailer),
         new("notifications", options.NotificationTransport),
         new("broadcasting", options.Broadcast.Default),
-        new("auth", options.Auth.Default),
+        new("auth", guard),
         new("logging", options.Log.Channel),
         new("maintenance", options.App.MaintenanceDriver),
         new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
@@ -143,7 +146,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             await output.WriteLineAsync($"  {key}: {value}".AsMemory(), token).ConfigureAwait(false);
     }
 
-    private static string FormatJson(ApplicationOptions options, string maintenance, HashSet<string> sections)
+    private static string FormatJson(ApplicationOptions options, string maintenance, string guard, HashSet<string> sections)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -152,7 +155,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             if (sections.Contains("environment"))
                 WriteJsonSection(writer, "environment", EnvironmentEntries(options, maintenance));
             if (sections.Contains("drivers"))
-                WriteJsonSection(writer, "drivers", DriverEntries(options));
+                WriteJsonSection(writer, "drivers", DriverEntries(options, guard));
             writer.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.WrittenSpan);

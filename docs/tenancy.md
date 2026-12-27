@@ -64,6 +64,11 @@ Run it again after you change the driver.
 
 ## Configuration
 
+`TenancyOptions` reads the environment for the application, router and control tool.
+Use `config.Settings.Change<TenancyOptions>` in the application to change a value before startup.
+The callback on `TenancyServiceProvider` runs last.
+Run `config:show tenancy` to inspect the variables with the database password hidden.
+
 Set these variables in `.env`:
 
 - `TENANCY_CENTRAL_HOSTS`: comma-separated hostnames that serve central routes, such as `admin.example.com`.

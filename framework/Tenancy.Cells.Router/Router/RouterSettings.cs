@@ -35,11 +35,11 @@ internal sealed record RouterSettings(
         {
             var reader = new EnvironmentValues(new Dictionary<string, string>(values, StringComparer.Ordinal));
             var env = new Env(values);
-            var tenancy = TenancyOptionsLoader.From(values).Validated();
+            var tenancy = TenancyOptions.Read(env).Validated();
             return new RouterSettings(
                 ReadCentral(reader),
                 tenancy,
-                tenancy.SharedHosts.Count > 0 ? ReadFileOrigin(reader) : null,
+                tenancy.SharedHosts.Count > 0 ? ReadFileOrigin(env) : null,
                 [.. env.List("ROUTER_TLS_PROXIES").Select(ReadNetwork)],
                 ReadSeconds(env, "ROUTER_STOP_DELAY_SECONDS", 5),
                 ReadSeconds(env, "ROUTER_STOP_LIMIT_SECONDS", 30));
@@ -61,10 +61,11 @@ internal sealed record RouterSettings(
     }
 
     /// <summary>Accepts only what the application accepts, because both compare a link with it.</summary>
-    private static Uri ReadFileOrigin(EnvironmentValues values)
+    private static Uri ReadFileOrigin(Env env)
     {
-        var origin = values.Endpoint("FILESYSTEM_URL");
-        return origin.Scheme == Uri.UriSchemeHttps && origin.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
+        var origin = env.OptionalUri("FILESYSTEM_URL") ?? throw SettingsError.Missing("FILESYSTEM_URL");
+        return origin.Scheme == Uri.UriSchemeHttps && origin.UserInfo.Length == 0 && origin.Query.Length == 0
+            && origin.Fragment.Length == 0 && origin.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
             ? origin
             : throw new InvalidDataException("FILESYSTEM_URL");
     }

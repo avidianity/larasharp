@@ -35,6 +35,7 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<CellSettings>();
         var name = NameOf(services);
         services.AddSingleton(CellsSql.Files);
         services.AddSingleton(CellsSql.TenantFiles);

@@ -41,7 +41,6 @@ internal static class ConfigRepositorySeeder
             ("hashing.argon.threads", options.Hashing.Argon.Threads),
             ("hashing.argon.time", options.Hashing.Argon.Time),
             ("hashing.argon.verify", options.Hashing.Argon.Verify),
-            ("auth.guard", options.Auth.Default),
             ("logging.channel", options.Log.Channel),
             ("logging.level", options.Log.DefaultLevel),
             ("rate_limits.per_minute", options.RateLimits.PerMinute),
@@ -63,7 +62,6 @@ internal static class ConfigRepositorySeeder
             ("logging.default", options.Log.Channel),
             ("logging.channels.stack.channels", options.Log.Stack),
             ("logging.channels.daily.days", options.Log.DailyDays),
-            ("auth.defaults.guard", options.Auth.Default),
             ("broadcasting.connections.websocket.path", options.Broadcast.WebSocket.Path),
         ]);
 

@@ -22,6 +22,9 @@ namespace Larasharp.Framework.OAuth;
 /// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
 public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : IServiceProviderModule, ICommandProvider
 {
+    /// <summary>Commands that create the first key can check supplied values before all required settings exist.</summary>
+    internal sealed record Configured(OAuthOptions Options);
+
     /// <inheritdoc />
     public IReadOnlyList<CommandEntry> Commands { get; } =
     [
@@ -44,12 +47,16 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSettings<OAuthOptions>();
         services.AddSingleton(provider =>
         {
-            var options = OAuthOptionsLoader.Load(provider.GetService<ApplicationOptions>());
+            var settings = provider.GetService<SettingsStore>()?.Get<OAuthOptions>() ?? new OAuthOptions();
+            var options = settings.ForApplication(provider.GetService<AppOptions>());
             configure?.Invoke(options);
-            return options.Validated();
+            return new Configured(options);
         });
+        services.Replace(ServiceDescriptor.Singleton<OAuthOptions>(static provider =>
+            provider.GetRequiredService<Configured>().Options.Validated()));
         services.AddSingleton(provider => SigningKeys.Load(provider.GetRequiredService<OAuthOptions>()));
         services.AddSingleton<OAuthAddresses>();
         services.AddSingleton<AccessTokenIssuer>();

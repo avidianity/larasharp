@@ -6,10 +6,8 @@ namespace Larasharp.Framework.OAuth.Commands;
 /// <summary>The key variables of one server and the steps that change them. Every result was loaded, so a server can start with it.</summary>
 internal sealed record SigningKeyValues(string? Active, string? Next, IReadOnlyList<string> Previous)
 {
-    internal static SigningKeyValues Read(Func<string, string?> variable) => new(
-        Text(variable(OAuthOptionsLoader.PrivateKeyName)),
-        Text(variable(OAuthOptionsLoader.NextKeyName)),
-        OAuthOptionsLoader.SplitKeys(variable(OAuthOptionsLoader.PreviousKeysName)));
+    internal static SigningKeyValues From(OAuthOptions options) =>
+        new(options.PrivateKey?.Reveal(), options.NextKey?.Reveal(), options.PreviousKeys);
 
     internal SigningKeyValues Create() => (this with { Active = SigningKeys.Generate() }).Checked();
 
@@ -36,13 +34,11 @@ internal sealed record SigningKeyValues(string? Active, string? Next, IReadOnlyL
     internal IEnumerable<(string Name, string Value)> ChangesFrom(SigningKeyValues earlier) =>
         Variables().Except(earlier.Variables());
 
-    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
     private (string Name, string Value)[] Variables() =>
     [
-        (OAuthOptionsLoader.PrivateKeyName, Active ?? string.Empty),
-        (OAuthOptionsLoader.NextKeyName, Next ?? string.Empty),
-        (OAuthOptionsLoader.PreviousKeysName, string.Join(',', Previous)),
+        (OAuthOptions.PrivateKeyName, Active ?? string.Empty),
+        (OAuthOptions.NextKeyName, Next ?? string.Empty),
+        (OAuthOptions.PreviousKeysName, string.Join(',', Previous)),
     ];
 
     private SigningKeyValues Checked()

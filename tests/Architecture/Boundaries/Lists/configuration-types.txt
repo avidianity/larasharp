@@ -6,7 +6,6 @@
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions
 framework/Configuration/ApplicationOptionsBuilder.cs | ApplicationOptionsBuilder
 framework/Configuration/ArgonOptions.cs | ArgonOptions
-framework/Configuration/AuthOptions.cs | AuthOptions
 framework/Configuration/BcryptOptions.cs | BcryptOptions
 framework/Configuration/BroadcastEnvironmentReader.cs | BroadcastEnvironmentReader
 framework/Configuration/BroadcastOptions.cs | BroadcastOptions

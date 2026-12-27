@@ -46,6 +46,10 @@ Users sign in on the hostname of their tenant, and the access tokens also work o
 
 ## Configuration
 
+`OAuthOptions` reads the environment before the callback on `OAuthServiceProvider` runs.
+Use `config:show oauth` to inspect the variables with all signing keys hidden.
+The HTTP server requires a signing key, but `oauth:keys` can create the first one.
+
 - `OAUTH_ISSUER`: the public URL of the authorization server, without a trailing slash.
   It defaults to `APP_URL`.
 - `OAUTH_CONSENT_URL`: the frontend page that asks for consent.

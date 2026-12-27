@@ -1,7 +1,6 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
@@ -17,7 +16,14 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(JwtTelemetry.SourceName);
 
-        services.TryAddSingleton(ResolveOptions);
+        services.AddSettings<JwtOptions>();
+        services.TryAddSingleton<JwtOptions>();
+        if (services.HasSettings() && services.Settings<JwtOptions>().SigningKey is not null)
+        {
+            services.AddSettings<AuthOptions>();
+            if (services.Settings<AuthOptions>().Guard is null)
+                services.Replace(ServiceDescriptor.Singleton(new AuthOptions(JwtAuthGuard.GuardName)));
+        }
         services.TryAddSingleton<IJwtTokenService>(provider => new JwtTokenService(
             provider.GetRequiredService<JwtOptions>(),
             provider.GetService<TimeProvider>(),
@@ -38,14 +44,5 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
         {
             RevocationPlace = provider.GetService<JwtRevocationPlace>()?.Name,
         }));
-    }
-
-    private static JwtOptions ResolveOptions(IServiceProvider provider)
-    {
-        if (provider.GetService<ApplicationOptions>() is { } appOptions)
-            return JwtOptionsLoader.Load(appOptions);
-        if (provider.GetService<IConfigRepository>() is { } config)
-            return JwtOptionsLoader.Load(config);
-        return new JwtOptions();
     }
 }

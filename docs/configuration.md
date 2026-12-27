@@ -81,8 +81,11 @@ An application changes the settings in a file under `config/`, before the provid
 config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
-Mail uses this form today.
-The other subsystems still have a property on the `config` object.
+Mail, authentication, JWT, OAuth and tenancy use package settings.
+Inject `AuthOptions`, `JwtOptions`, `OAuthOptions` or `TenancyOptions` to read the settings of an installed package.
+Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
+Run `config:show auth` to see the guard and JWT settings together.
+Use `env.SecretList` for comma-separated secrets such as previous signing keys.
 
 ## Encrypted environment files
 

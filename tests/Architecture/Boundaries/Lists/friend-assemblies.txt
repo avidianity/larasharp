@@ -16,7 +16,6 @@ Authentication.Jwt -> Larasharp.Tenancy.Cells
 Authorization -> Larasharp.Http
 Broadcasting -> Larasharp.Broadcasting.Redis
 Cache -> Larasharp.Testing
-Configuration -> Larasharp.Authentication.Jwt
 Configuration -> Larasharp.Cache
 Configuration -> Larasharp.Database
 Configuration -> Larasharp.Encryption
@@ -24,8 +23,6 @@ Configuration -> Larasharp.Framework
 Configuration -> Larasharp.Logging
 Configuration -> Larasharp.OAuth
 Configuration -> Larasharp.Queue.Redis
-Configuration -> Larasharp.Tenancy
-Configuration -> Larasharp.Tenancy.Cells
 Configuration -> Larasharp.Tenancy.Cells.Control
 Configuration -> Larasharp.Tenancy.Cells.Router
 Console -> Larasharp.Framework

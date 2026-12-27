@@ -11,7 +11,7 @@ public sealed class TenancyOptionsTests
     [Fact]
     public void DefaultsAreValid()
     {
-        var options = TenancyOptionsLoader.Load(null).Validated();
+        var options = new SettingsStore(new Dictionary<string, string>()).Get<TenancyOptions>().Validated();
         Assert.Equal((10, 300d, 5d), (options.DatabaseMaxPoolSize, options.DatabaseIdleTimeout.TotalSeconds, options.CacheLifetime.TotalSeconds));
         Assert.Null(options.Header);
         Assert.Empty(options.NormalizedCentralHosts);
@@ -108,7 +108,7 @@ public sealed class TenancyOptionsTests
         }
     }
 
-    private static TenancyOptions Load(Dictionary<string, string> values) => TenancyOptionsLoader.Load(Application(values));
+    private static TenancyOptions Load(Dictionary<string, string> values) => Application(values).Settings.Get<TenancyOptions>();
 
     private static ApplicationOptions Application(Dictionary<string, string> values)
     {

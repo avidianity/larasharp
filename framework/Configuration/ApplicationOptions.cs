@@ -26,7 +26,6 @@ public sealed class ApplicationOptions
         };
         Broadcast = values.ReadBroadcast();
         Hashing = values.ReadHashing();
-        Auth = values.ReadAuth();
         ValidateDatabase();
         if (Cache.Store == "redis" || Queue.Connection == "redis" || Broadcast.Default == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
@@ -64,7 +63,6 @@ public sealed class ApplicationOptions
         Storage = builder.Storage;
         Broadcast = builder.Broadcast;
         Hashing = builder.Hashing;
-        Auth = builder.Auth;
         ValidateDatabase();
         RedisConnection = builder.RedisConnection;
         AzureConnection = builder.AzureConnection;
@@ -167,7 +165,6 @@ public sealed class ApplicationOptions
     public StorageOptions Storage { get; }
     public BroadcastOptions Broadcast { get; }
     public HashingOptions Hashing { get; }
-    public AuthOptions Auth { get; }
     public string NotificationTransport { get; }
     public LogOptions Log { get; }
     public RateLimitOptions RateLimits { get; }

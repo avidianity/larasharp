@@ -7,16 +7,16 @@ using Larasharp.Framework.Tenancy.Exceptions;
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>The settings of the control tool. They come from its own environment, or from the file <c>.env</c> in its folder.</summary>
-internal sealed class ControlSettings
+internal sealed record ControlSettings
 {
-    private readonly IReadOnlyDictionary<string, string> values;
+    private readonly Env env;
 
     private ControlSettings(IReadOnlyDictionary<string, string> values, PostgresConnectionOptions central)
     {
-        this.values = values;
+        env = new Env(values);
         Central = central;
-        Servers = DatabaseServers.Read(values, central);
-        Tenancy = ReadTenancy(values);
+        Servers = DatabaseServers.Read(env, values.Keys, central);
+        Tenancy = ReadTenancy(env);
     }
 
     /// <summary>Gets the login for the central database. It may create logins and databases. SQL on it must name every schema except <c>pg_catalog</c>.</summary>
@@ -47,7 +47,7 @@ internal sealed class ControlSettings
 
     /// <summary>Finds a secret of one part, such as the password of a login. Never write it to a table or to the output.</summary>
     internal Secret? FindSecret(string name) =>
-        values.TryGetValue(name, out var value) && value.Length > 0 ? new Secret(value) : null;
+        env.OptionalSecret(name);
 
     /// <summary>Gets the password that the operator chose for the database login of a cell.</summary>
     /// <exception cref="TenancyException">The setting is missing.</exception>
@@ -58,11 +58,11 @@ internal sealed class ControlSettings
         return FindSecret(name) ?? throw new TenancyException($"The password for the database login of cell '{cell}' is missing. Set {name}.");
     }
 
-    private static TenancyOptions ReadTenancy(IReadOnlyDictionary<string, string> values)
+    private static TenancyOptions ReadTenancy(Env env)
     {
         try
         {
-            return TenancyOptionsLoader.From(values).Validated();
+            return TenancyOptions.Read(env).Validated();
         }
         catch (InvalidDataException error)
         {

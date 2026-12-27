@@ -66,6 +66,11 @@ public sealed class Env
         return new Secret(value);
     }
 
+    /// <summary>Reads comma-separated secrets without recording any part of the list for display.</summary>
+    public IReadOnlyList<Secret> SecretList(string key, bool keepEmpty = false) =>
+        OptionalSecret(key)?.Reveal().Split(',', StringSplitOptions.TrimEntries | (keepEmpty ? StringSplitOptions.None : StringSplitOptions.RemoveEmptyEntries))
+            .Select(static value => new Secret(value)).ToArray() ?? [];
+
     public Uri Uri(string key, Uri defaultValue) => OptionalUri(key) ?? defaultValue;
 
     public Uri? OptionalUri(string key, Uri? defaultValue = null)

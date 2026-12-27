@@ -52,7 +52,8 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(TenancyTelemetry.SourceName);
-        services.AddSingleton(CreateOptions);
+        services.AddSettings<TenancyOptions>();
+        services.Replace(ServiceDescriptor.Singleton<TenancyOptions>(CreateOptions));
         services.TryAddSingleton(TimeProvider.System);
         RegisterTenant(services);
         RegisterDatabases(services);
@@ -62,7 +63,9 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
 
     private TenancyOptions CreateOptions(IServiceProvider provider)
     {
-        var options = TenancyOptionsLoader.Load(provider.GetService<ApplicationOptions>());
+        var store = provider.GetService<SettingsStore>() ?? provider.GetService<ApplicationOptions>()?.Settings;
+        var settings = store?.Get<TenancyOptions>() ?? new TenancyOptions();
+        var options = settings with { CentralHosts = [.. settings.CentralHosts], SharedHosts = [.. settings.SharedHosts] };
         configure?.Invoke(options);
         return options.Validated();
     }

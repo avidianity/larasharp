@@ -22,15 +22,15 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
 
         services.AddHttpContextAccessor();
         services.TryAddSingleton<AuthGuardRegistry>();
-        services.TryAddSingleton(provider =>
-            provider.GetService<ApplicationOptions>()?.Auth ?? ResolveDefaultOptions(provider));
+        services.AddSettings<AuthOptions>();
+        services.TryAddSingleton(ResolveDefaultOptions);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthGuard, NullAuthGuard>());
         services.TryAddScoped<ITokenRevocationStore>(provider =>
             provider.GetService<CacheStore>() is { } cache
                 ? new CacheTokenRevocationStore(cache)
                 : new NullTokenRevocationStore());
         services.TryAddScoped<IAuthManager>(provider => new AuthManager(
-            provider.GetRequiredService<AuthOptions>().Default,
+            provider.GetRequiredService<AuthOptions>().Guard ?? NullAuthGuard.GuardName,
             provider.GetServices<IAuthGuard>(),
             provider.GetRequiredService<AuthGuardRegistry>(),
             provider,

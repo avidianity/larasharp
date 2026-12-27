@@ -52,7 +52,8 @@ internal sealed class OAuthKeysCommand(IHostEnvironment environment, Application
     /// <summary>Prints the changed values for a secret manager. This is the only place that prints a private key.</summary>
     private int Show(ConsoleOutput output, string step)
     {
-        var current = SigningKeyValues.Read(name => application.Raw.GetValueOrDefault(name));
+        var options = application.Settings.Get<OAuthOptions>();
+        var current = SigningKeyValues.From(options);
         foreach (var (name, value) in Apply(current, step).ChangesFrom(current))
             output.Line($"{name}={value}");
         return CommandExitCodes.Success;

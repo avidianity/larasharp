@@ -9,15 +9,12 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="dotenv.net" />
-    <InternalsVisibleTo Include="Larasharp.Authentication.Jwt" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Database" />
     <InternalsVisibleTo Include="Larasharp.Encryption" />
     <InternalsVisibleTo Include="Larasharp.Logging" />
     <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Queue.Redis" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
     <InternalsVisibleTo Include="Larasharp.Framework" />

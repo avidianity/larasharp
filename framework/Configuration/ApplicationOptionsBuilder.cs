@@ -21,7 +21,6 @@ public sealed class ApplicationOptionsBuilder
         Storage = source.Storage;
         Broadcast = source.Broadcast;
         Hashing = source.Hashing;
-        Auth = source.Auth;
         NotificationTransport = source.NotificationTransport;
         Log = source.Log;
         RateLimits = source.RateLimits;
@@ -49,7 +48,6 @@ public sealed class ApplicationOptionsBuilder
     public StorageOptions Storage { get; set; }
     public BroadcastOptions Broadcast { get; set; }
     public HashingOptions Hashing { get; set; }
-    public AuthOptions Auth { get; set; }
     public string NotificationTransport { get; set; }
     public LogOptions Log { get; set; }
     public RateLimitOptions RateLimits { get; set; }

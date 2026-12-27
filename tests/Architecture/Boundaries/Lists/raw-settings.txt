@@ -3,9 +3,6 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Authentication.Jwt/JwtOptionsLoader.cs | ReadNonNegativeInt | TryParse
-framework/Authentication.Jwt/JwtOptionsLoader.cs | ReadPositiveInt | TryParse
-framework/Authentication.Jwt/JwtOptionsLoader.cs | ReadPreviousKeys | Split
 framework/Configuration/ConfigRepository.cs | Array | Split
 framework/Configuration/ConfigRepository.cs | Boolean | TryParse
 framework/Configuration/ConfigRepository.cs | Enum | >
@@ -19,7 +16,3 @@ framework/Configuration/EnvironmentValues.cs | NonNegativeNumber | TryParse
 framework/Configuration/EnvironmentValues.cs | Number | TryParse
 framework/Configuration/EnvironmentValues.cs | OptionalList | Split
 framework/Configuration/EnvironmentValues.cs | ReadLogging | Split
-framework/OAuth/OAuthOptionsLoader.cs | SplitKeys | Split
-framework/Tenancy.Cells/Cells/KeyFingerprints.cs | OAuthKeys | Split
-framework/Tenancy/TenancyOptionsLoader.cs | ReadInt | TryParse
-framework/Tenancy/TenancyOptionsLoader.cs | ReadList | Split

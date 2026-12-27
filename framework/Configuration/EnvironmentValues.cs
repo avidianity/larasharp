@@ -73,41 +73,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);
 
-    private static readonly string[] JwtDisplayKeys =
-    [
-        "JWT_ALGORITHM",
-        "JWT_SECRET",
-        "JWT_PREVIOUS_SECRETS",
-        "JWT_PRIVATE_KEY",
-        "JWT_PUBLIC_KEY",
-        "JWT_KEY_ID",
-        "JWT_ISSUER",
-        "JWT_AUDIENCE",
-        "JWT_TTL_MINUTES",
-        "JWT_REFRESH_TTL_MINUTES",
-        "JWT_LEEWAY_SECONDS",
-        "JWT_COOKIE_NAME",
-    ];
-
-    internal AuthOptions ReadAuth()
-    {
-        foreach (var key in JwtDisplayKeys)
-        {
-            if (Has(key))
-                _ = Get(key);
-        }
-
-        if (Has("AUTH_GUARD"))
-        {
-            var guard = Get("AUTH_GUARD");
-            if (!DriverName.IsValid(guard))
-                throw new InvalidDataException("AUTH_GUARD");
-            return new AuthOptions(guard);
-        }
-
-        return new AuthOptions(Has("JWT_SECRET") || Has("JWT_PRIVATE_KEY") || Has("JWT_PUBLIC_KEY") ? "jwt" : "null");
-    }
-
     internal string NotificationTransport() => Has("NOTIFICATION_TRANSPORT")
         ? Get("NOTIFICATION_TRANSPORT") : OptionalString("MAIL_MAILER") == "array" ? "array" : "log";
 
