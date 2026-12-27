@@ -43,13 +43,12 @@ public static class AtomicStoreExtensions
             .DefaultIfEmpty(StoreReach.Process)
             .Max();
         var available = services.GetServices<AtomicStoreCandidate>()
-            .Where(candidate => candidate.Reach(services) is not null)
             .OrderBy(candidate => candidate.Order)
             .ToArray();
 
         // A shared queue without a shared lock store still starts, so the store that reaches furthest is the best that is left.
         var chosen = available.FirstOrDefault(candidate => candidate.Reach(services) >= needed)
-            ?? available.MaxBy(candidate => candidate.Reach(services))
+            ?? available.Where(candidate => candidate.Reach(services) is not null).MaxBy(candidate => candidate.Reach(services))
             ?? throw new InvalidOperationException("No package offers a lock store for this application.");
         return chosen.Create(services);
     }

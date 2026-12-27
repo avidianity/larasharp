@@ -52,6 +52,9 @@ HTTP request limits and idempotency claims share the cache connection pool and s
 PostgreSQL opens at most four connections in this pool, or fewer if the configured maximum is lower.
 Each HTTP cache operation has a two-second cancellation deadline, including time spent waiting for a connection.
 The array and null stores keep HTTP limits and claims in memory.
+Queue locks, counters and restart signals can use the configured cache when it reaches every queue worker.
+These keys share the application name and environment across instances.
+Database-backed locks use the logged `cache_locks` table and survive `cache:clear`.
 Schedule `cache:prune` hourly to remove expired rows from both tables.
 
 The Redis store requires Redis 7.4 or newer with hash field expiration and scripting.

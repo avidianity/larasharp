@@ -142,6 +142,10 @@ public sealed class CacheContractTests
         Assert.Equal("p", await query.ExecuteScalarAsync(Token).ConfigureAwait(true));
     }, Token);
 
+    internal static DatabaseManager FileDatabase(string path) => new(
+        new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
+        new SqliteConnectionOptions("default", path));
+
     [Fact]
     public async Task SeparateFilesInheritPrivateMode()
     {
@@ -154,9 +158,7 @@ public sealed class CacheContractTests
             File.WriteAllBytes(path, []);
             var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             File.SetUnixFileMode(path, mode);
-            var databases = new DatabaseManager(
-                new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
-                new SqliteConnectionOptions("default", path));
+            var databases = FileDatabase(path);
             await using var lifetime = databases.ConfigureAwait(true);
             var files = CentralPostgres.CreateFiles(databases);
             await using var filesLifetime = files.ConfigureAwait(true);

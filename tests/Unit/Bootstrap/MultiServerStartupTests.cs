@@ -135,7 +135,7 @@ public sealed class MultiServerStartupTests : IDisposable
     [InlineData("throttle", "RATE_LIMIT_PER_MINUTE", "MemoryThrottleStore")]
     [InlineData("idempotency", "HTTP_IDEMPOTENCY", "MemoryIdempotencyClaimStore")]
     [InlineData("maintenance", "MAINTENANCE_DRIVER", "FileMaintenanceMode")]
-    [InlineData("atomics", "IAtomicStore", "MemoryAtomicStore")]
+    [InlineData("atomics", "IAtomicStore", "CacheAtomicStore")]
     public async Task RefusesInMemoryOrFileStoreAlone(string omit, string expectedSetting, string expectedType)
     {
         WriteEnv(MultiServerBaseEnv());
@@ -441,6 +441,9 @@ public sealed class MultiServerStartupTests : IDisposable
             services.AddSingleton<IMaintenanceMode>(new SharedMaintenanceMode());
         if (includeAtomics)
             services.AddSingleton<IAtomicStore>(new SharedAtomicStore());
+        else
+            services.AddSingleton<IAtomicStore>(provider => new CacheAtomicStore(
+                provider.GetRequiredKeyedService<ICacheDriver>("array"), TimeProvider.System, "test"));
     }
 
     private sealed class ExtraServicesProvider(Action<IServiceCollection> configure) : IServiceProviderModule

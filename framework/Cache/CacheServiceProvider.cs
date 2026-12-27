@@ -27,6 +27,10 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
                 provider.GetService<TimeProvider>() ?? provider.GetService<Clock>(),
                 provider.GetService<IMeterFactory>()));
         services.TryAddKeyedSingleton<ICacheDriver, NullCache>("null");
+        services.AddAtomicStore(new AtomicStoreCandidate(3, ConfiguredReach, provider =>
+            CreateAtomics(provider, DefaultDriver(provider))));
+        services.AddAtomicStore(new AtomicStoreCandidate(6, _ => StoreReach.Process, provider =>
+            CreateAtomics(provider, provider.GetRequiredKeyedService<ICacheDriver>("array"))));
         services.AddTransient(provider => new DriverHealthCheck<ICacheDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();
@@ -48,6 +52,20 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         Task.CompletedTask;
+
+    private static StoreReach? ConfiguredReach(IServiceProvider provider)
+    {
+        if (provider.GetService<ApplicationOptions>() is not { } options)
+            return null;
+        var driver = provider.GetKeyedService<ICacheDriver>(options.Cache.Store);
+        return driver is ArrayCache or NullCache ? null : driver?.Reach;
+    }
+
+    private static CacheAtomicStore CreateAtomics(IServiceProvider provider, ICacheDriver driver)
+    {
+        var app = provider.GetService<ApplicationOptions>()?.App;
+        return new CacheAtomicStore(driver, provider.GetService<TimeProvider>() ?? TimeProvider.System, $"{app?.Name}:{app?.Environment}");
+    }
 
     private static ICacheDriver DefaultDriver(IServiceProvider services) =>
         services.GetRequiredKeyedService<ICacheDriver>(services.GetRequiredService<ApplicationOptions>().Cache.Store);
