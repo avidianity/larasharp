@@ -96,6 +96,7 @@ A tenant is held while a move brings it to another cell.
 - A job of a held tenant waits, and loses no attempt.
 - A scheduled task with `PerTenant()` that was due while its tenant was held runs once after the move, in the new cell.
   A task that the application no longer has is deleted one day after it was due.
+  A task that is due while the central database does not answer does not run, and nothing repeats it later.
 - WebSocket connections of the tenant close, and the clients connect again.
 - `tenant:run`, `tenant:migrate` and `tenant:db:seed` work only for the tenants of the cell.
 - `tenant:create` works only for a tenant that the central database already assigns to the cell.

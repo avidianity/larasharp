@@ -754,6 +754,7 @@ docker compose --profile '*' down --volumes
 - The central database and Redis serve all cells.
   When the central database does not answer, all tenants get errors: `500` in the first 15 seconds, and `503` after that.
   The cells continue by themselves when it is back.
+  A scheduled task that was due in the meantime is not repeated, so run an important one by hand.
 - [A cell can have its own PostgreSQL server](cells-control.md#settings) for the databases of its tenants.
 - Make backups of the central database and of the tenant databases.
 - Watch the deployment.

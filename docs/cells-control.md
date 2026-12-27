@@ -310,6 +310,9 @@ Then it does these steps:
 5. It opens the new database, and waits until the new cell and the routers know the change.
    After 30 seconds it opens the tenant anyway, and names each process that is late.
    Such a process refuses the tenant until it knows the change.
+   A router that was killed cannot remove its row from the central database.
+   So the move waits until this router has not answered for 30 seconds, and the tenant can stay closed for up to 30 seconds longer.
+   A router that stops with `SIGTERM` removes its row and costs no time.
    A process of the new cell that stops answering at this moment can make this wait up to 5 minutes long.
 
 A cell can switch to another version between two moves.
@@ -693,6 +696,7 @@ It then waits again.
 The command also fails when the new processes end before the last step.
 It then tells you to keep the old processes, and how to switch back.
 A router that no longer answers the central database needs no wait, because it refuses all requests until it has read the routes again.
+It counts as such a router 30 seconds after its last answer, so a router that was just killed can cost up to 30 seconds.
 
 You can stop the command at any time, and continue with the same command or with `operation:retry {id}`.
 `operation:cancel {id}` works only before the second step.
