@@ -159,14 +159,14 @@ public sealed class IsolationDriverMatrixTests
 
     private static IThrottleStore? CreateThrottle(Harness harness) => harness.Driver switch
     {
-        Harness.Database => new PostgresThrottleStore(new HttpPostgres(harness.DataSource!, "http:"), harness.Time),
+        Harness.Database => new PostgresThrottleStore(new HttpPostgres(harness.Central!.Files, "http:"), harness.Time),
         Harness.Redis => new RedisThrottleStore(new HttpRedis(harness.RedisDatabase!, harness.Schema + ":"), harness.Time),
         _ => null,
     };
 
     private static IIdempotencyClaimStore? CreateClaims(Harness harness) => harness.Driver switch
     {
-        Harness.Database => new PostgresIdempotencyClaimStore(new HttpPostgres(harness.DataSource!, "http:"), harness.Time, Ttl),
+        Harness.Database => new PostgresIdempotencyClaimStore(new HttpPostgres(harness.Central!.Files, "http:"), harness.Time, Ttl),
         Harness.Redis => new RedisIdempotencyClaimStore(new HttpRedis(harness.RedisDatabase!, harness.Schema + ":"), Ttl),
         _ => null,
     };

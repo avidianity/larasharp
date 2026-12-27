@@ -16,7 +16,6 @@ Bootstrap reaches StackExchange.Redis through Broadcasting.Redis
 Bootstrap reaches StackExchange.Redis through Cache.Redis
 Bootstrap reaches StackExchange.Redis through Queue.Redis
 Bootstrap reaches StackExchange.Redis through Redis
-Bootstrap uses Npgsql
 Bootstrap uses StackExchange.Redis
 Queue.Postgres uses Npgsql
 Tenancy uses Npgsql

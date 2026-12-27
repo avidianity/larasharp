@@ -180,8 +180,9 @@ public sealed class DriverProvidersTests
         await File.AppendAllTextAsync(fixture.PathName, "\nCACHE_STORE=database\nDB_PASSWORD=secret\n", TestContext.Current.CancellationToken);
         var options = ApplicationOptions.Load(fixture.PathName);
         var services = new ServiceCollection();
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
-        services.AddSingleton(dataSource);
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        central.AddTo(services);
         services.AddSingleton<TimeProvider>(new Clock());
         services.AddOptions<HttpOptions>();
         new BootstrapServiceProvider(options).Register(services);
@@ -189,7 +190,6 @@ public sealed class DriverProvidersTests
 
         Assert.IsType<PostgresThrottleStore>(provider.GetRequiredService<IThrottleStore>());
         Assert.IsType<PostgresIdempotencyClaimStore>(provider.GetRequiredService<IIdempotencyClaimStore>());
-        Assert.Throws<InvalidOperationException>(() => HttpPostgres.Sql("missing"));
     }
 
     private sealed class FakeTransaction(object? resource) : ITransactionContext

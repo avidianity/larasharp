@@ -118,10 +118,11 @@ public sealed class SharedHttpTests
     {
         var connection = Environment.GetEnvironmentVariable("DRIVER_POSTGRES");
         Assert.SkipWhen(string.IsNullOrEmpty(connection), "Requires disposable PostgreSQL");
-        await using var dataSource = NpgsqlDataSource.Create(connection);
+        var central = new CentralPostgres(connection);
+        await using var centralLifetime = central.ConfigureAwait(true);
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2031, 6, 1, 0, 0, 0, TimeSpan.Zero));
-        var postgres = new HttpPostgres(dataSource, $"http:test:{Guid.NewGuid():N}:");
+        var postgres = new HttpPostgres(central.Files, $"http:test:{Guid.NewGuid():N}:");
         var throttle = new PostgresThrottleStore(postgres, clock);
         var claims = new PostgresIdempotencyClaimStore(postgres, clock, TimeSpan.FromMinutes(1));
         var token = TestApi.Cancellation;
@@ -145,7 +146,7 @@ public sealed class SharedHttpTests
         }
         finally
         {
-            await ClearPostgresAsync(postgres).ConfigureAwait(true);
+            await ClearPostgresAsync(postgres, central.Source).ConfigureAwait(true);
         }
     }
 
@@ -157,13 +158,34 @@ public sealed class SharedHttpTests
         var token = TestApi.Cancellation;
         await TemplateDatabase.RunFreshAsync(connection!, async database =>
         {
-            var source = NpgsqlDataSource.Create(database);
-            await using (source.ConfigureAwait(true))
+            var central = new CentralPostgres(database);
+            await using (central.ConfigureAwait(true))
             {
                 await Task.WhenAll(Enumerable.Range(0, 8)
-                    .Select(_ => new HttpPostgres(source, "http:cold:").EnsureSchemaAsync(token))).ConfigureAwait(true);
+                    .Select(_ => new HttpPostgres(central.Files, "http:cold:").EnsureSchemaAsync(token))).ConfigureAwait(true);
             }
         }, token).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task PostgresStoresKeepWhatTheyWroteWhenTheCallerRollsBack()
+    {
+        var connection = Environment.GetEnvironmentVariable("DRIVER_POSTGRES");
+        Assert.SkipWhen(string.IsNullOrEmpty(connection), "Requires disposable PostgreSQL");
+        var token = TestApi.Cancellation;
+        var central = new CentralPostgres(connection!);
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var postgres = new HttpPostgres(central.Files, $"http:test:{Guid.NewGuid():N}:");
+        var throttle = new PostgresThrottleStore(postgres, TimeProvider.System);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => central.Databases.CentralConnection().TransactionAsync<bool>(async _ =>
+        {
+            await throttle.IncrementAsync("api", "caller", TimeSpan.FromMinutes(1), token).ConfigureAwait(false);
+            throw new InvalidOperationException("roll back");
+        }, cancellationToken: token)).ConfigureAwait(true);
+
+        var next = await throttle.IncrementAsync("api", "caller", TimeSpan.FromMinutes(1), token).ConfigureAwait(true);
+        Assert.Equal(2, next.Count);
+        await ClearPostgresAsync(postgres, central.Source).ConfigureAwait(true);
     }
 
     private static async Task<TimeSpan> RemainingTtlAsync(string store, WebApplication host, string key)
@@ -175,7 +197,7 @@ public sealed class SharedHttpTests
             return ttl.Value;
         }
         var postgres = host.Service<HttpPostgres>();
-        using var command = postgres.DataSource.CreateCommand(
+        using var command = host.Service<NpgsqlDataSource>().CreateCommand(
             "SELECT expires FROM framework.cache_entries WHERE scope = $1 AND key = $2");
         command.Parameters.AddWithValue(postgres.ClaimScope);
         command.Parameters.AddWithValue(key);
@@ -215,7 +237,7 @@ public sealed class SharedHttpTests
                     if (store == "redis")
                         await ClearRedisAsync(first.Service<ConnectionMultiplexer>(), config).ConfigureAwait(true);
                     else
-                        await ClearPostgresAsync(first.Service<HttpPostgres>()).ConfigureAwait(true);
+                        await ClearPostgresAsync(first.Service<HttpPostgres>(), first.Service<NpgsqlDataSource>()).ConfigureAwait(true);
                 }
             }
         }
@@ -253,9 +275,9 @@ public sealed class SharedHttpTests
             await redis.Database.KeyDeleteAsync(key).ConfigureAwait(true);
     }
 
-    private static async Task ClearPostgresAsync(HttpPostgres postgres)
+    private static async Task ClearPostgresAsync(HttpPostgres postgres, NpgsqlDataSource source)
     {
-        using var command = postgres.DataSource.CreateCommand(
+        using var command = source.CreateCommand(
             "DELETE FROM framework.cache_entries WHERE scope = $1 OR scope = $2");
         command.Parameters.AddWithValue(postgres.LimitScope);
         command.Parameters.AddWithValue(postgres.ClaimScope);

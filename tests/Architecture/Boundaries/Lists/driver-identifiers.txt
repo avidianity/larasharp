@@ -8,7 +8,6 @@ framework/Bootstrap/BootstrapServiceProvider.cs | AzureFilesystemServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | BcryptHashingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | HttpPostgres
 framework/Bootstrap/BootstrapServiceProvider.cs | HttpRedis
-framework/Bootstrap/BootstrapServiceProvider.cs | NpgsqlDataSource
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresCacheServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresDatabaseServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresIdempotencyClaimStore
@@ -28,8 +27,6 @@ framework/Bootstrap/Console/Commands/RuntimeCommands.cs | RedisException
 framework/Bootstrap/FrameworkProviders.cs | RedisServiceProvider
 framework/Bootstrap/Http/HttpPostgres.cs | HttpPostgres
 framework/Bootstrap/Http/HttpPostgres.cs | HttpRedis
-framework/Bootstrap/Http/HttpPostgres.cs | NpgsqlCommand
-framework/Bootstrap/Http/HttpPostgres.cs | NpgsqlDataSource
 framework/Bootstrap/Http/HttpRedis.cs | HttpRedis
 framework/Bootstrap/Http/PostgresIdempotencyClaimStore.cs | HttpPostgres
 framework/Bootstrap/Http/PostgresIdempotencyClaimStore.cs | HttpRedis

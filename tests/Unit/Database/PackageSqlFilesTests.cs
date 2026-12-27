@@ -1,8 +1,10 @@
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
+using Larasharp.Tests.Unit.Events;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -192,7 +194,12 @@ public sealed class PackageSqlFilesTests
     {
         var manager = Open();
         await using var managerLifetime = manager.ConfigureAwait(true);
-        var files = CentralPostgres.CreateFiles(manager);
+        var services = new ServiceCollection();
+        new BootstrapServiceProvider(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync")).Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var registered = provider.GetServices<PackageSql>().ToArray();
+        Assert.Contains(registered, static files => files.Package == "Larasharp.Queue.Postgres");
+        var files = new PackageSqlFiles(manager, registered);
         await using var filesLifetime = files.ConfigureAwait(true);
         files.Check();
     }

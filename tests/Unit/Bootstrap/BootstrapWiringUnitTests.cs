@@ -235,8 +235,7 @@ public sealed class BootstrapWiringUnitTests
         Assert.Equal(hashA, HttpRedis.Hash("tenant-alpha"));
         Assert.NotEqual(hashA, HttpRedis.Hash("tenant-beta"));
 
-        foreach (var name in ExpectedBootstrapSql)
-            Assert.False(string.IsNullOrWhiteSpace(HttpPostgres.Sql(name)));
+        Assert.Equal(ExpectedBootstrapSql.Order(StringComparer.Ordinal), HttpPostgres.Files.Single().ListQueries().Order(StringComparer.Ordinal));
 
         var builderOptions = new ApplicationBuilderOptions();
         Assert.Null(builderOptions.Options);

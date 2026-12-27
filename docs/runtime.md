@@ -39,6 +39,7 @@ The loader takes each value of the file as it is written, and does not expand va
 - `cache:prune` removes expired entries from the selected cache store.
   Schedule it hourly when using the database store to reclaim rows that are never read again.
 - `make:migration create_items` creates a timestamped SQL file under `database/migrations/<driver>`.
+- `migrations:publish` writes the migrations of the installed packages that the application does not have yet.
 - `migrate:status` lists batches and pending migrations.
 - `migrate` applies pending migrations.
 - `migrate:fresh` rebuilds the database and destroys existing data.

@@ -40,9 +40,9 @@ internal sealed class PostgresIdempotencyClaimStore(HttpPostgres postgres, TimeP
         var now = time.GetUtcNow();
         var expected = HttpIdempotencyCodec.Encode(owner, null);
         var completed = HttpIdempotencyCodec.Encode(owner, response);
-        using var command = postgres.CreateCommand("http_claim_complete",
-            postgres.ClaimScope, owner.Key, now.ToUnixTimeMilliseconds(), expected, completed, (now + lifetime).ToUnixTimeMilliseconds());
-        await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        await postgres.Sql.ExecuteAsync("http_claim_complete", CancellationToken.None,
+            ("scope", postgres.ClaimScope), ("key", owner.Key), ("now", now.ToUnixTimeMilliseconds()),
+            ("expected", expected), ("value", completed), ("until", (now + lifetime).ToUnixTimeMilliseconds())).ConfigureAwait(false);
     }
 
     public async Task AbandonAsync(IdempotencyOwner owner)
@@ -51,9 +51,9 @@ internal sealed class PostgresIdempotencyClaimStore(HttpPostgres postgres, TimeP
         await postgres.EnsureSchemaAsync(CancellationToken.None).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var expected = HttpIdempotencyCodec.Encode(owner, null);
-        using var command = postgres.CreateCommand("http_claim_abandon",
-            postgres.ClaimScope, owner.Key, now.ToUnixTimeMilliseconds(), expected, (now + lifetime).ToUnixTimeMilliseconds());
-        await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        await postgres.Sql.ExecuteAsync("http_claim_abandon", CancellationToken.None,
+            ("scope", postgres.ClaimScope), ("key", owner.Key), ("now", now.ToUnixTimeMilliseconds()),
+            ("expected", expected), ("until", (now + lifetime).ToUnixTimeMilliseconds())).ConfigureAwait(false);
     }
 
     public async Task ReleaseAsync(IdempotencyOwner owner)
@@ -62,22 +62,18 @@ internal sealed class PostgresIdempotencyClaimStore(HttpPostgres postgres, TimeP
         await postgres.EnsureSchemaAsync(CancellationToken.None).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var expected = HttpIdempotencyCodec.Encode(owner, null);
-        using var command = postgres.CreateCommand("http_claim_release",
-            postgres.ClaimScope, owner.Key, now.ToUnixTimeMilliseconds(), expected);
-        await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        await postgres.Sql.ExecuteAsync("http_claim_release", CancellationToken.None,
+            ("scope", postgres.ClaimScope), ("key", owner.Key), ("now", now.ToUnixTimeMilliseconds()), ("expected", expected)).ConfigureAwait(false);
     }
 
     private async Task<bool> TryClaimAsync(string key, long nowMs, string pending, long expiresMs, CancellationToken cancellationToken)
     {
-        using var command = postgres.CreateCommand("http_claim", postgres.ClaimScope, key, nowMs, pending, expiresMs);
-        var claimed = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-        return claimed is not null and not DBNull;
+        var claimed = await postgres.Sql.ListAsync("http_claim", static reader => reader.GetString(0), cancellationToken,
+            ("scope", postgres.ClaimScope), ("key", key), ("now", nowMs), ("value", pending), ("until", expiresMs)).ConfigureAwait(false);
+        return claimed.Count > 0;
     }
 
-    private async Task<string?> ReadClaimAsync(string key, long nowMs, CancellationToken cancellationToken)
-    {
-        using var command = postgres.CreateCommand("http_claim_get", postgres.ClaimScope, key, nowMs);
-        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-        return value is string text ? text : null;
-    }
+    private Task<string?> ReadClaimAsync(string key, long nowMs, CancellationToken cancellationToken) =>
+        postgres.Sql.FirstAsync("http_claim_get", static reader => reader.GetString(0), cancellationToken,
+            ("scope", postgres.ClaimScope), ("key", key), ("now", nowMs));
 }

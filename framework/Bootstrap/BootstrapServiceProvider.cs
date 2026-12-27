@@ -18,7 +18,6 @@ using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using StackExchange.Redis;
 
 namespace Larasharp.Framework.Bootstrap;
@@ -86,9 +85,11 @@ public sealed class BootstrapServiceProvider(
 
         if (options.DatabaseConfigured && options.Database.Driver == "pgsql" && options.Cache.Store == "database")
         {
+            foreach (var files in HttpPostgres.Files)
+                services.AddSingleton(files);
             RegisterHttpStores(
                 services,
-                provider => HttpPostgres.Create(options, provider.GetRequiredService<NpgsqlDataSource>()),
+                provider => HttpPostgres.Create(options, provider.GetRequiredService<PackageSqlFiles>()),
                 static (postgres, time) => new PostgresThrottleStore(postgres, time),
                 static (postgres, time, lifetime) => new PostgresIdempotencyClaimStore(postgres, time, lifetime));
         }

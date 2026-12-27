@@ -16,7 +16,6 @@ framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Tem
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #3
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #4
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #5
-framework/Bootstrap/Http/HttpPostgres.cs | Sql | pgsql
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
 framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | pgsql
