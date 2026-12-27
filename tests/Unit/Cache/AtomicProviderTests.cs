@@ -19,10 +19,10 @@ public sealed class AtomicProviderTests
     [Theory]
     [InlineData("redis", "pgsql", true, true, "queue", "array", "redis")]
     [InlineData("sync", "pgsql", true, true, "queue", "redis", "jobs")]
-    [InlineData("sync", "sqlite", true, true, "cache", "redis", "redis")]
+    [InlineData("sync", "sqlite", true, true, "cache", "redis", "jobs")]
     [InlineData("sync", "sqlite", true, true, "queue", "array", "redis")]
     [InlineData("sync", "sqlite", true, true, "queue", "custom", "custom")]
-    [InlineData("shared", "sqlite", true, true, "none", "database", "file")]
+    [InlineData("shared", "sqlite", true, true, "none", "database", "jobs")]
     [InlineData("shared", "sqlite", true, true, "cache", "array", "redis")]
     [InlineData("shared", "sqlite", true, false, "none", "custom", "custom")]
     [InlineData("sync", "none", false, false, "none", "custom", "custom")]
@@ -73,7 +73,7 @@ public sealed class AtomicProviderTests
             services.AddSingleton<PackageSqlFiles>();
         }
         if (jobs)
-            new PostgresQueueServiceProvider().Register(services);
+            new DatabaseQueueServiceProvider().Register(services);
         if (cacheDatabase)
             new DatabaseCacheServiceProvider().Register(services);
         var custom = new CustomCache();

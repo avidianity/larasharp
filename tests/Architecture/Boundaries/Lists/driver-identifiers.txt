@@ -7,9 +7,6 @@ framework/Bootstrap/BootstrapServiceProvider.cs | Argon2HashingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | AzureFilesystemServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | BcryptHashingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresDatabaseServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | PostgresIdempotencyClaimStore
-framework/Bootstrap/BootstrapServiceProvider.cs | PostgresThrottleStore
-framework/Bootstrap/BootstrapServiceProvider.cs | PostgresQueueServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PusherBroadcastingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisBroadcastingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisCacheServiceProvider
