@@ -12,7 +12,7 @@ The package holds the contracts and the shared logic only, and each database is 
 A driver package can also [register itself](architecture.md#installed-packages).
 Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
 `make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
-[Tenancy](tenancy.md) works with every driver that implements `IDatabaseServer`.
+[Tenancy](tenancy.md) works with every driver that implements `IDatabaseServer` and supplies its SQL files for `Larasharp.Tenancy`.
 The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
 There it also finds the values that code sets in `config.Database`, under names such as `DB_HOST`.
 Implement `FromOptions` as well to take these values without the limits that `ReadSettings` has for the environment.

@@ -77,9 +77,9 @@ Set these variables in `.env`:
 - `TENANCY_CACHE_MAX_ENTRIES`: the most lookups that one server remembers, 10000 by default.
 - `TENANCY_PAUSE_RETRY_AFTER_SECONDS`: the `Retry-After` value for a paused tenant, 30 by default.
 - `TENANCY_DB_PREFIX`: the text before the tenant code in the name of a new database, `tenant_` by default.
-- `TENANCY_DB_MAX_POOL_SIZE`: the most connections that one server opens to one PostgreSQL tenant database, 10 by default.
+- `TENANCY_DB_MAX_POOL_SIZE`: the most connections that one server opens to one tenant database, 10 by default.
 - `TENANCY_DB_IDLE_SECONDS`: how long the connection pool of an unused tenant stays open, 300 by default.
-- `TENANCY_DB_HOST`, `TENANCY_DB_PORT`, `TENANCY_DB_USERNAME` and `TENANCY_DB_PASSWORD`: the PostgreSQL server of the tenant databases.
+- `TENANCY_DB_HOST`, `TENANCY_DB_PORT`, `TENANCY_DB_USERNAME` and `TENANCY_DB_PASSWORD`: the database server of the tenant databases.
   Each one defaults to the value of the central connection.
   The application reads them at start, so restart it after a password change.
 - `TENANCY_SCHEDULE_PARALLELISM`: how many tenants one scheduler serves at the same time, 4 by default.
