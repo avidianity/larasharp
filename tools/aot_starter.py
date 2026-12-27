@@ -17,7 +17,7 @@ COMMANDS = (
     (("list",), "oauth:keys"),
     (("key:generate",), "Application key set"),
     (("migrate",), MIGRATION),
-    (("queue:failed",), "No failed-job store is configured."),
+    (("queue:failed",), "No failed jobs found."),
     (("oauth:keys",), "OAuth signing key written"),
 )
 
