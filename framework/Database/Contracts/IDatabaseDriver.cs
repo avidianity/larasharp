@@ -17,7 +17,8 @@ public interface IDatabaseDriver
     bool FailedStatementAbortsTransaction { get; }
 
     /// <summary>Gets a query with the schema and the name of each table, without the tables of the database itself.</summary>
-    SqlQuery ListTables { get; }
+    /// <remarks>Only the checks of the testing package need it. A driver without it fails such a check with an error that says so.</remarks>
+    SqlQuery ListTables => throw new NotSupportedException($"The database driver '{Name}' does not implement {nameof(ListTables)}.");
 
     /// <summary>Reads the settings of the driver. An error names the setting, and never shows a secret.</summary>
     /// <param name="env">The settings, such as <c>DB_DATABASE</c>.</param>
@@ -61,13 +62,28 @@ public interface IDatabaseDriver
     /// <remarks><see cref="DatabaseLookupQuery"/> has the parts that every driver needs.</remarks>
     Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken);
 
-    /// <summary>Gives a query that reads every row of a table with values that can be compared as text.</summary>
-    SqlQuery ReadAsText(string schema, string table);
+    /// <summary>Gives a query that reads every row of a table, so that the caller can turn the values into text and compare two reads.</summary>
+    /// <remarks>
+    /// The driver chooses the columns and their types: one column with the whole row, or every column as it is stored. The caller turns each value
+    /// into text itself. The same row gives the same values each time, but the rows have no fixed order, and the database can escape characters.
+    /// Only the checks of the testing package need it. A driver without it fails such a check with an error that says so.
+    /// </remarks>
+    SqlQuery ReadAsText(string schema, string table) =>
+        throw new NotSupportedException($"The database driver '{Name}' does not implement {nameof(ReadAsText)}.");
 
     /// <summary>Tells why the type cannot hold the values of a result column, or returns null when it can.</summary>
     /// <param name="column">The column, as the database describes it.</param>
     /// <param name="expected">The type to check, or null to check only whether the database describes the column.</param>
-    string? ColumnProblem(DbColumn column, Type? expected);
+    /// <remarks>
+    /// Without an answer of the driver, only the exact type fits. That can refuse a type that the driver could read, but it never accepts a wrong one.
+    /// </remarks>
+    string? ColumnProblem(DbColumn column, Type? expected)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        if (column.DataType is not { } actual)
+            return $"The database driver '{Name}' does not report a type for column '{column.ColumnName}'.";
+        return expected is null || actual == expected ? null : $"Column '{column.ColumnName}' expected {expected.Name}, got {actual.Name}.";
+    }
 
     Task ApplySessionContextAsync(
         DbConnection connection,

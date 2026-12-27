@@ -3,10 +3,13 @@ using System.Text.RegularExpressions;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>The parts of <see cref="IDatabaseDriver.ExistsAsync"/> that are the same for every database.</summary>
+/// <summary>The parts of <see cref="IDatabaseDriver.ExistsAsync"/> that most databases have in common. A driver does not have to use them.</summary>
 public static partial class DatabaseLookupQuery
 {
     /// <summary>Builds the query of a lookup. It refuses a name of a table or column that is more than a plain name.</summary>
+    /// <remarks>
+    /// The query has the form <c>SELECT EXISTS (...)</c>. A driver for a database that refuses this form, such as SQL Server, writes its own query.
+    /// </remarks>
     /// <param name="lookup">The lookup.</param>
     /// <param name="matchValue">Compares the column of the lookup with its value.</param>
     /// <param name="matchFilter">Compares the column of a filter with its value, which is never null.</param>
@@ -39,11 +42,15 @@ public static partial class DatabaseLookupQuery
         return HasNul(lookup.Value) || lookup.Filters.Any(static filter => HasNul(filter.Value));
     }
 
-    /// <summary>Runs the query. Inside a transaction it uses a savepoint, so that a failure does not end the transaction of the caller.</summary>
+    /// <summary>
+    /// Runs the query, so that a failure does not end the transaction of the caller. It uses a savepoint only for a driver with
+    /// <see cref="IDatabaseDriver.FailedStatementAbortsTransaction"/>. Every other database keeps the transaction, and may not have savepoints.
+    /// </summary>
     public static Task<bool> RunAsync(IDatabaseConnection connection, SqlQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return DatabaseTransaction.Current is { } active && ReferenceEquals(active.DataSource, connection.WriteSource)
+        return connection.Driver.FailedStatementAbortsTransaction
+            && DatabaseTransaction.Current is { } active && ReferenceEquals(active.DataSource, connection.WriteSource)
             ? connection.TransactionAsync(_ => connection.ScalarAsync<bool>(query, cancellationToken), cancellationToken: cancellationToken)
             : connection.ScalarAsync<bool>(query, cancellationToken);
     }

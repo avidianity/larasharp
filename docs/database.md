@@ -5,15 +5,20 @@ The package holds the contracts and the shared logic only, and each database is 
 
 - `Larasharp.Database.Postgres` supports PostgreSQL 19 through `Npgsql` as the `"pgsql"` driver.
   It also registers `NpgsqlDataSource` for the central connection.
-  An installed package [registers itself](architecture.md#installed-packages).
 - `Larasharp.Database.Sqlite` supports SQLite through `Microsoft.Data.Sqlite` as the `"sqlite"` driver.
 
-`Larasharp.Framework` includes both for now.
+`Larasharp.Framework` includes and registers both for now, so an application does nothing for them.
+A driver package can also [register itself](architecture.md#installed-packages).
 Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
-`make:migration`, `migrate` and the tenant databases then work with the new driver, because they ask the driver and never compare its name.
+`make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
+[Tenancy](tenancy.md) supports only PostgreSQL and SQLite today.
 The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
-It also answers questions about its database, such as `ExistsAsync` and `ListTables`.
+It also answers questions about its database, such as `ExistsAsync` for the validation rules `exists` and `unique`.
+`ListTables`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.
+Implement `DescribeFailure` too, so that a failed migration shows the reason.
+Without it, the console shows only `Runtime command failed. Check configuration, permissions and service availability.`
+Its text must not contain file paths or connection details.
 A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 
 ## Configuration
