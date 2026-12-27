@@ -37,11 +37,43 @@ public sealed class ServeWebSocketCredentialsTests
             .CreateConsole(root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
-        var exitCode = await kernel.RunAsync(["serve", "--urls=http://127.0.0.1:0"], output, error, input: null, Token);
+        var exitCode = await kernel.RunAsync(["serve", "--urls=http://127.0.0.1:0"], output, error, input: null, timeout.Token);
 
         Assert.NotEqual(0, exitCode);
         Assert.Contains(expectedSetting, error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ServeStartsInProductionWithLogConnectionAndNoWebSocketEndpoint()
+    {
+        using var fixture = new Fixture();
+        await WriteNonLocalEnvAsync(fixture.PathName, "production", "log", extra: "DB_CONNECTION=sqlite\nDB_DATABASE=:memory:\n");
+        var root = Path.GetDirectoryName(fixture.PathName)!;
+        var started = false;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var kernel = ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithPackages(Packages.All)
+            .WithRouting(api: web =>
+            {
+                web.MapControllers();
+                web.Lifetime.ApplicationStarted.Register(() =>
+                {
+                    started = true;
+                    timeout.Cancel();
+                });
+            })
+            .CreateConsole(root);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+        var exitCode = await kernel.RunAsync(["serve", "--urls=http://127.0.0.1:0"], output, error, input: null, timeout.Token);
+
+        Assert.True(started, error.ToString());
+        Assert.Equal(0, exitCode);
     }
 
     private static async Task WriteNonLocalEnvAsync(string envPath, string environment, string connection, string extra)

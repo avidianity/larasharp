@@ -8,9 +8,9 @@ namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
 internal sealed class HostCommands(ApplicationDefinition definition, string root)
 {
-    internal async Task Serve(Arguments arguments, TextWriter output)
+    internal async Task<int> Serve(ConsoleContext context)
     {
-        var urls = arguments.Get("urls");
+        var urls = context.Arguments.Get("urls");
         try
         {
             // The command prints startup failures. Keep the health checks visible and avoid the host's duplicate stack trace.
@@ -32,9 +32,10 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
             };
             var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
             await using var lifetime = app.ConfigureAwait(false);
-            await app.StartAsync().ConfigureAwait(false);
+            await app.StartAsync(context.CancellationToken).ConfigureAwait(false);
             started = true;
-            await app.WaitForShutdownAsync().ConfigureAwait(false);
+            await app.WaitForShutdownAsync(context.CancellationToken).ConfigureAwait(false);
+            return CommandExitCodes.Success;
         }
         catch (Exception error) when (error is FormatException or InvalidOperationException)
         {

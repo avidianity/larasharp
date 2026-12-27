@@ -11,6 +11,7 @@ Set `OTEL_ENABLED=true` to export traces and metrics to `OTEL_EXPORTER_OTLP_ENDP
 
 > Breaking change: `telemetry.enabled` is no longer seeded into `IConfigRepository`.
 > Read `TelemetryOptions` from dependency injection and customize it with `SettingsStore.Change<TelemetryOptions>`.
+
 Set `LOG_CHANNEL=otel` (or include `otel` in `LOG_STACK`) to route structured application logs through `TelemetryProvider.Logger`.
 When `OTEL_ENABLED=false`, traces and metrics are disabled and the OTLP log exporter initializes lazily only if `TelemetryProvider.Logger` is accessed.
 
@@ -67,6 +68,8 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 `JobPayload` carries optional W3C `TraceParent` and `TraceState` properties that serialize only when present for backward compatibility with older payloads.
 When a job is packaged and pushed onto a connection, `QueueManager` starts a `Producer` span on `Larasharp.Queue` and records the active W3C trace context on the payload.
 When a worker or sync driver runs the job, `JobRunner` parses `TraceParent` and `TraceState` with `ActivityContext.TryParse` and starts a `Consumer` span parented to the dispatch context so distributed traces stay linked across asynchronous queue boundaries.
+A job without a trace parent and a scheduled task each start a new root trace instead of inheriting the outer worker or scheduler command span.
+A job dispatched by a scheduled task continues the trace of that task.
 
 ## Customizing telemetry
 

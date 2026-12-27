@@ -41,7 +41,7 @@ Environment variables:
 ```env
 BROADCAST_CONNECTION=websocket
 BROADCAST_WEBSOCKET_PATH=/app/{key}
-BROADCAST_WEBSOCKET_KEY=larasharp-key
+BROADCAST_WEBSOCKET_KEY=your-app-key
 BROADCAST_WEBSOCKET_SECRET=replace-with-a-random-secret
 BROADCAST_ENCRYPTION_MASTER_KEY=base64-encoded-32-byte-master-key
 ```
