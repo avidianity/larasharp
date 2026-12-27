@@ -11,9 +11,13 @@ public sealed record SqliteConnectionOptions(string Name, string Database) : Dat
     internal string? ModeSource { get; init; }
 
     internal const string DriverName = "sqlite";
+    internal static readonly string DefaultDatabaseDirectory = Path.Combine("database", "tenants");
 
     /// <summary>Gets the folder for a path that is not absolute, or null for the current folder.</summary>
     public string? BasePath { get; init; }
+
+    /// <summary>Gets the folder for other databases such as tenants, relative to <see cref="BasePath"/>.</summary>
+    public string DatabaseDirectory { get; init; } = DefaultDatabaseDirectory;
 
     /// <summary>Gets a complete connection string, which is used in place of <see cref="Database"/>.</summary>
     public string? ConnectionString { get; init; }

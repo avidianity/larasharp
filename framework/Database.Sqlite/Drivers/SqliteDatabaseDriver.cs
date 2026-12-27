@@ -73,7 +73,11 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
     }
 
     /// <inheritdoc />
-    public bool IsMissingDatabase(Exception exception, string database) => SqliteServer.IsMissingDatabase(exception, database);
+    public bool IsMissingDatabase(Exception exception, string database)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return SqliteServer.IsMissingDatabase(exception, database);
+    }
 
     /// <inheritdoc />
     public string? ColumnProblem(DbColumn column, Type? expected) => SqliteColumns.Problem(column, expected);

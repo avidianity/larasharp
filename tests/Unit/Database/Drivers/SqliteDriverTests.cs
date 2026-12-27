@@ -18,9 +18,9 @@ public sealed class SqliteDriverTests
     public void ReadsItsSettings()
     {
         var options = Assert.IsType<SqliteConnectionOptions>(Read(
-            ("DB_DATABASE", "app.sqlite"), ("DB_JOURNAL_MODE", "delete"), ("DB_SYNCHRONOUS", "full"), ("DB_BUSY_TIMEOUT", "0"), ("DB_FOREIGN_KEYS", "false")));
+            ("DB_DATABASE", "app.sqlite"), ("DB_SQLITE_DIR", "storage/tenants"), ("DB_JOURNAL_MODE", "delete"), ("DB_SYNCHRONOUS", "full"), ("DB_BUSY_TIMEOUT", "0"), ("DB_FOREIGN_KEYS", "false")));
 
-        Assert.Equal(("reports", "sqlite", "app.sqlite", "/srv/app"), (options.Name, options.Driver, options.Database, options.BasePath));
+        Assert.Equal(("reports", "sqlite", "app.sqlite", "/srv/app", "storage/tenants"), (options.Name, options.Driver, options.Database, options.BasePath, options.DatabaseDirectory));
         Assert.Equal(("DELETE", "FULL", 0, false), (options.JournalMode, options.Synchronous, options.BusyTimeoutMilliseconds, options.ForeignKeys));
         Assert.False(options.HasReadReplica);
     }
@@ -72,6 +72,18 @@ public sealed class SqliteDriverTests
         var options = (SqliteConnectionOptions)Driver.ForDatabase(central, new DatabaseTarget("/srv/shop_1.sqlite"));
 
         Assert.Equal("Data Source=/srv/shop_1.sqlite;Foreign Keys=False", options.ConnectionString);
+    }
+
+    [Fact]
+    public void PlainDatabaseNameResolvesInsideDatabaseDirectory()
+    {
+        var central = new SqliteConnectionOptions("central", "app.sqlite") { BasePath = "/srv/app", DatabaseDirectory = "storage/tenants" };
+
+        var options = (SqliteConnectionOptions)Driver.ForDatabase(central, new DatabaseTarget("app_12"));
+
+        Assert.Equal(Path.Combine("/srv/app", "storage/tenants", "app_12.sqlite"), options.Database);
+        Assert.False(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'app_123.sqlite' does not exist."), "app_12"));
+        Assert.True(Driver.IsMissingDatabase(new FileNotFoundException("SQLite database file 'app_12.sqlite' does not exist."), "app_12"));
     }
 
     [Fact]

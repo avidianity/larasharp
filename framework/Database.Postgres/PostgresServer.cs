@@ -38,6 +38,7 @@ internal static class PostgresServer
         IDatabaseDriver driver, PostgresConnectionOptions central, DatabaseTarget target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
+        ArgumentException.ThrowIfNullOrWhiteSpace(target.Database);
         var options = ForDatabase(central, target with { Database = IsCentralServer(target) ? DatabaseOf(central) : MaintenanceDatabase, MaxPoolSize = 1 });
         // PostgreSQL refuses to create a database inside a transaction, so this never uses a connection of the caller.
         var server = new DatabaseConnection(options.Name, driver, driver.CreateDataSource(options));

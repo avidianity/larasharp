@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Microsoft.Data.Sqlite;
 
@@ -13,7 +14,7 @@ internal static class SqliteServer
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(target.Database);
-        return Open(central, target.Database);
+        return Open(central, PathOf(central, target.Database));
     }
 
     internal static void CreateIfMissing(SqliteConnectionOptions central, DatabaseTarget target)
@@ -52,9 +53,33 @@ internal static class SqliteServer
     /// <summary>Accepts the path of the file, and also its name without the extension.</summary>
     internal static bool IsMissingDatabase(Exception error, string database)
     {
+        if (error is not FileNotFoundException || string.IsNullOrWhiteSpace(database))
+            return false;
         var file = Path.GetFileName(database);
-        return error is FileNotFoundException
-            && (error.Message.Contains($"'{file}'", StringComparison.Ordinal) || error.Message.Contains($"'{file}{Extension}'", StringComparison.Ordinal));
+        var withExtension = file.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? file : file + Extension;
+        var parts = error.Message.Split('\'');
+        for (var index = 1; index < parts.Length; index += 2)
+        {
+            var name = Path.GetFileName(parts[index]);
+            if (string.Equals(name, file, StringComparison.Ordinal) || string.Equals(name, withExtension, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static string PathOf(SqliteConnectionOptions central, string database)
+    {
+        if (Path.IsPathRooted(database)
+            || database.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || database.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
+            || database.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+            return database;
+        if (string.IsNullOrWhiteSpace(central.DatabaseDirectory))
+            throw SettingsError.Of("DB_SQLITE_DIR", "must not be empty.");
+        var folder = Path.IsPathRooted(central.DatabaseDirectory) || string.IsNullOrWhiteSpace(central.BasePath)
+            ? central.DatabaseDirectory
+            : Path.Combine(central.BasePath, central.DatabaseDirectory);
+        return Path.Combine(folder, database + Extension);
     }
 
     private static SqliteConnectionOptions Open(SqliteConnectionOptions options, string database) => options with

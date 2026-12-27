@@ -1,6 +1,8 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
+using Npgsql;
+using System.Globalization;
 
 namespace Larasharp.Framework.Database;
 
@@ -43,6 +45,9 @@ public sealed record PostgresConnectionOptions(string Name, string Host, int Por
     /// <inheritdoc />
     public override bool HasReadReplica => !string.IsNullOrWhiteSpace(ReadConnectionString) || ReadHosts.Count > 0;
 
+    /// <inheritdoc />
+    public override string? Server => ServerOf();
+
     /// <summary>Uses a complete connection string.</summary>
     public static PostgresConnectionOptions FromConnectionString(
         string name, string connectionString, string? readConnectionString = null, bool sticky = true)
@@ -83,4 +88,12 @@ public sealed record PostgresConnectionOptions(string Name, string Host, int Por
     /// <summary>Gives the connection string for Npgsql. It contains the password.</summary>
     /// <param name="readOnly">True for the servers that answer reads.</param>
     public string BuildConnectionString(bool readOnly) => PostgresConnectionString.Build(this, readOnly);
+
+    private string? ServerOf()
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionString))
+            return string.IsNullOrWhiteSpace(Host) ? null : string.Create(CultureInfo.InvariantCulture, $"{Host}:{Port}");
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
+        return string.IsNullOrWhiteSpace(builder.Host) ? null : string.Create(CultureInfo.InvariantCulture, $"{builder.Host}:{builder.Port}");
+    }
 }

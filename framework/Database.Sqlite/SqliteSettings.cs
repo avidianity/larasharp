@@ -21,6 +21,7 @@ internal static class SqliteSettings
         return new SqliteConnectionOptions(connection, env.OptionalString("DB_DATABASE") ?? throw SettingsError.Missing("DB_DATABASE"))
         {
             BasePath = basePath,
+            DatabaseDirectory = env.String("DB_SQLITE_DIR", SqliteConnectionOptions.DefaultDatabaseDirectory),
             Sticky = env.Bool("DB_STICKY", true),
             ForeignKeys = env.Bool("DB_FOREIGN_KEYS", true),
             BusyTimeoutMilliseconds = Number(env, "DB_BUSY_TIMEOUT", LongestBusyTimeout),

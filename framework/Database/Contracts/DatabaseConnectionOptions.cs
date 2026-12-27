@@ -10,4 +10,7 @@ public abstract record DatabaseConnectionOptions(string Name, string Driver)
 
     /// <summary>Gets a value indicating whether reads go to another server than writes. A driver without read servers keeps false.</summary>
     public virtual bool HasReadReplica { get; }
+
+    /// <summary>Gets the address of the database server as <c>host:port</c>, or null when the driver has no server.</summary>
+    public virtual string? Server { get; }
 }
