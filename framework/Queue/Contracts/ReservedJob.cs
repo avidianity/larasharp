@@ -5,4 +5,7 @@ namespace Larasharp.Framework.Queue.Contracts;
 /// <param name="Raw">The stored form the driver needs to delete or release it.</param>
 /// <param name="Id">The driver's row ID, when it has one.</param>
 /// <param name="ReservedAt">When the reservation started.</param>
-public sealed record ReservedJob(JobPayload Payload, string Raw, long Id, DateTimeOffset ReservedAt);
+public sealed record ReservedJob(JobPayload Payload, string Raw, long Id, DateTimeOffset ReservedAt)
+{
+    internal long? ReservationTimestamp { get; init; }
+}

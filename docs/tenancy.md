@@ -370,6 +370,9 @@ The queue publishes a job of the same tenant after the tenant transaction commit
 When transactions of the tenant and of `ICentralDatabase` are nested, the job waits only for the innermost open one.
 A rollback of the outer transaction does not withdraw a job whose inner transaction has committed.
 A job of another tenant, or of the central application, does not wait for that transaction: the queue publishes it at once.
+On SQLite, a central write transaction can block a dispatch from a tenant scope that needs another central writer.
+If the transaction stays open past the busy timeout, the dispatch fails with `SQLite Error 5: 'database is locked'`.
+Commit the central write transaction before dispatching that job.
 A crash between the commit and the publication loses the job.
 
 ## Schedules

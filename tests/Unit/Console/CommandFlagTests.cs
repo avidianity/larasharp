@@ -26,6 +26,23 @@ public sealed class CommandFlagTests : IDisposable
     public void Dispose() => workspace.Delete(true);
 
     [Theory]
+    [InlineData("queue:failed")]
+    [InlineData("queue:restart")]
+    public async Task MissingQueueTablesNameTheRecoveryCommands(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        WriteEnvironment(isMultiServer: false);
+        await File.WriteAllBytesAsync(DatabaseFile, [], TestContext.Current.CancellationToken);
+        var (exit, error) = await RunAsync(command);
+        Assert.NotEqual(0, exit);
+        Assert.Contains("migrations:publish", error, StringComparison.Ordinal);
+        Assert.Contains("larasharp migrate", error, StringComparison.Ordinal);
+        Assert.Equal(0, (await RunAsync("migrations:publish")).ExitCode);
+        Assert.Equal(0, (await RunAsync("migrate")).ExitCode);
+        Assert.Equal(0, (await RunAsync(command)).ExitCode);
+    }
+
+    [Theory]
     [InlineData("config:show")]
     [InlineData("key:generate")]
     [InlineData("env:encrypt", "env:decrypt --force")]

@@ -92,7 +92,7 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
     private static TimeSpan Lifetime(ScheduledJob job)
     {
         if (job.RepeatSeconds is not null)
-            return TimeSpan.FromMinutes(2);
+            return TimeSpan.FromHours(1);
         return TimeSpan.FromHours(job.OneServer ? 1 : 2);
     }
 

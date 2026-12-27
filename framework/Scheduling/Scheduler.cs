@@ -159,6 +159,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         DateTimeOffset startedAt, DateTimeOffset minute, long? interruptBaseline, CancellationToken cancellationToken)
     {
         var time = queue.Runtime.Time;
+        await queue.Runtime.Atomics.PruneAsync(cancellationToken).ConfigureAwait(false);
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
         var runs = new List<ScheduleRun>(await RunDueAsync(minuteJobs, minute, cancellationToken).ConfigureAwait(false));
         var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();

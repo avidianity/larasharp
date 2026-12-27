@@ -16,6 +16,9 @@ public interface IDatabaseDriver
     /// <summary>Gets a value indicating whether a failed statement makes the whole transaction unusable.</summary>
     bool FailedStatementAbortsTransaction { get; }
 
+    /// <summary>Returns whether a statement referred to a missing table or schema.</summary>
+    bool IsMissingTable(DbException exception) => false;
+
     /// <summary>Gets a query with the schema and the name of each table, without the tables of the database itself.</summary>
     /// <remarks>Only the checks of the testing package need it. A driver without it fails such a check with an error that says so.</remarks>
     SqlQuery ListTables => throw new NotSupportedException($"The database driver '{Name}' does not implement {nameof(ListTables)}.");

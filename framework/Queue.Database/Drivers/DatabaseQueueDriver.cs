@@ -39,7 +39,7 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
     /// <inheritdoc />
     public bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) =>
         databases.CentralConnection().Driver.FailedStatementAbortsTransaction
-        && exception is DbException or OperationCanceledException
+        && exception is DbException or OperationCanceledException or Larasharp.Framework.Console.CommandFailedException { InnerException: DbException }
         && atomics is DatabaseAtomicStore locks
         && ReferenceEquals(DataSource, locks.DataSource)
         && ReferenceEquals(DataSource, transaction?.Resource);
@@ -116,7 +116,7 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
         var attempts = reader.GetInt32(3);
         var reservedAt = reader.Get<DateTimeOffset>(4);
         var payload = ParsePayload(raw, queue, attempts, reservedAt);
-        return new ReservedJob(payload, raw, id, reservedAt);
+        return new ReservedJob(payload, raw, id, reservedAt) { ReservationTimestamp = TimeProvider.System.GetTimestamp() };
     }
 
     private static JobPayload ParsePayload(string raw, string queue, int attempts, DateTimeOffset now)

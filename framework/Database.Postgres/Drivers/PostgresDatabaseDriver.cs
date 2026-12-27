@@ -16,6 +16,10 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
     public IDatabaseMigrationDialect Migrations => MigrationDialect;
 
     /// <inheritdoc />
+    public bool IsMissingTable(DbException exception) =>
+        exception is PostgresException { SqlState: PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InvalidSchemaName };
+
+    /// <inheritdoc />
     public bool FailedStatementAbortsTransaction => true;
 
     /// <inheritdoc />

@@ -75,6 +75,7 @@ public sealed class DatabaseQueueContractTests
         await RollBackAsync(manager.CentralConnection(), "rollback").ConfigureAwait(true);
         Assert.Equal(0, await driver.SizeAsync("default", Token).ConfigureAwait(true));
         Assert.True(await locks.LockAsync("rollback", "new", Lease, Token).ConfigureAwait(true));
+        await locks.UnlockAsync("rollback", "other", Token).ConfigureAwait(true);
         Assert.False(await locks.LockAsync("rollback", "other", Lease, Token).ConfigureAwait(true));
         await manager.CentralConnection().TransactionAsync(_ => driver.PushAsync(payload, TimeSpan.Zero, Token), cancellationToken: Token).ConfigureAwait(true);
         var results = await Task.WhenAll(ClaimAsync(dialect, location), ClaimAsync(dialect, location)).ConfigureAwait(true);
@@ -102,6 +103,7 @@ public sealed class DatabaseQueueContractTests
         await driver.ClearAsync("default", Token).ConfigureAwait(true);
         await manager.CentralConnection().TransactionAsync(async _ =>
         {
+            await manager.CentralConnection().ExecuteAsync(SqlQuery.Raw("select 1"), Token).ConfigureAwait(true);
             await Task.Delay(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
             await driver.PushAsync(payload, TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
         }, cancellationToken: Token).ConfigureAwait(true);

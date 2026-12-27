@@ -59,6 +59,8 @@ internal sealed class Harness : IAsyncDisposable
     {
         var command = source.CreateCommand("""
             update framework.jobs set available_at = available_at - @elapsed, reserved_at = reserved_at - @elapsed;
+            update framework.jobs set payload = jsonb_set(payload, '{retryUntil}', to_jsonb((payload->>'retryUntil')::timestamptz - @elapsed))
+            where payload ? 'retryUntil';
             update framework.job_atomics set expires_at = expires_at - @elapsed;
             """);
         await using (command.ConfigureAwait(true))

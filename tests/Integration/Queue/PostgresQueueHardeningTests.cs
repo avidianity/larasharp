@@ -257,7 +257,14 @@ public sealed class PostgresQueueHardeningTests
             await ExecuteAsync(harness, breakSql).ConfigureAwait(true);
             var worker = new Worker(queue, new WorkerOptions { Tries = 2 });
 
-            await Assert.ThrowsAsync<PostgresException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+            if (chain)
+                await Assert.ThrowsAsync<PostgresException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+            else
+            {
+                var missing = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+                Assert.Equal(PostgresErrorCodes.UndefinedTable, Assert.IsType<PostgresException>(missing.InnerException).SqlState);
+                Assert.Contains("larasharp migrate", missing.Message, StringComparison.Ordinal);
+            }
             Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
 
             await ExecuteAsync(harness, repairSql).ConfigureAwait(true);
@@ -300,11 +307,11 @@ public sealed class PostgresQueueHardeningTests
             await driver.PushAsync(delayed, TimeSpan.FromHours(1), Token).ConfigureAwait(true);
             await driver.PushAsync(first, TimeSpan.Zero, Token).ConfigureAwait(true);
             await driver.PushAsync(second, TimeSpan.Zero, Token).ConfigureAwait(true);
-            var retryAfter = TimeSpan.FromMilliseconds(100);
+            var retryAfter = TimeSpan.FromSeconds(30);
 
             Assert.Equal("first", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);
             await Task.Delay(110, Token).ConfigureAwait(true);
-            var reclaimed = await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
+            var reclaimed = await driver.PopAsync(["default"], TimeSpan.FromMilliseconds(100), Token).ConfigureAwait(true);
             Assert.Equal(("first", 2), (reclaimed!.Payload.Job, reclaimed.Payload.Attempts));
             Assert.Equal("second", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);
             Assert.Null(await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true));

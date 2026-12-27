@@ -88,7 +88,7 @@ internal sealed class JobRunner
             QueueTelemetry.MarkError(activity, refusal);
             return await FailAsync(reserved, connection, null, refusal, TimeSpan.Zero, cancellationToken, callsHook: admission.IsInScope).ConfigureAwait(false);
         }
-        if (Exhausted(payload, options, payload.Attempts - 1))
+        if (Exhausted(reserved, options, payload.Attempts - 1))
         {
             var exceeded = Exceeded(payload);
             QueueTelemetry.MarkError(activity, exceeded);
@@ -119,7 +119,7 @@ internal sealed class JobRunner
         {
             var context = new JobContext(
                 payload, connection.Name, Runtime, timeout.Token,
-                canRelease: true, isFinalAttempt: Exhausted(payload, options, payload.Attempts));
+                canRelease: true, isFinalAttempt: Exhausted(reserved, options, payload.Attempts));
             var attempt = Invoke(job, context);
             try
             {
@@ -199,7 +199,7 @@ internal sealed class JobRunner
             if (count.Value >= maxExceptions)
                 return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
         }
-        if (Exhausted(payload, options, payload.Attempts))
+        if (Exhausted(reserved, options, payload.Attempts))
             return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
         var backoff = payload.Backoff?.Select(seconds => TimeSpan.FromSeconds(seconds)).ToList() ?? [.. options.Backoff];
         var delay = backoff.Count == 0 ? TimeSpan.Zero : backoff[Math.Min(payload.Attempts, backoff.Count) - 1];
@@ -212,7 +212,7 @@ internal sealed class JobRunner
     {
         var payload = reserved.Payload;
         JobsLog.TimedOut(Runtime.Logger, payload.Job, payload.Id);
-        if (payload.FailOnTimeout || Exhausted(payload, options, payload.Attempts))
+        if (payload.FailOnTimeout || Exhausted(reserved, options, payload.Attempts))
         {
             var exception = new TimeoutException($"{payload.Job} has timed out.");
             await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
@@ -259,10 +259,16 @@ internal sealed class JobRunner
         return JobOutcome.Failed;
     }
 
-    private bool Exhausted(JobPayload payload, WorkerOptions options, int attempts)
+    private bool Exhausted(ReservedJob reserved, WorkerOptions options, int attempts)
     {
+        var payload = reserved.Payload;
         if (payload.RetryUntil is { } deadline)
-            return Runtime.Time.GetUtcNow() >= deadline;
+        {
+            var now = reserved.ReservationTimestamp is { } start
+                ? reserved.ReservedAt + TimeProvider.System.GetElapsedTime(start)
+                : Runtime.Time.GetUtcNow();
+            return now >= deadline;
+        }
         var tries = payload.MaxTries ?? options.Tries;
         return tries > 0 && attempts >= tries;
     }

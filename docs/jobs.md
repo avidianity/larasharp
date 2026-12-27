@@ -60,6 +60,11 @@ For a standalone queue, build a `QueueManager` from a `QueueSetup` that names co
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
+If the jobs migration is missing, run `larasharp migrations:publish` and then `larasharp migrate`.
+Publishing keeps existing migrations with the same name.
+If an older SQLite jobs migration lacks `job_atomics`, copy `database/migrations/sqlite/20260101000001_jobs.sql` from the current starter to a new timestamped migration such as `20270101000000_upgrade_jobs.sql`.
+Keep only the missing table and its index in the new migration and only the matching drop in its rollback.
+Run `larasharp migrate` before starting workers or using `queue:restart`.
 The SQL and Lua live as embedded files under `framework/Queue.Database/Sql` and `framework/Queue.Redis/Lua`.
 Queue operations use the central write connection and the database clock.
 PostgreSQL keeps the tables in the `framework` schema.
@@ -118,13 +123,13 @@ Call `AddToBatchAsync` to append additional jobs to an active, uncancelled, unfi
 Batches need an `IBatchStore` (`DatabaseBatchStore` in production or `QueueFake` in tests).
 Chains and batches require at least one job.
 The queue validates every job before publishing the first.
-When the PostgreSQL queue and batch store share a data source, the batch and its jobs commit together.
+When the database queue and batch store share a data source, the batch and its jobs commit together.
 With deferred dispatch, that transaction starts after the caller commits.
 Other drivers cannot roll back earlier deliveries if a later push fails.
 
 ## Transactions
 
-`DatabaseTransaction.RunAsync(dataSource, work, token)` opens an ambient PostgreSQL transaction.
+`DatabaseTransaction.RunAsync(dataSource, work, token)` opens an ambient database transaction.
 Inside it:
 
 - The `database` driver joins the transaction when both use the same data source instance.
@@ -161,7 +166,7 @@ The worker then stops with `WorkerStop.TimedOut`, and `JobCommands.WorkAsync` re
 
 The worker records failures through `IFailedJobStore` before deleting the reserved job.
 If recording fails, the reservation expires normally and another worker can claim the job.
-When both stores share a PostgreSQL data source, the failure record and deletion commit together.
+When both stores share a database connection, the failure record and deletion commit together.
 Implement `IQueueObserver` or enable `QueueMetrics` to observe job lifecycle transitions, durations, retries and failures.
 
 ## Middleware
@@ -178,7 +183,7 @@ They use the `IAtomicStore` of the application, from `Larasharp.Framework.Founda
 There is one store for all queue connections, and the framework chooses it in this order:
 
 1. Redis, when it is configured and `QUEUE_CONNECTION=redis`.
-2. The table `job_atomics`, when PostgreSQL is configured.
+2. The table `job_atomics`, when PostgreSQL or SQLite reaches all workers.
 3. Redis, when it is configured for any other use.
 4. The memory of the process.
 
@@ -310,8 +315,8 @@ No worker or scheduler loop runs inside the API process.
 
 ## Tests
 
-Tests under `tests/Integration/Queue` run the shared driver contract against PostgreSQL and Redis.
-They use a manual UTC clock and never sleep.
+Tests under `tests/Integration/Queue` run the shared driver contract against PostgreSQL, SQLite, the test dialect `acme` and Redis.
+They advance a manual clock for process time and use short real delays for database time.
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL server and `DRIVER_REDIS` to a disposable Redis server.
 Without them, the tests that need those servers are skipped.
 Each test uses its own PostgreSQL database and Redis key prefix and removes them afterward.

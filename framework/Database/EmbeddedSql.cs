@@ -120,7 +120,15 @@ public sealed class EmbeddedSql
                     command.Parameters.Add(parameter);
                 }
 
-                result = await run(command).ConfigureAwait(false);
+                try
+                {
+                    result = await run(command).ConfigureAwait(false);
+                }
+                catch (DbException error) when (driver.IsMissingTable(error) && files.ListMigrations().Any())
+                {
+                    throw new Larasharp.Framework.Console.CommandFailedException(
+                        $"A table for {files.Package} is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.", error);
+                }
             }
         }, cancellationToken).ConfigureAwait(false);
         return result;

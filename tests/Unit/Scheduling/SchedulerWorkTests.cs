@@ -19,6 +19,21 @@ public sealed class SchedulerWorkTests
     private static CancellationToken Token => Harness.Token;
 
     [Fact]
+    public Task SubMinuteTickSurvivesClockSkewUntilTheStorePrunesIt() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var schedule = new Schedule();
+        var job = schedule.Call("tick", _ => Task.CompletedTask).EverySecond().OnOneServer();
+        var manager = harness.Manager();
+        var locks = new ScheduleLocks(manager, schedule);
+        var pass = new SchedulePass(harness.Time.GetUtcNow(), ScheduleTrigger.Due);
+        Assert.True((await locks.ClaimTickAsync(job, pass, "fast").ConfigureAwait(true)).Granted);
+        harness.Time.Advance(TimeSpan.FromSeconds(150));
+        Assert.False((await locks.ClaimTickAsync(job, pass, "slow").ConfigureAwait(true)).Granted);
+        harness.Time.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(1, await manager.Runtime.Atomics.PruneAsync(Token).ConfigureAwait(true));
+    });
+
+    [Fact]
     public Task WorkRunsNextMinuteImmediatelyWhenPassCrossesMinuteBoundary() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 59, TimeSpan.Zero));

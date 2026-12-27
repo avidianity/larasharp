@@ -29,7 +29,9 @@ public sealed class FailureRecoveryTests
         await Harness.DispatchAsync(queue, new ControlJob { FailItself = true }).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions());
         await ExecuteAsync(harness, "alter table framework.failed_jobs rename to unavailable").ConfigureAwait(true);
-        await Assert.ThrowsAsync<PostgresException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+        var missing = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, Assert.IsType<PostgresException>(missing.InnerException).SqlState);
+        Assert.Contains("larasharp migrate", missing.Message, StringComparison.Ordinal);
         Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
         Assert.Equal(JobOutcome.None, await worker.RunNextAsync(Token).ConfigureAwait(true));
         await ExecuteAsync(harness, "alter table framework.unavailable rename to failed_jobs").ConfigureAwait(true);

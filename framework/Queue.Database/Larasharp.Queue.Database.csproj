@@ -11,5 +11,8 @@
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Queue.Sql.pgsql.%(Filename).sql" />
     <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Queue.Sql.sqlite.%(Filename).sql" />
+    <EmbeddedResource Include="../../database/migrations/pgsql/20260101000001_jobs.sql" LogicalName="Larasharp.Framework.Queue.Sql.pgsql.migrations.1_jobs.sql" />
+    <EmbeddedResource Include="../../database/migrations/pgsql/20261222000000_jobs_ready_index.sql" LogicalName="Larasharp.Framework.Queue.Sql.pgsql.migrations.2_jobs_ready_index.sql" />
+    <EmbeddedResource Include="../../database/migrations/sqlite/20260101000001_jobs.sql" LogicalName="Larasharp.Framework.Queue.Sql.sqlite.migrations.1_jobs.sql" />
   </ItemGroup>
 </Project>

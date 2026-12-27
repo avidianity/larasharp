@@ -34,6 +34,10 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
     public IDatabaseMigrationDialect Migrations => MigrationDialect;
 
     /// <inheritdoc />
+    public bool IsMissingTable(DbException exception) =>
+        exception is SqliteException { SqliteErrorCode: SqliteError } && exception.Message.Contains("no such table:", StringComparison.Ordinal);
+
+    /// <inheritdoc />
     public bool FailedStatementAbortsTransaction => false;
 
     /// <inheritdoc />
