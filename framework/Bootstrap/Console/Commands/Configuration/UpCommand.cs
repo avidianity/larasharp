@@ -15,7 +15,7 @@ internal sealed class UpCommand(string root) : RuntimeCommand
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
             {
                 var mode = services.GetRequiredService<IMaintenanceMode>();
-                DownCommand.EnsureSharedCacheMaintenance(mode);
+                DownCommand.EnsureSharedCacheMaintenance(mode, options.App.MultiServer);
                 return mode.DeactivateAsync(token);
             }, Declaration, cancellationToken).ConfigureAwait(false);
         }

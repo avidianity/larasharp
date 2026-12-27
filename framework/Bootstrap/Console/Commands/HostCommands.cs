@@ -11,13 +11,13 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         var urls = arguments.Get("urls");
         try
         {
-            // The command reports startup failures once. Keep exception details in non-console log providers.
+            // The command prints startup failures. Keep the health checks visible and avoid the host's duplicate stack trace.
             var started = false;
             var setup = new ApplicationBuilderOptions
             {
-                Services = services => services.AddLogging(logging => logging
-                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Diagnostics.HealthChecks", _ => started)
-                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Hosting.Internal.Host", _ => started)),
+                Services = services => services.PostConfigure<LoggerFilterOptions>(options =>
+                    options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
+                        "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started))),
             };
             var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
             await using var lifetime = app.ConfigureAwait(false);

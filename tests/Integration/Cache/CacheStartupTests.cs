@@ -1,3 +1,7 @@
+using Larasharp.Tests.Integration.Releases;
+using Larasharp.Tests.Integration.Tenancy;
+using Larasharp.Framework.Cache.Drivers;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
@@ -69,7 +73,7 @@ public sealed class CacheStartupTests
                 Assert.True(migrate.Exit == 0, migrate.Error);
                 var central = new CentralPostgres(database);
                 await using var lifetime = central.ConfigureAwait(true);
-                var cache = new Larasharp.Framework.Cache.Drivers.DatabaseCache(central.Files);
+                var cache = new DatabaseCache(central.Files);
                 await cache.InitializeAsync(Token).ConfigureAwait(true);
             }
             finally
@@ -77,6 +81,111 @@ public sealed class CacheStartupTests
                 workspace.Delete(true);
             }
         }, Token);
+
+    [Theory(Skip = "Requires disposable service", SkipUnless = nameof(CacheTests.DatabaseEnabled), SkipType = typeof(CacheTests))]
+    [InlineData("cache:clear")]
+    [InlineData("cache:prune")]
+    [InlineData("down")]
+    [InlineData("up")]
+    public Task MissingTablesNameTheMigrationCommands(string command) => TemplateDatabase.RunFreshAsync(
+        Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!, async database =>
+        {
+            var result = await RunAsync(database, [command]).ConfigureAwait(true);
+            Assert.NotEqual(0, result.Exit);
+            Assert.Contains("The table framework.cache_entries is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.",
+                result.Output + result.Error, StringComparison.Ordinal);
+        }, Token);
+
+    [Theory(Skip = "Requires disposable service", SkipUnless = nameof(CacheTests.DatabaseEnabled), SkipType = typeof(CacheTests))]
+    [InlineData(false, "permission denied for schema framework")]
+    [InlineData(true, "framework.cache_entries")]
+    public Task ServeReportsDeniedAccess(bool usage, string expected) => TemplateDatabase.RunAsync(
+        Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!, async database =>
+        {
+            var central = new CentralPostgres(database);
+            await using var lifetime = central.ConfigureAwait(true);
+            var role = "cache_" + Guid.NewGuid().ToString("N");
+            var login = new NpgsqlConnectionStringBuilder(database) { Username = role, Password = Guid.NewGuid().ToString("N") };
+            async Task Execute(string sql)
+            {
+                using var command = central.Source.CreateCommand(sql);
+                await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+            }
+            await Execute($"create role {role} login password '{login.Password}'").ConfigureAwait(true);
+            try
+            {
+                if (usage)
+                {
+                    await Execute($"grant usage on schema framework to {role}").ConfigureAwait(true);
+                    var limited = new CentralPostgres(login.ConnectionString);
+                    await using var limitedLifetime = limited.ConfigureAwait(true);
+                    var cache = new DatabaseCache(limited.Files);
+                    var health = await cache.CheckHealthAsync(new HealthCheckContext(), Token).ConfigureAwait(true);
+                    Assert.Equal(HealthStatus.Unhealthy, health.Status);
+                    Assert.Contains(expected, health.Description, StringComparison.Ordinal);
+                    await Execute($"grant select, insert, update, delete on framework.cache_entries to {role}").ConfigureAwait(true);
+                    health = await cache.CheckHealthAsync(new HealthCheckContext(), Token).ConfigureAwait(true);
+                    Assert.Contains("framework.cache_locks", health.Description, StringComparison.Ordinal);
+                    await Execute($"revoke all on framework.cache_entries from {role}").ConfigureAwait(true);
+                }
+                var result = await RunAsync(login.ConnectionString, ["serve", "--urls=http://127.0.0.1:0"]).ConfigureAwait(true);
+                var output = result.Output + result.Error;
+                Assert.NotEqual(0, result.Exit);
+                Assert.Contains(expected, output, StringComparison.Ordinal);
+                Assert.DoesNotContain(login.Password!, output, StringComparison.Ordinal);
+                Assert.DoesNotContain("dbug:", output, StringComparison.Ordinal);
+            }
+            finally
+            {
+                await Execute($"drop owned by {role}; drop role {role}").ConfigureAwait(true);
+            }
+        }, Token);
+
+    [UnixDatabaseFact]
+    public Task WarningLevelOmitsDebugMessagesOnShutdown() => TenancyDrivers.RunAsync("pgsql", async app =>
+    {
+        var server = ReleaseProcess.Start(app, "test", "serve", "--urls=http://127.0.0.1:0");
+        await using var lifetime = server.ConfigureAwait(false);
+        await server.WaitUntilAsync(() => Task.FromResult(server.Output.Contains("Now listening on:", StringComparison.Ordinal))).ConfigureAwait(false);
+        server.Terminate();
+        await server.ExitsAsync().ConfigureAwait(false);
+        Assert.DoesNotContain("dbug:", server.Output, StringComparison.Ordinal);
+    }, "LOG_LEVEL=warning\n");
+
+    [Fact]
+    public async Task SqliteSharesMaintenanceAcrossProcessesWithPrivateFiles()
+    {
+        var workspace = RuntimeProcess.CreateWorkspace("cache permissions ");
+        try
+        {
+            var path = Path.Combine(workspace.FullName, "app.sqlite");
+            File.WriteAllBytes(path, []);
+            var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, mode);
+            TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["DB_CONNECTION"] = "sqlite",
+                ["DB_DATABASE"] = path,
+                ["CACHE_STORE"] = "database",
+                ["MAINTENANCE_DRIVER"] = "cache",
+            });
+            Task<(int Exit, string Output, string Error)> Run(params string[] command) =>
+                RuntimeProcess.ExecuteStreamsAsync(workspace.FullName, command, "local");
+            var down = await Run("down");
+            Assert.True(down.Exit == 0, down.Error);
+            var about = await Run("about", "--only=environment");
+            Assert.Contains("maintenance: down", about.Output, StringComparison.Ordinal);
+            var up = await Run("up");
+            Assert.True(up.Exit == 0, up.Error);
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(mode, File.GetUnixFileMode(Path.ChangeExtension(path, "cache.sqlite")));
+        }
+        finally
+        {
+            workspace.Delete(true);
+        }
+    }
 
     private static async Task<(int Exit, string Output, string Error)> RunAsync(string database, string[] args)
     {
@@ -97,6 +206,7 @@ public sealed class CacheStartupTests
         var config = new NpgsqlConnectionStringBuilder(database);
         TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["LOG_LEVEL"] = "warning",
             ["CACHE_STORE"] = "database",
             ["DB_HOST"] = config.Host!,
             ["DB_PORT"] = config.Port.ToString(CultureInfo.InvariantCulture),

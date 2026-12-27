@@ -24,7 +24,8 @@ internal sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthChe
         }
         catch (Exception error)
         {
-            return HealthCheckResult.Unhealthy(Describe(connection.Driver, error), error);
+            var description = Describe(connection.Driver, error);
+            return HealthCheckResult.Unhealthy(description, error is DbException { SqlState: "28P01" or "28000" } ? null : error);
         }
     }
 

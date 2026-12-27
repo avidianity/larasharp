@@ -27,7 +27,7 @@ internal sealed class ReleaseProcess : IAsyncDisposable
 
     internal bool HasExited => process.HasExited;
 
-    private string Output => string.Join('\n', output);
+    internal string Output => string.Join('\n', output);
 
     internal static ReleaseProcess Start(TenancyWorkspace app, string release, params string[] command) => Start(app, [ReleaseRunner.Argument, app.Root, release, .. command]);
 

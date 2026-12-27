@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Foundation.Contracts;
@@ -18,28 +19,35 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        var missing = await InspectAsync(cancellationToken).ConfigureAwait(false);
-        return missing is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(Message(missing));
+        try
+        {
+            var problem = await InspectAsync(cancellationToken).ConfigureAwait(false);
+            return problem is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(SchemaError(problem).Message);
+        }
+        catch (DbException error) when (error.SqlState is "28P01" or "28000")
+        {
+            return HealthCheckResult.Unhealthy("The server refused the login. Check DB_USERNAME and DB_PASSWORD.");
+        }
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        if (await MissingAsync(cancellationToken).ConfigureAwait(false) is { } missing)
-            throw new InvalidOperationException(Message(missing));
+        if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)
+            throw SchemaError(problem);
     }
 
-    private static string Message(string missing) =>
-        $"The table {missing} is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.";
+    private static InvalidDataException SchemaError(string problem) =>
+        SettingsError.Of("The table", problem);
 
-    private Task<string?> MissingAsync(CancellationToken token) =>
+    private Task<string?> ProblemAsync(CancellationToken token) =>
         ready ? Task.FromResult<string?>(null) : InspectAsync(token);
 
     private async Task<string?> InspectAsync(CancellationToken token)
     {
         var rows = await sql.ListAsync("schema", static row => row.IsDBNull(0) ? null : row.GetString(0), token).ConfigureAwait(false);
-        var missing = rows.FirstOrDefault();
-        ready = missing is null;
-        return missing;
+        var problem = rows.FirstOrDefault(static value => value is not null);
+        ready = problem is null;
+        return problem;
     }
 
     public async Task<int> PruneAsync(CancellationToken cancellationToken = default)
@@ -53,11 +61,11 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     {
         ArgumentNullException.ThrowIfNull(operation);
         operation.Validate();
-        if (await MissingAsync(cancellationToken).ConfigureAwait(false) is { } missing)
+        if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)
         {
             if (operation.Verb == CacheVerb.Get)
                 return null;
-            throw new InvalidOperationException(Message(missing));
+            throw SchemaError(problem);
         }
         if (operation.Verb == CacheVerb.Clear)
         {

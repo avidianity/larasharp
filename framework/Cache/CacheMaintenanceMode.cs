@@ -56,6 +56,7 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         this.logger = logger ?? NullLogger.Instance;
     }
 
+    public StoreReach Reach => driver.Reach;
     public bool IsSingleServerOnly => driver is ISingleServerOnly { IsSingleServerOnly: true };
     public string SingleServerReason => driver is ISingleServerOnly single ? single.SingleServerReason : string.Empty;
     public string SingleServerFix => driver is ISingleServerOnly single ? single.SingleServerFix : string.Empty;

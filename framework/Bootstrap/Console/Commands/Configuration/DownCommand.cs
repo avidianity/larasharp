@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
@@ -27,7 +28,7 @@ internal sealed class DownCommand(string root) : RuntimeCommand
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
             {
                 var mode = services.GetRequiredService<IMaintenanceMode>();
-                EnsureSharedCacheMaintenance(mode);
+                EnsureSharedCacheMaintenance(mode, options.App.MultiServer);
                 return mode.ActivateAsync(payload, token);
             }, Declaration, cancellationToken).ConfigureAwait(false);
         }
@@ -38,13 +39,15 @@ internal sealed class DownCommand(string root) : RuntimeCommand
         await output.WriteLineAsync("Application is now in maintenance mode.".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static void EnsureSharedCacheMaintenance(IMaintenanceMode mode)
+    internal static void EnsureSharedCacheMaintenance(IMaintenanceMode mode, bool multiServer)
     {
-        if (mode is not ISingleServerOnly { IsSingleServerOnly: true } single)
+        if (mode is not CacheMaintenanceMode cache)
             return;
-        var error = new InvalidDataException($"MAINTENANCE_DRIVER=cache cannot apply maintenance mode across processes: {single.SingleServerReason} Fix: {single.SingleServerFix}");
-        error.Data["larasharp.config.safe"] = true;
-        throw error;
+        var required = multiServer ? StoreReach.Everywhere : StoreReach.Machine;
+        if (cache.Reach >= required)
+            return;
+        var scope = multiServer ? "servers" : "processes";
+        throw SettingsError.Of("MAINTENANCE_DRIVER=cache", $"requires a cache shared across {scope}. {cache.SingleServerReason} {cache.SingleServerFix}".TrimEnd());
     }
 
     private static int ParsePositiveInt(string raw, string name) =>
