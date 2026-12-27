@@ -20,14 +20,20 @@ public static class SettingsServices
 
     /// <summary>Registers settings for injection and checks the final registration at startup. It does nothing in a host without settings.</summary>
     public static IServiceCollection AddSettings<T>(this IServiceCollection services)
+        where T : class, ISettings<T> => services.AddSettings<T>(null);
+
+    /// <summary>Checks the format of supplied values after configuration, including for commands that never start the host.</summary>
+    public static IServiceCollection AddSettings<T>(this IServiceCollection services, Action<T>? checkFormat)
         where T : class, ISettings<T>
     {
         if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
         services.TryAddSingleton(store);
-        // Only config:show needs the variables before a host exists.
-        if (store.SelectSection is not null)
-            _ = store.Get<T>();
+        if (store.SelectSection is not null || checkFormat is not null)
+        {
+            var settings = store.Get<T>();
+            checkFormat?.Invoke(settings);
+        }
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
