@@ -42,6 +42,23 @@ public sealed class UnconfiguredDatabaseTests
         Assert.Equal((1, expected), (exit, error));
     }
 
+    /// <summary>These applications cannot start without a database, so not even a command that needs no connection runs.</summary>
+    [Theory]
+    [InlineData("CACHE_STORE=database\n" + Postgres, Missing)]
+    [InlineData("QUEUE_CONNECTION=database\n" + Postgres + "DB_PASSWORD=change-me\n", Missing)]
+    [InlineData("DB_CONNECTION=sqlite\nDB_DATABASE=\n", "DB_DATABASE is required.")]
+    [InlineData("DB_CONNECTION=sqlite\nDB_DATABASE='  '\n", "DB_DATABASE is required.")]
+    [InlineData("DB_CONNECTION=sqlite\n", "DB_DATABASE is required.")]
+    public async Task PublishAndMigrateNameTheSetting(string environment, string expected)
+    {
+        foreach (var command in (string[])["migrations:publish", "migrate"])
+            Assert.Equal((1, expected), await RunAsync(environment, static settings => settings, command));
+    }
+
+    [Fact]
+    public async Task PublishRunsWithoutAPassword() =>
+        Assert.Equal((0, ""), await RunAsync(Postgres, static settings => settings, "migrations:publish"));
+
     [Fact]
     public async Task CodeCanClearTheSqliteDatabase()
     {

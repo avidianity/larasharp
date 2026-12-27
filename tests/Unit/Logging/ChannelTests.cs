@@ -22,7 +22,7 @@ public sealed class ChannelTests
     [Theory]
     [InlineData("LOG_STACK=daily,stack", "LOG_STACK")]
     [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
-    [InlineData("LOG_CHANNEL=slack", "LOG_SLACK_WEBHOOK_URL")]
+    [InlineData("LOG_CHANNEL=slack", "LOG_SLACK_WEBHOOK_URL is required.")]
     [InlineData("LOG_SLACK_WEBHOOK_URL=https://example.test/services/a/b/c", "LOG_SLACK_WEBHOOK_URL")]
     public void InvalidSettingsFailBeforeDelivery(string settings, string expected)
     {

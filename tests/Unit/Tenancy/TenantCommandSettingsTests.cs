@@ -23,6 +23,6 @@ public sealed class TenantCommandSettingsTests : IDisposable
             .RunAsync(["tenant:list"], output, output, input: null, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(0, exit);
-        Assert.Equal("DB_PASSWORD is required.", output.ToString().Trim());
+        Assert.Equal("DB_PASSWORD still has the value of the example file.", output.ToString().Trim());
     }
 }

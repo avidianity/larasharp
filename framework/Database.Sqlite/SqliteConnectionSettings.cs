@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;
 
@@ -38,7 +39,7 @@ internal sealed record SqliteConnectionSettings(
         string? synchronous)
     {
         if (string.IsNullOrWhiteSpace(options.Database))
-            throw new InvalidDataException("DB_DATABASE");
+            throw SettingsError.Missing("DB_DATABASE");
         if (IsMemoryDataSource(options.Database))
             return ForMemory(options, journalMode, synchronous, template: null);
 
@@ -66,7 +67,7 @@ internal sealed record SqliteConnectionSettings(
         if (parsed.Mode == SqliteOpenMode.Memory || IsMemoryDataSource(parsed.DataSource))
             return ForMemory(options, journalMode, synchronous, parsed);
         if (string.IsNullOrWhiteSpace(parsed.DataSource))
-            throw new InvalidDataException("DB_DATABASE");
+            throw SettingsError.Missing("DB_DATABASE");
         if (!HasExplicitMode(options.ConnectionString!))
             parsed.Mode = SqliteOpenMode.ReadWrite;
 

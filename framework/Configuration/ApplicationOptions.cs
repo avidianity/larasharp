@@ -98,7 +98,7 @@ public sealed class ApplicationOptions
     {
         var isSqlite = string.Equals(Database.Driver, "sqlite", StringComparison.Ordinal);
         if (!DatabaseConfigured && (App.Environment == "production" || Cache.Store == "database" || Queue.Connection == "database"))
-            throw new InvalidDataException(isSqlite ? "DB_DATABASE" : "DB_PASSWORD");
+            throw SettingsError.Missing(isSqlite ? "DB_DATABASE" : "DB_PASSWORD");
         if (isSqlite)
             ValidateSqlite();
     }

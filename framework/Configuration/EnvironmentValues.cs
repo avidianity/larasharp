@@ -116,7 +116,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     internal string Get(string key)
     {
         if (!data.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
-            throw new InvalidDataException(key);
+            throw SettingsError.Missing(key);
         Display[key] = ConfigMasking.Mask(key, value);
         return value;
     }

@@ -56,8 +56,8 @@ public sealed class SqliteConnectionLifecycleTests
         var blank = SqliteTestFixture.CreateOptions(" ");
         var noDataSource = SqliteConnectionOptions.FromConnectionString("default", "Foreign Keys=True");
 
-        Assert.Equal("DB_DATABASE", Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(blank)).Message);
-        Assert.Equal("DB_DATABASE", Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(noDataSource)).Message);
+        Assert.Equal("DB_DATABASE is required.", Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(blank)).Message);
+        Assert.Equal("DB_DATABASE is required.", Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(noDataSource)).Message);
         Assert.Null(SqliteDatabaseDriver.ResolveKnownFilePath(blank));
     }
 

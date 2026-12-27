@@ -116,7 +116,7 @@ public sealed class RuntimeTests : IDisposable
         File.WriteAllLines(PathName, content);
         Assert.False(EnvironmentFile.Load(Root).DatabaseConfigured);
         File.WriteAllText(PathName, File.ReadAllText(PathName).Replace("APP_ENV=local", "APP_ENV=production", StringComparison.Ordinal));
-        Assert.Equal("DB_PASSWORD", Assert.Throws<InvalidDataException>(() => EnvironmentFile.Load(Root)).Message);
+        Assert.Equal("DB_PASSWORD is required.", Assert.Throws<InvalidDataException>(() => EnvironmentFile.Load(Root)).Message);
     }
 
     [Fact(DisplayName = "LS-009__downloads")]

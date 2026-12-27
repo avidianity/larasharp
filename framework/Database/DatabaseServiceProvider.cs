@@ -32,14 +32,13 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         // The package of a driver asks for the selected driver when it registers itself.
         services.TryAddSingleton(options);
         if (!options.DatabaseConfigured)
-            return;
-        services.AddSingleton(provider =>
         {
-            provider.CheckDriver<IDatabaseDriver>("DB_CONNECTION", options.Database.Driver);
-            var driver = provider.GetRequiredKeyedService<IDatabaseDriver>(options.Database.Driver);
-            var root = provider.GetService<IHostEnvironment>()?.ContentRootPath ?? Directory.GetCurrentDirectory();
-            return new DatabaseManager(provider, DatabaseSettings.Read(options, driver, "default", root));
-        });
+            // The driver refuses these settings, so a package that needs its SQL files names the setting to change.
+            services.AddSingleton(provider => new PackageSqlFiles(CreateManager(provider), provider.GetServices<PackageSql>()));
+            return;
+        }
+
+        services.AddSingleton(CreateManager);
         services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
         services.AddSingleton<PackageSqlFiles>();
         services.AddScoped<IDatabaseConnection>(provider =>
@@ -49,6 +48,14 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         });
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
+    }
+
+    private DatabaseManager CreateManager(IServiceProvider provider)
+    {
+        provider.CheckDriver<IDatabaseDriver>("DB_CONNECTION", options.Database.Driver);
+        var driver = provider.GetRequiredKeyedService<IDatabaseDriver>(options.Database.Driver);
+        var root = provider.GetService<IHostEnvironment>()?.ContentRootPath ?? Directory.GetCurrentDirectory();
+        return new DatabaseManager(provider, DatabaseSettings.Read(options, driver, "default", root));
     }
 
     /// <summary>Finds missing SQL files before the first request or job needs them.</summary>
