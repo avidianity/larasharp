@@ -10,7 +10,8 @@ The package holds the contracts and the shared logic only, and each database is 
 `Larasharp.Framework` includes both for now.
 Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
 `make:migration`, `migrate` and the tenant databases then work with the new driver, because they ask the driver and never compare its name.
-The driver reads its own settings in `ReadSettings` and answers questions about its database, such as `ExistsAsync` and `ListTables`.
+The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
+It also answers questions about its database, such as `ExistsAsync` and `ListTables`.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.
 A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 

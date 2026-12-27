@@ -28,16 +28,16 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
 
     private string ResolveDriver()
     {
-        string? configured;
+        ApplicationOptions? options = null;
         try
         {
-            configured = Definition.LoadConfiguration(root).Database.Driver;
+            options = Definition.LoadConfiguration(root);
         }
-        catch (Exception error) when (error is FileNotFoundException or InvalidDataException or InvalidOperationException or FormatException or ArgumentException)
+        catch (Exception error) when (InstalledDatabaseDrivers.IsSettingsProblem(error))
         {
-            configured = ReadEnvironmentDriver();
         }
-        return ValidateRegisteredDriver(configured ?? "pgsql");
+        var configured = options is null ? ReadEnvironmentDriver() : options.Database.Driver;
+        return RequireInstalled(configured ?? DatabaseEnvironmentReader.DefaultDriver, options);
     }
 
     private string? ReadEnvironmentDriver()
@@ -64,13 +64,14 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
     private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
-    private static string ValidateRegisteredDriver(string raw)
+    private string RequireInstalled(string raw, ApplicationOptions? options)
     {
         var normalized = DatabaseOptions.NormalizeDriver(raw);
-        if (normalized is not ("pgsql" or "sqlite"))
+        var installed = InstalledDatabaseDrivers.Names(Definition, options);
+        if (!installed.Contains(normalized, StringComparer.Ordinal))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Database driver '{raw}' is not registered. Set DB_CONNECTION to one of: pgsql, sqlite."));
+                $"Database driver '{raw}' is not registered. Set DB_CONNECTION to one of: {string.Join(", ", installed)}."));
         }
         return normalized;
     }

@@ -70,8 +70,7 @@ public sealed class BootstrapServiceProvider(
         new BcryptHashingServiceProvider().Register(services);
         new Argon2HashingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
-        new PostgresDatabaseServiceProvider().Register(services);
-        new SqliteDatabaseServiceProvider().Register(services);
+        RegisterDatabaseDrivers(services);
         if (options.DatabaseConfigured)
             services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
@@ -93,6 +92,13 @@ public sealed class BootstrapServiceProvider(
                 static (postgres, time) => new PostgresThrottleStore(postgres, time),
                 static (postgres, time, lifetime) => new PostgresIdempotencyClaimStore(postgres, time, lifetime));
         }
+    }
+
+    /// <summary>Registers the drivers that the framework brings along. They need no settings, so a command can also ask for them alone.</summary>
+    internal static void RegisterDatabaseDrivers(IServiceCollection services)
+    {
+        new PostgresDatabaseServiceProvider().Register(services);
+        new SqliteDatabaseServiceProvider().Register(services);
     }
 
     private static void RegisterHttpStores<TBackend>(

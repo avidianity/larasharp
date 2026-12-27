@@ -58,16 +58,19 @@ public static class FrameworkProviders
         registry.Register(services, additional);
         var providers = definition.CreateProviders();
         registry.Register(services, providers);
-        if (definition.ApplicationAssembly != typeof(FrameworkProviders).Assembly)
-        {
-            var registered = providers.Select(provider => provider.GetType()).ToHashSet();
-            var discovered = Discovery.Create<IServiceProviderModule>(definition.ApplicationAssembly)
-                .Where(provider => registered.Add(provider.GetType()))
-                .ToArray();
-            registry.Register(services, discovered.Where(provider => provider is not IModule));
-            registry.Register(services, discovered.OfType<IModule>());
-        }
+        var discovered = Discover(definition, providers);
+        registry.Register(services, discovered.Where(provider => provider is not IModule));
+        registry.Register(services, discovered.OfType<IModule>());
         registry.Attach(services);
+    }
+
+    /// <summary>Finds the providers and modules in the assembly of the application that it does not register itself.</summary>
+    internal static IServiceProviderModule[] Discover(ApplicationDefinition definition, IServiceProviderModule[] registered)
+    {
+        if (definition.ApplicationAssembly == typeof(FrameworkProviders).Assembly)
+            return [];
+        var types = registered.Select(provider => provider.GetType()).ToHashSet();
+        return [.. Discovery.Create<IServiceProviderModule>(definition.ApplicationAssembly).Where(provider => types.Add(provider.GetType()))];
     }
 
     /// <summary>The commands of the framework. They are known without settings, because the command list also works without them.</summary>
