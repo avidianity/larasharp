@@ -12,7 +12,7 @@ The package holds the contracts and the shared logic only, and each database is 
 A driver package can also [register itself](architecture.md#installed-packages).
 Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
 `make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
-[Tenancy](tenancy.md) supports only PostgreSQL and SQLite today.
+[Tenancy](tenancy.md) works with every driver that implements `IDatabaseServer`.
 The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
 There it also finds the values that code sets in `config.Database`, under names such as `DB_HOST`.
 Implement `FromOptions` as well to take these values without the limits that `ReadSettings` has for the environment.
@@ -91,6 +91,7 @@ Optional SQLite settings:
 - `DB_JOURNAL_MODE` - SQLite journal mode (`DELETE`, `TRUNCATE`, `PERSIST`, `MEMORY`, `WAL`, `OFF`; defaults to `WAL` for file databases, and skipped for `Mode=ReadOnly` connection strings).
 - `DB_SYNCHRONOUS` - SQLite synchronization mode (`OFF`, `NORMAL`, `FULL`, `EXTRA`).
 - `DB_TIMEOUT` - Default command timeout in seconds.
+- `DB_SQLITE_DIR` - Folder for other SQLite databases such as tenants, relative to the application root (default `database/tenants`).
 
 `DB_READ_HOSTS` and `DB_SSLMODE` do not apply to SQLite and are rejected at startup when configured with `DB_CONNECTION=sqlite`.
 Opening a missing SQLite file at runtime throws a clear error instructing you to run `migrate`.
