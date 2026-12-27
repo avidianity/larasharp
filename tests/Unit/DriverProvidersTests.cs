@@ -87,7 +87,8 @@ public sealed class DriverProvidersTests
         await using var provider = services.BuildServiceProvider();
 
         Assert.IsType<DatabaseCache>(provider.GetRequiredKeyedService<ICacheDriver>("database"));
-        Assert.Throws<IOException>(() => provider.GetRequiredKeyedService<ICacheDriver>("redis"));
+        var redis = provider.GetRequiredKeyedService<ICacheDriver>("redis");
+        await Assert.ThrowsAsync<IOException>(() => redis.ExecuteAsync(new("data:test", "key", CacheVerb.Get), TestContext.Current.CancellationToken));
     }
 
     [Fact]

@@ -25,6 +25,9 @@ public sealed class RedisServiceProvider : IServiceProviderModule
         if (options.RedisConnection is not { } connection)
             return;
         var connectionString = connection.Reveal();
+        services.AddAtomicStore(new AtomicStoreCandidate(4, _ => StoreReach.Everywhere, provider =>
+            new RedisScriptStore(() => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
+                provider.GetRequiredService<TimeProvider>(), $"{options.App.Name}:{options.App.Environment}")));
         var prefix = $"application:{options.App.Name}:{options.App.Environment}:";
         services.AddSingleton(_ => ConnectionMultiplexer.Connect(connectionString));
         services.AddSingleton<IConnectionMultiplexer>(provider => provider.GetRequiredService<ConnectionMultiplexer>());

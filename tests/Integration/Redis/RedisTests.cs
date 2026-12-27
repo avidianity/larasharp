@@ -147,28 +147,12 @@ public sealed class RedisTests
     }
 
     [Fact(Skip = "Requires disposable Redis service", SkipUnless = nameof(RedisEnabled))]
-    public async Task ThrottleAndFunnelEnforceRateAndConcurrencyLimits()
+    public async Task FunnelEnforcesConcurrencyLimits()
     {
         var prefix = $"limit:{Guid.NewGuid():N}:";
         var manager = new RedisManager(new RedisConnectionOptions("default", RedisAddress!, KeyPrefix: prefix));
         await using var lifetime = manager.ConfigureAwait(true);
         var redis = manager.Connection();
-
-        var throttle = redis.Throttle("api").Allow(2).Every(TimeSpan.FromSeconds(2)).Block(TimeSpan.Zero);
-        Assert.Equal(1, await throttle.RunAsync(_ => Task.FromResult(1), Token).ConfigureAwait(true));
-        Assert.Equal(2, await throttle.RunAsync(_ => Task.FromResult(2), Token).ConfigureAwait(true));
-        await Assert.ThrowsAsync<TimeoutException>(() =>
-            throttle.RunAsync(_ => Task.FromResult(3), Token)).ConfigureAwait(true);
-
-        // Blocking waits for a separate short window to expire and then succeeds.
-        var shortThrottle = redis.Throttle("api-recover").Allow(1).Every(TimeSpan.FromMilliseconds(150)).Block(TimeSpan.Zero);
-        Assert.Equal(1, await shortThrottle.RunAsync(_ => Task.FromResult(1), Token).ConfigureAwait(true));
-        var recovered = await redis.Throttle("api-recover")
-            .Allow(1)
-            .Every(TimeSpan.FromMilliseconds(150))
-            .Block(TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(20))
-            .RunAsync(_ => Task.FromResult(3), Token).ConfigureAwait(true);
-        Assert.Equal(3, recovered);
 
         // Funnel enforces max concurrency and releases automatically on completion.
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -191,12 +175,6 @@ public sealed class RedisTests
         gate.SetResult();
         Assert.Equal("first", await holder.ConfigureAwait(true));
         Assert.Equal("second", await waiter.ConfigureAwait(true));
-
-        // Non-generic RunAsync overloads on both throttle and funnel.
-        var throttleRan = false;
-        await redis.Throttle("void-throttle").Allow(1).Every(TimeSpan.FromSeconds(1))
-            .RunAsync(_ => { throttleRan = true; return Task.CompletedTask; }, Token).ConfigureAwait(true);
-        Assert.True(throttleRan);
 
         var funnelRan = false;
         await redis.Funnel("void-funnel").Limit(1).ReleaseAfter(TimeSpan.FromSeconds(5))

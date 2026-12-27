@@ -112,7 +112,7 @@ public sealed class CacheStoreTests
     [Fact]
     public async Task RedisCacheRejectsUnknownVerb()
     {
-        var cache = new RedisCache(null!);
+        var cache = new RedisCache((StackExchange.Redis.IDatabase)null!);
         var operation = new CacheOperation("data:unit", "key", (CacheVerb)999, "value", TimeSpan.FromMilliseconds(1000));
         await Assert.ThrowsAsync<ArgumentException>("Verb", () => cache.ExecuteAsync(operation, TestContext.Current.CancellationToken));
     }
@@ -151,7 +151,7 @@ public sealed class CacheStoreTests
     [InlineData("limits:unit")]
     public async Task RedisCacheRejectsClearOutsideData(string scope)
     {
-        var cache = new RedisCache(null!);
+        var cache = new RedisCache((StackExchange.Redis.IDatabase)null!);
         var operation = new CacheOperation(scope, "key", CacheVerb.Clear);
         await Assert.ThrowsAsync<ArgumentException>("Verb", () => cache.ExecuteAsync(operation, TestContext.Current.CancellationToken));
     }
@@ -167,10 +167,11 @@ public sealed class CacheStoreTests
         await using var provider = services.BuildServiceProvider();
 
         var driver = Assert.IsType<RedisCache>(provider.GetRequiredKeyedService<ICacheDriver>("redis"));
-        Assert.Equal([-1], host.RequestedDatabases);
+        Assert.Empty(host.RequestedDatabases);
 
         var op = new CacheOperation("data:unit", "counter", CacheVerb.Increment, "9007199254740995", TimeSpan.FromMilliseconds(1000));
         Assert.Equal("9007199254740995", (await driver.ExecuteAsync(op, TestContext.Current.CancellationToken))?.Value);
+        Assert.Equal([-1], host.RequestedDatabases);
         Assert.Single(host.EvalShaHashes);
         Assert.Single(host.EvalScripts);
         Assert.Contains("UNLINK", host.EvalScripts[0], StringComparison.Ordinal);
@@ -188,7 +189,7 @@ public sealed class CacheStoreTests
         explicitServices.AddSingleton<IConnectionMultiplexer>(host.CreateMultiplexer());
         new RedisCacheServiceProvider(3).Register(explicitServices);
         await using var explicitProvider = explicitServices.BuildServiceProvider();
-        _ = explicitProvider.GetRequiredKeyedService<ICacheDriver>("redis");
+        await explicitProvider.GetRequiredKeyedService<ICacheDriver>("redis").ExecuteAsync(op, TestContext.Current.CancellationToken);
         Assert.Equal(3, host.RequestedDatabases[^1]);
 
         using var schemaStream = typeof(DatabaseCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.Sql.pgsql.migrations.1_cache.sql");

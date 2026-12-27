@@ -235,7 +235,6 @@ public sealed class RedisConnection : IRedisConnection
     public IAsyncEnumerable<string> ScanAsync(string pattern = "*", int pageSize = 250, CancellationToken cancellationToken = default) =>
         RedisScanner.ScanAsync(Name, databaseIndex, KeyPrefix, multiplexer, pattern, pageSize, cancellationToken);
 
-    public RedisThrottle Throttle(string key) => new(this, key);
 
     public RedisFunnel Funnel(string key) => new(this, key);
 

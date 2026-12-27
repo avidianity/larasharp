@@ -32,7 +32,9 @@ public sealed class RedisCacheAdapterUnitTests
         new RedisCacheServiceProvider().Register(defaultServices);
         await using (var provider = defaultServices.BuildServiceProvider())
         {
-            Assert.IsType<RedisCache>(provider.GetRequiredKeyedService<ICacheDriver>("redis"));
+            var providerCache = Assert.IsType<RedisCache>(provider.GetRequiredKeyedService<ICacheDriver>("redis"));
+            Assert.Empty(defaultMuxStub.RequestedDatabases);
+            await providerCache.ExecuteAsync(new("data:test", "key", CacheVerb.Get), TestContext.Current.CancellationToken);
             Assert.Equal([-1], defaultMuxStub.RequestedDatabases);
         }
 
@@ -41,7 +43,9 @@ public sealed class RedisCacheAdapterUnitTests
         numberedServices.AddSingleton(numberedMux);
         new RedisCacheServiceProvider(database: 7).Register(numberedServices);
         await using var numberedProvider = numberedServices.BuildServiceProvider();
-        Assert.IsType<RedisCache>(numberedProvider.GetRequiredKeyedService<ICacheDriver>("redis"));
+        var numberedProviderCache = Assert.IsType<RedisCache>(numberedProvider.GetRequiredKeyedService<ICacheDriver>("redis"));
+        Assert.Empty(numberedMuxStub.RequestedDatabases);
+        await numberedProviderCache.ExecuteAsync(new("data:test", "key", CacheVerb.Get), TestContext.Current.CancellationToken);
         Assert.Equal([7], numberedMuxStub.RequestedDatabases);
     }
 

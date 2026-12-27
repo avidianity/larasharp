@@ -68,18 +68,10 @@ Subscriptions process messages sequentially in FIFO order, roll back partial mul
 
 ## Rate and concurrency limiters
 
-Use `Throttle(key)` for fixed-window rate limiting and `Funnel(key)` for concurrency limiting, both backed by atomic Lua scripts:
+Use `IAtomicStore.IncrementAsync` for a fixed-window count and compare its value to your limit.
+Use `Funnel(key)` to limit concurrent work.
 
 ```csharp
-var result = await redis.Throttle("api:export")
-    .Allow(10)
-    .Every(TimeSpan.FromMinutes(1))
-    .Block(TimeSpan.FromSeconds(2))
-    .ThenAsync(
-        ct => RunExportAsync(ct),
-        (timeout, ct) => Task.FromResult(ExportResult.Throttled),
-        cancellationToken);
-
 await redis.Funnel("jobs:sync")
     .Limit(2)
     .ReleaseAfter(TimeSpan.FromSeconds(30))
@@ -100,7 +92,7 @@ var auditKey = RedisHashTag.Tag("audit:42", "tenant-7");
 var sameSlot = RedisHashTag.ShareSameTag([orderKey, auditKey]); // true
 ```
 
-`Throttle` and `Funnel` wrap plain keys in `{key}` automatically, preserve a caller-supplied single `{tag}` (such as `api:{tenant-7}`), and reject malformed or nested braces.
+`Funnel` wraps plain keys in `{key}` automatically, preserves a caller-supplied single `{tag}` (such as `api:{tenant-7}`), and rejects malformed or nested braces.
 
 ## Telemetry
 

@@ -412,7 +412,7 @@
         "dependencies": {
           "Larasharp.Cache": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
-          "StackExchange.Redis": "[3.6.0, )"
+          "Larasharp.Redis": "[0.4.0, )"
         }
       },
       "larasharp.configuration": {

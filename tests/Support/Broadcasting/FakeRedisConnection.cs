@@ -69,7 +69,6 @@ internal sealed class FakeRedisConnection : IRedisConnection
     public void Pipeline(Action<IBatch> build) => throw new NotSupportedException();
     public Task<bool> TransactionAsync(Action<ITransaction> build) => throw new NotSupportedException();
     public IAsyncEnumerable<string> ScanAsync(string pattern = "*", int pageSize = 250, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public RedisThrottle Throttle(string key) => throw new NotSupportedException();
     public RedisFunnel Funnel(string key) => throw new NotSupportedException();
 
     private sealed class Unsubscribe(Action onDispose) : IAsyncDisposable

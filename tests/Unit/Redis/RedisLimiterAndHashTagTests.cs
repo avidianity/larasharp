@@ -44,7 +44,7 @@ public sealed class RedisLimiterAndHashTagTests
         Assert.Throws<ArgumentException>(() => RedisHashTag.FormatLimiterKey("funnel", malformedKey));
 
     [Fact]
-    public async Task ThrottleEnforcesLimitsRetriesAndSupportsThenAsync()
+    public async Task FunnelRetriesAndSupportsThenAsync()
     {
         var attempts = 0;
         var host = new InMemoryRedisHost
@@ -54,49 +54,48 @@ public sealed class RedisLimiterAndHashTagTests
         var redis = new RedisConnection("default", host.CreateMultiplexer());
 
         // Validation guards
-        Assert.Throws<ArgumentException>(() => redis.Throttle(" "));
-        Assert.Throws<ArgumentException>(() => redis.Throttle("bad}key"));
-        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Throttle("api").Allow(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Throttle("api").Every(TimeSpan.Zero));
-        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Throttle("api").Block(TimeSpan.FromMilliseconds(-1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Throttle("api").Block(TimeSpan.Zero, TimeSpan.Zero));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.Throttle("api").RunAsync((Func<CancellationToken, Task>)null!, Token)).ConfigureAwait(true);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.Throttle("api").RunAsync((Func<CancellationToken, Task<int>>)null!, Token)).ConfigureAwait(true);
+        Assert.Throws<ArgumentException>(() => redis.Funnel(" "));
+        Assert.Throws<ArgumentException>(() => redis.Funnel("bad}key"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Funnel("api").Limit(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Funnel("api").ReleaseAfter(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Funnel("api").Block(TimeSpan.FromMilliseconds(-1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => redis.Funnel("api").Block(TimeSpan.Zero, TimeSpan.Zero));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.Funnel("api").RunAsync((Func<CancellationToken, Task>)null!, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.Funnel("api").RunAsync((Func<CancellationToken, Task<int>>)null!, Token)).ConfigureAwait(true);
 
         // Retries until second attempt succeeds and preserves explicit cluster tag
-        var value = await redis.Throttle("api:{tenant}")
-            .Allow(5)
-            .Every(TimeSpan.FromSeconds(1))
+        var value = await redis.Funnel("api:{tenant}")
+            .Limit(5)
+            .ReleaseAfter(TimeSpan.FromSeconds(1))
             .Block(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(5))
             .RunAsync(_ => Task.FromResult("ok"), Token).ConfigureAwait(true);
         Assert.Equal("ok", value);
-        Assert.Equal("throttle:api:{tenant}", host.LastEval[0].Key);
+        Assert.Equal("funnel:api:{tenant}", host.LastEval[0].Key);
 
         // Non-generic RunAsync + Block without pollInterval + ThenAsync success and rejection callback
         var ran = false;
-        await redis.Throttle("void").Block(TimeSpan.FromMilliseconds(5)).RunAsync(_ =>
+        await redis.Funnel("void").Block(TimeSpan.FromMilliseconds(5)).RunAsync(_ =>
         {
             ran = true;
             return Task.CompletedTask;
         }, Token).ConfigureAwait(true);
         Assert.True(ran);
 
-        Assert.Equal("allowed", await redis.Throttle("ok-then")
+        Assert.Equal("allowed", await redis.Funnel("ok-then")
             .ThenAsync(_ => Task.FromResult("allowed"), (_, _) => Task.FromResult("rejected"), Token).ConfigureAwait(true));
         var voidThenRan = false;
-        await redis.Throttle("ok-then-void")
+        await redis.Funnel("ok-then-void")
             .ThenAsync(_ => { voidThenRan = true; return Task.CompletedTask; }, (_, _) => Task.CompletedTask, Token).ConfigureAwait(true);
         Assert.True(voidThenRan);
 
         host.OnEvaluate = (_, _, _) => RedisResult.Create(0);
-        Assert.False(await redis.Throttle("blocked").TryAcquireAsync().ConfigureAwait(true));
 
-        var fallback = await redis.Throttle("blocked")
+        var fallback = await redis.Funnel("blocked")
             .ThenAsync(_ => Task.FromResult("ran"), (_, _) => Task.FromResult("rejected"), Token).ConfigureAwait(true);
         Assert.Equal("rejected", fallback);
 
         var rejectedCalled = false;
-        await redis.Throttle("blocked")
+        await redis.Funnel("blocked")
             .ThenAsync(_ => Task.CompletedTask, (_, _) =>
             {
                 rejectedCalled = true;
@@ -105,9 +104,9 @@ public sealed class RedisLimiterAndHashTagTests
         Assert.True(rejectedCalled);
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            redis.Throttle("blocked").ThenAsync(_ => Task.FromResult(1), cancellationToken: Token)).ConfigureAwait(true);
+            redis.Funnel("blocked").ThenAsync(_ => Task.FromResult(1), cancellationToken: Token)).ConfigureAwait(true);
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            redis.Throttle("blocked").ThenAsync(_ => Task.CompletedTask, cancellationToken: Token)).ConfigureAwait(true);
+            redis.Funnel("blocked").ThenAsync(_ => Task.CompletedTask, cancellationToken: Token)).ConfigureAwait(true);
     }
 
     [Fact]
@@ -159,10 +158,9 @@ public sealed class RedisLimiterAndHashTagTests
         // EVALSHA runs first and caches scripts so EVAL only executes once per script on NOSCRIPT.
         var shaHost = new InMemoryRedisHost { OnEvaluate = (_, _, _) => RedisResult.Create(1) };
         var shaRedis = new RedisConnection("sha", shaHost.CreateMultiplexer());
-        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
-        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
-        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
-        Assert.Equal(3, shaHost.EvalShaHashes.Count);
-        Assert.Single(shaHost.EvalScripts);
+        for (var i = 0; i < 3; i++)
+            await shaRedis.Funnel("t").RunAsync(_ => Task.CompletedTask, Token).ConfigureAwait(true);
+        Assert.Equal(6, shaHost.EvalShaHashes.Count);
+        Assert.Equal(2, shaHost.EvalScripts.Count);
     }
 }

@@ -8,6 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
-    <PackageReference Include="StackExchange.Redis" />
+    <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
   </ItemGroup>
 </Project>

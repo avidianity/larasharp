@@ -65,6 +65,5 @@ public interface IRedisConnection
     Task<bool> TransactionAsync(Action<ITransaction> build);
     IAsyncEnumerable<string> ScanAsync(string pattern = "*", int pageSize = 250, CancellationToken cancellationToken = default);
 
-    RedisThrottle Throttle(string key);
     RedisFunnel Funnel(string key);
 }

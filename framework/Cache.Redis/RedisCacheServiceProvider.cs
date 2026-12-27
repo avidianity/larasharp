@@ -27,9 +27,11 @@ public sealed class RedisCacheServiceProvider : IServiceProviderModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<ICacheDriver>("redis", (provider, _) =>
         {
-            var multiplexer = provider.GetService<IConnectionMultiplexer>()
-                ?? provider.GetRequiredService<ConnectionMultiplexer>();
-            return new RedisCache(multiplexer.GetDatabase(database));
+            var registered = provider.GetRequiredService<IServiceProviderIsService>();
+            if (!registered.IsService(typeof(IConnectionMultiplexer)) && !registered.IsService(typeof(ConnectionMultiplexer)))
+                throw new InvalidOperationException("The Redis cache needs REDIS_CONNECTION.");
+            return new RedisCache(() => (provider.GetService<IConnectionMultiplexer>()
+                ?? provider.GetRequiredService<ConnectionMultiplexer>()).GetDatabase(database));
         });
     }
 }

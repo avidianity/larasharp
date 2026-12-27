@@ -190,7 +190,7 @@ public sealed class RedisValidationTests
         clock.Freeze(DateTimeOffset.UnixEpoch);
         var host = new InMemoryRedisHost { OnEvaluate = (_, _, _) => RedisResult.Create(0) };
         var connection = new RedisConnection("stub", host.CreateMultiplexer());
-        var run = connection.Throttle("k").Allow(1).Every(TimeSpan.FromSeconds(1))
+        var run = connection.Funnel("k").Limit(1).ReleaseAfter(TimeSpan.FromSeconds(1))
             .WithTime(clock)
             .Block(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400))
             .RunAsync(_ => Task.FromResult(1), Token);
