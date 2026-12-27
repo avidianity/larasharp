@@ -186,6 +186,8 @@ Empty responses such as 204 skip body writes on both capture and replay.
 Replays of TOON framework errors rewrite `request_id` in the TOON payload just like JSON errors.
 `Idempotency-Key` rejects blank values, control characters, duplicate headers and keys longer than 255 characters with 422.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
+During graceful shutdown, the host allows up to ten seconds to release claims whose requests ended before taking ownership.
+If the store stays unavailable, the host logs how many claims retain their original lifetime.
 After an owner failure, reconcile the operation against durable records before retrying.
 Stop all old processes before starting any upgraded process.
 Redis cannot find responses saved by the previous version, so retrying a request after the upgrade runs its action again.
@@ -211,6 +213,7 @@ The framework defaults to 300 per minute without runtime configuration, 10 for `
 Counts are per caller: the user ID (`NameIdentifier` or JWT `sub` claim) when signed in, otherwise the normalized client IP address (unmapping IPv4-mapped IPv6 addresses).
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
+An attempt still counts if the cache records it but replies too late.
 The selected cache driver shares one-minute windows under `http:{environment}:{SHA256(app name)}:limit`.
 The array and null drivers use in-process counters that reset on restart.
 Inject `RequestLimiter` and call `HitAsync` for a limit by another key, such as an API client that the endpoint authenticated.

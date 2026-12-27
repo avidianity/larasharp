@@ -21,16 +21,24 @@ internal sealed class StallingProxy : IAsyncDisposable
     private readonly int port;
     private volatile TaskCompletionSource? pause;
 
+    private volatile bool replies;
+
+    internal void PauseReplies()
+    {
+        replies = true;
+        Pause();
+    }
+
     internal void Pause() => pause = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal void Resume() => pause?.TrySetResult();
 
-    private async Task SendAsync(NetworkStream source, NetworkStream destination, CancellationToken token)
+    private async Task SendAsync(NetworkStream source, NetworkStream destination, bool response, CancellationToken token)
     {
         var buffer = new byte[16384];
         while (await source.ReadAsync(buffer, token).ConfigureAwait(false) is var size && size > 0)
         {
-            if (pause is { } gate)
+            if (pause is { } gate && response == replies)
                 await gate.Task.WaitAsync(token).ConfigureAwait(false);
             await destination.WriteAsync(buffer.AsMemory(0, size), token).ConfigureAwait(false);
         }
@@ -103,7 +111,7 @@ internal sealed class StallingProxy : IAsyncDisposable
             await Task.Delay(TimeSpan.FromTicks(Interlocked.Exchange(ref delay, 0)), stopped.Token).ConfigureAwait(false);
             await server.ConnectAsync(host, port, stopped.Token).ConfigureAwait(false);
             var (near, far) = (client.GetStream(), server.GetStream());
-            await Task.WhenAny(SendAsync(near, far, stall.Token), far.CopyToAsync(near, stall.Token)).ConfigureAwait(false);
+            await Task.WhenAny(SendAsync(near, far, false, stall.Token), SendAsync(far, near, true, stall.Token)).ConfigureAwait(false);
             // A stalled connection stays open without an answer until the proxy ends.
             if (stall.IsCancellationRequested)
                 await Task.Delay(Timeout.Infinite, stopped.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

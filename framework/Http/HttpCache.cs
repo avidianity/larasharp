@@ -15,7 +15,6 @@ internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim places = new(Capacity, Capacity);
     private readonly Lock gate = new();
-    private readonly HashSet<Task> running = [];
     private readonly ClaimReleases releases = new(driver, logger);
     private bool stopped;
 
@@ -56,23 +55,19 @@ internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
                 places.Release();
                 throw HttpException.CacheUnavailable();
             }
-            running.RemoveWhere(static task => task.IsCompleted);
+            if (operation.Verb == CacheVerb.Add)
+                releases.BeginAdd();
             // SQLite can block before returning a task. Never carry the request scope into the driver.
-            running.Add(DetachedFlow.Run(() => RunAsync(operation, result, accepted, token)));
+            _ = DetachedFlow.Run(() => RunAsync(operation, result, accepted, token));
         }
         return result.Task;
     }
 
-    internal async ValueTask StopAsync()
+    internal ValueTask StopAsync()
     {
-        Task[] pending;
         lock (gate)
-        {
             stopped = true;
-            pending = [.. running];
-        }
-        await Task.WhenAll(pending).WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await releases.DisposeAsync().ConfigureAwait(false);
+        return releases.DisposeAsync();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Observe driver errors even when the HTTP request has left.")]
@@ -96,9 +91,11 @@ internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
         result.SetResult(outcome);
 
         // An owner is safe to release only after Add has returned and the request has declined the result.
-        if (operation.Verb == CacheVerb.Add && !await accepted.ConfigureAwait(false)
-            && (outcome.Error is not null || outcome.Entry is not null))
-            releases.Enqueue(operation, started);
+        if (operation.Verb == CacheVerb.Add)
+        {
+            var uncertain = !await accepted.ConfigureAwait(false) && (outcome.Error is not null || outcome.Entry is not null);
+            releases.FinishAdd(uncertain ? operation : null, started);
+        }
     }
 
     private sealed record Outcome(CacheEntry? Entry, Exception? Error);

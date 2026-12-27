@@ -104,6 +104,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         var query = Query(operation);
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // Adjust only live counters. If another writer opens the window first, count against its window.
             if (operation is { Verb: CacheVerb.Increment, Lifetime: not null })
             {
@@ -112,10 +113,19 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
                     return count;
             }
             var entry = await ExecuteQueryAsync(query, operation, cancellationToken).ConfigureAwait(false);
-            if (entry is not null || operation is not { Verb: CacheVerb.Put or CacheVerb.Increment, Lifetime: not null })
+            if (!RetryWrite(operation, entry))
                 return operation.Verb == CacheVerb.Forget && entry?.Remaining <= TimeSpan.Zero ? null : entry;
         }
     }
+
+    // A concurrent insert of a missing key can roll back after the proposed window has expired.
+    private static bool RetryWrite(CacheOperation operation, CacheEntry? entry) =>
+        operation.Lifetime is not null && operation.Verb switch
+        {
+            CacheVerb.Add => entry?.Remaining <= TimeSpan.Zero,
+            CacheVerb.Put or CacheVerb.Increment => entry is null || entry.Remaining <= TimeSpan.Zero,
+            _ => false,
+        };
 
     private Task<CacheEntry?> ExecuteQueryAsync(string query, CacheOperation operation, CancellationToken cancellationToken) =>
         sql.FirstAsync(query,

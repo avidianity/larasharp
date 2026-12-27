@@ -9,4 +9,6 @@ on conflict (scope, key) do update set
     value = excluded.value, expires = excluded.expires
 where (select present from stamp limit 1)
     and (@verb = 'Put' or old.expires <= excluded.expires - @ttl)
-returning value, expires - (select ms from stamp limit 1);
+returning value, expires - case when (select present from stamp limit 1)
+    then (select ms from stamp limit 1)
+    else floor(extract(epoch from clock_timestamp()) * 1000)::bigint end;

@@ -42,6 +42,7 @@ public sealed partial class SharedHttpTests
             var driver = new Larasharp.Framework.Cache.Drivers.DatabaseCache(central.Files);
             await driver.InitializeAsync(token).ConfigureAwait(true);
             var throttle = new CacheThrottleStore(driver, "http:blocked:", TimeProvider.System);
+            await using var stopThrottle = throttle.ConfigureAwait(true);
             var connection = await central.Source.OpenConnectionAsync(token).ConfigureAwait(true);
             await using var opened = connection.ConfigureAwait(true);
             var transaction = await connection.BeginTransactionAsync(token).ConfigureAwait(true);
@@ -147,6 +148,7 @@ public sealed partial class SharedHttpTests
         var token = TestApi.Cancellation;
         var window = TimeSpan.FromSeconds(3);
         var throttle = new CacheThrottleStore(driver, prefix, TimeProvider.System);
+        await using var stopThrottle = throttle.ConfigureAwait(true);
         var claims = new CacheIdempotencyClaimStore(driver, prefix, window);
         await using var cleanup = claims.ConfigureAwait(true);
         var owner = Assert.IsType<IdempotencyOwner>(await claims.ClaimAsync("job", "fp-1", token).ConfigureAwait(true));
@@ -224,7 +226,7 @@ public sealed partial class SharedHttpTests
                 finally
                 {
                     if (store == "redis")
-                        await ClearRedisAsync(first.Service<ConnectionMultiplexer>(), config).ConfigureAwait(true);
+                        await ClearRedisAsync(second.Service<ConnectionMultiplexer>(), config).ConfigureAwait(true);
                     else if (store == "database")
                         await ClearPostgresAsync(Prefix(first), first.Service<NpgsqlDataSource>()).ConfigureAwait(true);
                 }

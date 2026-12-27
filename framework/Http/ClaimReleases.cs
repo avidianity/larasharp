@@ -14,14 +14,29 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
     private readonly Queue<Pending> pending = [];
     private readonly CancellationTokenSource shutdown = new();
     private Task? worker;
+    private int adding;
     private bool stopped;
+    private TaskCompletionSource? drained;
+    private Task? stopping;
 
-    internal void Enqueue(CacheOperation add, long started)
+    internal void BeginAdd()
+    {
+        lock (gate)
+            adding++;
+    }
+
+    internal void FinishAdd(CacheOperation? add, long started)
     {
         lock (gate)
         {
+            adding--;
             if (stopped)
                 return;
+            if (add is null)
+            {
+                SignalIfDrained();
+                return;
+            }
             if (pending.Count < Capacity)
             {
                 pending.Enqueue(new(new(add.Scope, add.Key, CacheVerb.Release, Expected: add.Value), started, add.Lifetime!.Value));
@@ -33,24 +48,43 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
             QueueFull(logger);
     }
 
-    public async ValueTask DisposeAsync()
+    private void SignalIfDrained()
     {
-        Task? active;
+        if (adding == 0 && pending.Count == 0)
+            drained?.TrySetResult();
+    }
+
+    public ValueTask DisposeAsync()
+    {
         lock (gate)
         {
-            if (stopped)
-                return;
+            drained ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            SignalIfDrained();
+            return new(stopping ??= StopAsync(drained.Task));
+        }
+    }
+
+    private async Task StopAsync(Task empty)
+    {
+        // A late Add and its release share one deadline, including any time already spent waiting for the driver.
+        await empty.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        Task? active;
+        int remaining;
+        lock (gate)
+        {
             stopped = true;
+            remaining = adding + pending.Count;
             active = worker;
         }
         if (active is not null)
         {
-            await active.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await shutdown.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await active.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         pending.Clear();
         shutdown.Dispose();
+        if (remaining > 0 && logger is not null)
+            ClaimsRemain(logger, remaining);
     }
 
     private async Task DrainAsync()
@@ -72,7 +106,10 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
             if (left <= TimeSpan.Zero || await TryReleaseAsync(item.Operation, left, token).ConfigureAwait(false))
             {
                 lock (gate)
+                {
                     pending.Dequeue();
+                    SignalIfDrained();
+                }
                 delay = 50;
                 continue;
             }
@@ -115,6 +152,9 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Shutdown timed out. {Count} uncertain idempotency claims retain their original lifetime.")]
+    private static partial void ClaimsRemain(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The idempotency cleanup queue is full. An uncertain claim will expire at its original deadline.")]
     private static partial void QueueFull(ILogger logger);

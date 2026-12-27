@@ -75,13 +75,17 @@ public sealed class BootstrapServiceProvider(
         if (options.DatabaseConfigured)
             services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
+        services.TryAddSingleton<HttpCacheShutdown>();
+        services.AddHostedService(provider => provider.GetRequiredService<HttpCacheShutdown>());
         var prefix = HttpCacheKeys.Prefix(options.App);
         ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Cache.Store);
         services.TryAddSingleton<IThrottleStore>(provider =>
         {
             var driver = Driver(provider);
             var time = provider.GetRequiredService<TimeProvider>();
-            return driver is ArrayCache or NullCache ? new MemoryThrottleStore(time) : new CacheThrottleStore(driver, prefix, time);
+            return driver is ArrayCache or NullCache
+                ? new MemoryThrottleStore(time)
+                : provider.GetRequiredService<HttpCacheShutdown>().Track(new CacheThrottleStore(driver, prefix, time));
         });
         services.TryAddSingleton<IIdempotencyClaimStore>(provider =>
         {
@@ -90,8 +94,8 @@ public sealed class BootstrapServiceProvider(
             return driver is ArrayCache or NullCache
                 ? new MemoryIdempotencyClaimStore(provider.GetRequiredService<TimeProvider>(), http.IdempotencyLifetime,
                     http.MaxIdempotencyEntries, http.MaxIdempotencyBodyBytes)
-                : new CacheIdempotencyClaimStore(driver, prefix, http.IdempotencyLifetime,
-                    provider.GetService<ILogger<CacheIdempotencyClaimStore>>());
+                : provider.GetRequiredService<HttpCacheShutdown>().Track(new CacheIdempotencyClaimStore(
+                    driver, prefix, http.IdempotencyLifetime, provider.GetService<ILogger<CacheIdempotencyClaimStore>>()));
         });
     }
 

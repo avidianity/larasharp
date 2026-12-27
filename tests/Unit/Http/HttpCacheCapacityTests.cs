@@ -75,15 +75,42 @@ public sealed class HttpCacheCapacityTests
     }
 
     [Fact]
-    public async Task StopCancelsPendingReleases()
+    public async Task StopWarnsOnceWhenTheStoreNeverRecovers()
     {
         var driver = new RecoveryDriver { Stall = true };
-        var cache = new HttpCache(driver);
-        await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Add(1), Token)).ConfigureAwait(true);
+        using var log = new LogCapture(LogLevel.Warning);
+        var cache = new HttpCache(driver, log.CreateLogger("test"));
+        for (var i = 0; i < 4; i++)
+            await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Add(i), Token)).ConfigureAwait(true);
         await driver.Releasing.Task.WaitAsync(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
-        await cache.StopAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+        var timer = Stopwatch.StartNew();
+        await cache.StopAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(14), Token).ConfigureAwait(true);
+        TestContext.Current.TestOutputHelper!.WriteLine($"Unreachable store stop {timer.ElapsedMilliseconds} ms");
+        Assert.InRange(timer.Elapsed.TotalSeconds, 9.5, 14);
+        Assert.Contains("4", Assert.Single(log.Errors), StringComparison.Ordinal);
         await driver.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
         await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Read, Token)).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task ThrottleDisposalDoesNotWaitForAnUnrelatedHit()
+    {
+        var driver = new BurstDriver { Block = true };
+        var store = new Larasharp.Framework.Http.RateLimiting.CacheThrottleStore(driver, "prefix", TimeProvider.System);
+        await using var cleanup = store.ConfigureAwait(true);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var hit = store.DecrementAsync("api", "caller", caller.Token).AsTask();
+        try
+        {
+            await caller.CancelAsync().ConfigureAwait(true);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hit).ConfigureAwait(true);
+            await store.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<HttpException>(() => store.DecrementAsync("api", "caller", Token).AsTask()).ConfigureAwait(true);
+        }
+        finally
+        {
+            driver.Resume.SetResult();
+        }
     }
 
     [Fact]
@@ -94,10 +121,14 @@ public sealed class HttpCacheCapacityTests
         var releases = new ClaimReleases(driver, log.CreateLogger("test"));
         await using var cleanup = releases.ConfigureAwait(true);
         for (var i = 0; i < 1024; i++)
-            releases.Enqueue(Add(i), Stopwatch.GetTimestamp());
+        {
+            releases.BeginAdd();
+            releases.FinishAdd(Add(i), Stopwatch.GetTimestamp());
+        }
         await driver.Releasing.Task.WaitAsync(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
         Assert.Empty(log.Errors);
-        releases.Enqueue(Add(1024), Stopwatch.GetTimestamp());
+        releases.BeginAdd();
+        releases.FinishAdd(Add(1024), Stopwatch.GetTimestamp());
         var warning = Assert.Single(log.Errors);
         Assert.Contains("queue is full", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("key1024", warning, StringComparison.Ordinal);
