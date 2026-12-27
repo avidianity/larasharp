@@ -21,10 +21,10 @@ public sealed class CellRetireRaceTests
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Only this test writes the SQL.")]
     public Task ACellThatIsNotEmptyAnyMoreStays(string change) => CellTool.RunAsync(["cell-a"], async tool =>
     {
-        await tool.App.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
         await tool.StartProcessesAsync().ConfigureAwait(false);
         await tool.SucceedAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
         await tool.StopProcessesAsync().ConfigureAwait(false);
+        await tool.AddTenantRowAsync("aa").ConfigureAwait(false);
 
         // A move needs two cells, and only one of them matters here.
         await tool.App.ExecuteAsync("alter table framework.tenant_moves drop constraint tenant_moves_changes_the_cell").ConfigureAwait(false);

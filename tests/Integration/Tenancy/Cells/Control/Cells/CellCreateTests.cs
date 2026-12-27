@@ -85,6 +85,27 @@ public sealed class CellCreateTests
         await tool.SucceedAsync(arguments).ConfigureAwait(false);
     });
 
+    /// <summary>The first cell ends every process without a cell, and nothing brings a tenant into a cell. A closed tenant has nothing to lose.</summary>
+    [DatabaseFact]
+    public Task TheFirstCellMustNotLeaveATenantBehind() => CellTool.RunAsync(CellA, async tool =>
+    {
+        await tool.App.Workspace.CreateTenantsAsync("aa", "bb", "cc").ConfigureAwait(false);
+        await tool.App.ExecuteAsync("update framework.tenants set status = 'paused' where code = 'bb'; update framework.tenants set status = 'closed' where code = 'cc'").ConfigureAwait(false);
+        await tool.StartProcessesAsync().ConfigureAwait(false);
+
+        var output = await tool.FailAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
+
+        Assert.Contains("Tenants without a cell: 2.", output, StringComparison.Ordinal);
+        Assert.Contains("503", output, StringComparison.Ordinal);
+        Assert.Contains("Nothing was changed.", output, StringComparison.Ordinal);
+        Assert.Empty(await tool.App.ExecuteAsync("select 1 from framework.cells").ConfigureAwait(false));
+        Assert.Empty(await tool.ListLoginsAsync().ConfigureAwait(false));
+        Assert.Equal("failed", await tool.OperationStatusAsync().ConfigureAwait(false));
+
+        await tool.App.ExecuteAsync("update framework.tenants set status = 'closed'").ConfigureAwait(false);
+        await tool.SucceedAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
+    });
+
     [DatabaseTheory]
     [InlineData("cell-b", "--url=http://cell-b", "CONTROL_CELL_CELL_B_PASSWORD")]
     [InlineData("cell-a", "--url=http://user:topsecret@cell-a", "address of a cell")]

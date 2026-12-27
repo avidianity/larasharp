@@ -47,7 +47,7 @@ public sealed class CellDroppedDatabaseTests
         Assert.Contains($"Continue the cancellation with 'operation:cancel {id}'. The command 'operation:retry {id}' instead runs it forward to its end.", output, StringComparison.Ordinal);
         await tool.SucceedAsync("operation:cancel", id).ConfigureAwait(false);
         Assert.Empty(await tool.ListLoginsAsync().ConfigureAwait(false));
-        Assert.Empty(await tool.App.ExecuteAsync("select name from framework.cells").ConfigureAwait(false));
+        Assert.Equal([CellTool.OldCell], await tool.App.ExecuteAsync("select name from framework.cells").ConfigureAwait(false));
     }, "north", "south");
 
     /// <summary>Holds a command with an open transaction, and drops the database that comes next.</summary>

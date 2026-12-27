@@ -13,6 +13,7 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Cells;
 internal sealed class CellTool : IAsyncDisposable
 {
     internal const string Version = "1.4.0";
+    internal const string OldCell = "cell-old";
     private readonly IReadOnlyList<IServiceProviderModule> modules;
     private bool isDisposed;
 
@@ -53,10 +54,10 @@ internal sealed class CellTool : IAsyncDisposable
     /// <summary>Runs a test whose control login owns the central tables and may create logins and databases, but is no superuser.</summary>
     /// <param name="cells">The names of the cells that have a password.</param>
     /// <param name="test">The test.</param>
-    /// <param name="tenants">The tenants to create, which needs more rights than the control login has.</param>
+    /// <param name="tenants">The tenants to create, which needs more rights than the control login has. They belong to another cell, as only then a new one is allowed.</param>
     internal static Task RunWithControlLoginAsync(string[] cells, Func<CellTool, CellLogin, Task> test, params string[] tenants) => RunAsync(cells, async tool =>
     {
-        await tool.App.Workspace.CreateTenantsAsync(tenants).ConfigureAwait(false);
+        await tool.CreateTenantsAsync(tenants).ConfigureAwait(false);
         var control = await CellLogin.CreateAsync(tool.App).ConfigureAwait(false);
         await using var controlLifetime = control.ConfigureAwait(false);
 
@@ -69,6 +70,22 @@ internal sealed class CellTool : IAsyncDisposable
         tool.App.Set("CONTROL_SERVER_OTHER", $"postgresql://{control.Name}:{control.Password}@{tool.OtherServer}");
         await test(tool, control).ConfigureAwait(false);
     });
+
+    /// <summary>Creates tenants that already belong to cell <c>cell-old</c>.</summary>
+    internal async Task CreateTenantsAsync(params string[] codes)
+    {
+        if (codes.Length == 0)
+            return;
+        await App.Workspace.CreateTenantsAsync(codes).ConfigureAwait(false);
+        await App.AddCellAsync(OldCell).ConfigureAwait(false);
+        await App.ExecuteAsync("""update framework.cells set description = '{"version":"1.0.0","keys":{},"jobs":[],"migrations":{"central":[],"tenant":[]}}'""").ConfigureAwait(false);
+        foreach (var code in codes)
+            await App.AssignAsync(code, OldCell).ConfigureAwait(false);
+    }
+
+    /// <summary>Adds only the row of a tenant. The application itself creates none without a cell, once there is one.</summary>
+    internal Task AddTenantRowAsync(string code) => App.ExecuteAsync(
+        $"insert into framework.tenants (id, code, name, time_zone, status, database_name, created_at, updated_at) values (gen_random_uuid(), '{code}', '{code}', 'UTC', 'active', '{code}', now(), now())");
 
     /// <summary>Starts the processes of each new cell at once, as a deployment tool would.</summary>
     internal Task StartProcessesAsync() => App.ExecuteAsync($"""

@@ -9,10 +9,10 @@ public sealed class CellRetireTests
     [DatabaseFact]
     public Task ACellEndsOnlyWhenItIsEmpty() => CellTool.RunAsync(["cell-a", "cell-b"], async tool =>
     {
-        await tool.App.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
         await tool.StartProcessesAsync().ConfigureAwait(false);
         await tool.SucceedAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
         await tool.SucceedAsync(tool.CreateArguments("cell-b")).ConfigureAwait(false);
+        await tool.AddTenantRowAsync("aa").ConfigureAwait(false);
         await tool.App.AssignAsync("aa", "cell-a").ConfigureAwait(false);
         await tool.App.HoldAsync("aa", "cell-b").ConfigureAwait(false);
         await tool.App.ExecuteAsync("""
