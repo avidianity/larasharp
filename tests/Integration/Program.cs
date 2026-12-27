@@ -7,6 +7,9 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--claim", var dialect])
+            return await Queue.DatabaseQueueContractTests.WorkerAsync(dialect).ConfigureAwait(false);
+
         if (args.Length > 0 && string.Equals(args[0], "--cluster-node", StringComparison.Ordinal))
             return await ClusterNodeRunner.RunAsync(args[1..]).ConfigureAwait(false);
 
