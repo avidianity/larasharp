@@ -54,4 +54,5 @@ In a [cell](cells.md#revoked-tokens), the signed claim `larasharp:revocations` f
 ## Deterministic testing
 
 `JwtTokenService` reads time through `TimeProvider` (`Clock`), so `Clock.Freeze` and `Clock.Advance` test `exp`, `nbf`, and `Leeway` behavior deterministically.
+`TestApplication` registers no driver package, so a test that issues or reads tokens adds the provider with `ConfigureServices(services => new JwtAuthenticationServiceProvider().Register(services))`.
 In HTTP feature tests, attach bearer tokens with `client.WithBearerToken(token)` and clear them with `client.WithoutBearerToken()`.

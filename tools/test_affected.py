@@ -109,7 +109,7 @@ class SelectionTests(unittest.TestCase):
             "Integration/Foundation": ("Events",),
             "Integration/Queue": ("Events",),
             "Integration/Scheduling": ("Events",),
-            "Unit/Mcp": ("Authentication.Jwt", "Broadcasting", "Filesystem", "Hashing", "Mail", "Notifications", "Process"),
+            "Unit/Mcp": ("Broadcasting", "Filesystem", "Hashing", "Mail", "Notifications", "Process"),
             "Unit/Notifications": ("Console", "Scheduling"),
             "Unit/Queue": ("Logging",),
             "Unit/Testing": ("Scheduling",),

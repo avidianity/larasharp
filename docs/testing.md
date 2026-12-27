@@ -6,7 +6,7 @@ The package has zero external NuGet dependencies beyond the Larasharp framework 
 ## TestApplication
 
 Use `TestApplication.Create()` to build an isolated test application without manual DI or host boilerplate.
-Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers (including encryption, hashing, and authentication), and deletes the temporary directory on `Dispose` or `DisposeAsync`.
+Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers (including encryption, hashing, and authentication, but no driver of a package such as [JWT](jwt.md#deterministic-testing)), and deletes the temporary directory on `Dispose` or `DisposeAsync`.
 
 ### DI-only tests
 

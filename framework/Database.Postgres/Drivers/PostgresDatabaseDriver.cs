@@ -19,6 +19,9 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
     public bool FailedStatementAbortsTransaction => true;
 
     /// <inheritdoc />
+    public string DefaultSchema => "public";
+
+    /// <inheritdoc />
     public SqlQuery ListTables => SqlQuery.Raw(
         "select schemaname, tablename from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1, 2");
 

@@ -850,7 +850,6 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Authentication": "[0.4.0, )",
-          "Larasharp.Authentication.Jwt": "[0.4.0, )",
           "Larasharp.Broadcasting": "[0.4.0, )",
           "Larasharp.Cache": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",

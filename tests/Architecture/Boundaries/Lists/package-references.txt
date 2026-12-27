@@ -18,4 +18,3 @@ Bootstrap references Queue.Postgres
 Bootstrap references Queue.Redis
 Bootstrap references Redis
 Bootstrap references Telemetry
-Testing references Authentication.Jwt

@@ -37,6 +37,9 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
     public bool FailedStatementAbortsTransaction => false;
 
     /// <inheritdoc />
+    public string DefaultSchema => "main";
+
+    /// <inheritdoc />
     public SqlQuery ListTables => SqlQuery.Raw(
         "select 'main', name from sqlite_schema where type = 'table' and name not like 'sqlite!_%' escape '!' order by 2");
 

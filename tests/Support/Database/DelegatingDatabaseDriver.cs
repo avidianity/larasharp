@@ -13,6 +13,7 @@ internal abstract class DelegatingDatabaseDriver(IDatabaseDriver inner, string? 
     public virtual IDatabaseMigrationDialect Migrations => inner.Migrations;
     public bool FailedStatementAbortsTransaction => inner.FailedStatementAbortsTransaction;
     public SqlQuery ListTables => inner.ListTables;
+    public string? DefaultSchema => inner.DefaultSchema;
 
     public virtual DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) =>
         inner.ReadSettings(env, connection, basePath);

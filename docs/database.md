@@ -17,7 +17,7 @@ The driver reads its own settings in `ReadSettings`, where `SettingsError.Missin
 There it also finds the values that code sets in `config.Database`, under names such as `DB_HOST`.
 Implement `FromOptions` as well to take these values without the limits that `ReadSettings` has for the environment.
 It also answers questions about its database, such as `ExistsAsync` for the validation rules `exists` and `unique`.
-`ListTables`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
+`ListTables`, `DefaultSchema`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.
 Implement `DescribeFailure` too, so that a failed migration shows the reason.
 Without it, the console shows only `Runtime command failed. Check configuration, permissions and service availability.`

@@ -1,6 +1,10 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
+using System.Data.Common;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Testing;
@@ -37,6 +41,25 @@ public sealed class SqlSchemaVerifierTests
     }
 
     [Fact]
+    public async Task ParametersOfAFileGoThroughTheDriver()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile("queries/acme/items.sql", "select id from items where id = @id and active = @active");
+        workspace.WriteFile("acme.db", "");
+        var driver = new RecordingDriver();
+        var db = new DatabaseConnection("acme", driver, driver.CreateDataSource(new SqliteConnectionOptions("acme", workspace.PathOf("acme.db"))));
+        await using var dbLifetime = db.ConfigureAwait(true);
+        await db.ExecuteAsync(SqlQuery.Raw("create table items (id text not null, active integer not null)"), Token).ConfigureAwait(true);
+        var id = Ulid.New();
+
+        var columns = await SqlSchemaVerifier.VerifyFileAsync(
+            db, "items", [("id", id), ("active", true)], [("id", typeof(string))], workspace.Root, Token).ConfigureAwait(true);
+
+        Assert.Equal("id", Assert.Single(columns).Name);
+        Assert.Equal([(0, id), (1, true)], driver.Bound);
+    }
+
+    [Fact]
     public void SqlColumnSchemaEqualityUsesOnlyNameDataTypeAndAllowNull()
     {
         var first = new SqlColumnSchema("created_at", typeof(DateTime), AllowNull: false);
@@ -48,5 +71,16 @@ public sealed class SqlSchemaVerifierTests
             $"SqlColumnSchema {{ Name = created_at, DataType = {typeof(DateTime)}, AllowNull = False }}",
             first.ToString());
         Assert.Equal(3, typeof(SqlColumnSchema).GetProperties().Length);
+    }
+
+    private sealed class RecordingDriver() : DelegatingDatabaseDriver(new SqliteDatabaseDriver(), "acme")
+    {
+        internal List<(int Index, object? Value)> Bound { get; } = [];
+
+        public override void BindParameter(DbParameter parameter, int index, object? value)
+        {
+            Bound.Add((index, value));
+            base.BindParameter(parameter, index, value);
+        }
     }
 }

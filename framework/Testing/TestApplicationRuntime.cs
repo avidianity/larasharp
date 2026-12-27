@@ -169,7 +169,6 @@ internal static class TestApplicationRuntime
         new BroadcastingServiceProvider().Register(services);
         new ProcessServiceProvider().Register(services);
         new AuthenticationServiceProvider().Register(services);
-        new JwtAuthenticationServiceProvider().Register(services);
         new HttpServiceProvider(builder.HttpOptionsConfigurer).Register(services);
 
         if (includeHttpHost)

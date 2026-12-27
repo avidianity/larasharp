@@ -20,7 +20,7 @@ internal sealed class DatabaseSnapshot
         foreach (var (schema, name) in names)
         {
             var rows = await database.QueryAsync(database.Driver.ReadAsText(schema, name), ReadRow, cancellationToken).ConfigureAwait(false);
-            snapshot.tables[schema is "public" or "main" ? name : $"{schema}.{name}"] = [.. rows.Order(StringComparer.Ordinal)];
+            snapshot.tables[string.Equals(schema, database.Driver.DefaultSchema, StringComparison.Ordinal) ? name : $"{schema}.{name}"] = [.. rows.Order(StringComparer.Ordinal)];
         }
 
         return snapshot;

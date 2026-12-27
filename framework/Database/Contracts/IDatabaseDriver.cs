@@ -20,6 +20,10 @@ public interface IDatabaseDriver
     /// <remarks>Only the checks of the testing package need it. A driver without it fails such a check with an error that says so.</remarks>
     SqlQuery ListTables => throw new NotSupportedException($"The database driver '{Name}' does not implement {nameof(ListTables)}.");
 
+    /// <summary>Gets the schema of a table whose name has no schema, or null when the database has no such schema.</summary>
+    /// <remarks>Messages leave this schema out. Without an answer of the driver, they show the schema of every table.</remarks>
+    string? DefaultSchema => null;
+
     /// <summary>Reads the settings of the driver. An error names the setting, and never shows a secret.</summary>
     /// <param name="env">The settings, such as <c>DB_DATABASE</c>.</param>
     /// <param name="connection">The name of the new connection.</param>

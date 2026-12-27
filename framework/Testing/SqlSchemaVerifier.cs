@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Support;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -102,7 +101,7 @@ public static class SqlSchemaVerifier
         var queriesDirectory = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "queries");
         var sql = SqlFileCatalog.Read(queriesDirectory, connection.Driver.Name, name);
         var values = parameters ?? [];
-        return InspectAsync(connection, sql, command => BindNamed(command, values), cancellationToken);
+        return InspectAsync(connection, sql, command => SqlCommandExecutor.BindNamed(connection.Driver, command, values), cancellationToken);
     }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
@@ -137,17 +136,6 @@ public static class SqlSchemaVerifier
         {
             var parameter = command.CreateParameter();
             driver.BindParameter(parameter, i, parameters[i]);
-            command.Parameters.Add(parameter);
-        }
-    }
-
-    private static void BindNamed(DbCommand command, IReadOnlyList<(string Name, object? Value)> parameters)
-    {
-        foreach (var (paramName, value) in parameters)
-        {
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = paramName;
-            parameter.Value = value is Ulid ulid ? ulid.ToString() : value ?? DBNull.Value;
             command.Parameters.Add(parameter);
         }
     }
