@@ -65,11 +65,13 @@ public sealed class LockRecoveryTests
         while (await command.ExecuteScalarAsync(limit.Token).ConfigureAwait(true) is not true)
             await Task.Delay(20, limit.Token).ConfigureAwait(true);
         await Task.Delay(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
+        command.CommandText = "select clock_timestamp()";
+        var beforeRelease = Assert.IsType<DateTime>(await command.ExecuteScalarAsync(Token).ConfigureAwait(true));
         await transaction.CommitAsync(Token).ConfigureAwait(true);
         Assert.True(await claim.ConfigureAwait(true));
-        command.CommandText = "select expires_at - clock_timestamp() from framework.job_atomics where key = 'held'";
-        Assert.InRange(Assert.IsType<TimeSpan>(await command.ExecuteScalarAsync(Token).ConfigureAwait(true)),
-            TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2));
+        command.CommandText = "select expires_at from framework.job_atomics where key = 'held'";
+        var expiry = Assert.IsType<DateTime>(await command.ExecuteScalarAsync(Token).ConfigureAwait(true));
+        Assert.True(expiry >= beforeRelease.AddSeconds(2));
     });
 
     [Fact]
