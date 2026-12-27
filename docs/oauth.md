@@ -51,6 +51,8 @@ Use `config:show oauth` to inspect the variables with all signing keys hidden.
 The HTTP server requires a signing key, but `oauth:keys` can create the first one before the key checks run.
 If only the next or previous keys remain, restore the active key before rotating it.
 Only clear the remaining keys if you intend to start a new set and invalidate existing tokens.
+No step can repair or rotate an active key that is not valid, because its public half is lost.
+Restore the right value, or clear all three variables and run `oauth:keys` to start a new set, which also invalidates existing tokens.
 
 - `OAUTH_ISSUER`: the public URL of the authorization server, without a trailing slash.
   It defaults to `APP_URL`.

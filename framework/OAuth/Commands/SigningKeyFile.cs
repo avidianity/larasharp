@@ -30,13 +30,14 @@ internal sealed class SigningKeyFile(string root)
 
     /// <summary>Writes a first key.</summary>
     /// <returns>False when a key exists.</returns>
+    /// <exception cref="InvalidOperationException">The existing keys are not valid, or a next or previous key has no active key.</exception>
     internal async Task<bool> CreateAsync(CancellationToken cancellationToken)
     {
         var isMissing = false;
         await ChangeAsync(keys =>
         {
             isMissing = keys.Active is null;
-            return isMissing ? keys.Create() : keys;
+            return isMissing ? keys.Create() : keys.Checked();
         }, cancellationToken).ConfigureAwait(false);
         return isMissing;
     }

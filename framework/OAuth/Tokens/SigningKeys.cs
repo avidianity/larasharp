@@ -43,7 +43,7 @@ internal sealed class SigningKeys
         catch (Exception error) when (error is ArgumentException or CryptographicException or FormatException)
         {
             throw new InvalidOperationException(
-                "OAUTH_PRIVATE_KEY, OAUTH_NEXT_KEY, or OAUTH_PREVIOUS_KEYS is invalid. Every key must be an RSA key of at least 2048 bits, or every key must be a P-256 key.",
+                "OAUTH_PRIVATE_KEY, OAUTH_NEXT_KEY, or OAUTH_PREVIOUS_KEYS is invalid. Every key must be an RSA key of at least 2048 bits, or every key must be a P-256 key. Restore the right values, or clear all three and run 'oauth:keys' to start a new set.",
                 error);
         }
     }

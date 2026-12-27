@@ -33,7 +33,18 @@ public sealed record OAuthOptions : ISettings<OAuthOptions>
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var options = services.GetService<OAuthOptions>() ?? this;
+        try
+        {
+            CheckFinal(services.GetService<OAuthOptions>() ?? this, services);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw SettingsError.From(error);
+        }
+    }
+
+    private static void CheckFinal(OAuthOptions options, IServiceProvider services)
+    {
         options.RequirePositiveLimits();
         options.RequireAddresses(required: false);
         if (options.Issuer.Length > 0)

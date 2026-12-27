@@ -124,6 +124,26 @@ public sealed partial class OAuthCommandTests
         Assert.EndsWith(instruction, install.Output.Trim(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("", "oauth:clients")]
+    [InlineData("", "schedule:run")]
+    [InlineData("", "about")]
+    [InlineData("\nAPP_INSTANCE=cell-a", "oauth:clients")]
+    [InlineData("", "oauth:keys")]
+    [InlineData("", "oauth:keys", "--rotate")]
+    public async Task BrokenActiveKeyStopsEveryCommandWithTheReasonAndTheRepair(string more, params string[] command)
+    {
+        using var workspace = Workspace();
+        var broken = $"\nOAUTH_PRIVATE_KEY=broken-value{more}\n";
+        await File.AppendAllTextAsync(workspace.PathOf(".env"), broken, OAuthTestApp.Token);
+        var (code, output) = await OAuthTestApp.ConsoleAsync(workspace.Root, command);
+        Assert.NotEqual(0, code);
+        Assert.Contains("OAUTH_PRIVATE_KEY, OAUTH_NEXT_KEY, or OAUTH_PREVIOUS_KEYS is invalid.", output, StringComparison.Ordinal);
+        Assert.Contains("clear all three and run 'oauth:keys'", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("broken-value", output, StringComparison.Ordinal);
+        Assert.EndsWith(broken, await File.ReadAllTextAsync(workspace.PathOf(".env"), OAuthTestApp.Token), StringComparison.Ordinal);
+    }
+
     private static TempWorkspace Workspace()
     {
         var workspace = new TempWorkspace("oauth-");

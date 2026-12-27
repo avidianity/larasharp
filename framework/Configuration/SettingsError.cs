@@ -21,6 +21,16 @@ public static class SettingsError
         return error;
     }
 
+    /// <summary>Turns an error whose message is safe to show into an error about settings, so the console prints the message.</summary>
+    /// <param name="error">The error with the whole sentence. Its message must not contain the value of a setting that can be secret.</param>
+    public static InvalidDataException From(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        var refusal = new InvalidDataException(error.Message, error);
+        refusal.Data[Safe] = true;
+        return refusal;
+    }
+
     /// <summary>Gives the whole sentence of an error about a setting. Some errors have only the name of the setting as their message.</summary>
     /// <param name="error">The error about the setting.</param>
     /// <param name="problem">The rest of the sentence when the error has only the name, such as <c>is not valid.</c></param>

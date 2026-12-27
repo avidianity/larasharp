@@ -46,7 +46,8 @@ internal sealed record SigningKeyValues(string? Active, string? Next, IReadOnlyL
         (OAuthOptions.PreviousKeysName, string.Join(',', Previous)),
     ];
 
-    private SigningKeyValues Checked()
+    /// <exception cref="InvalidOperationException">A server cannot start with these keys.</exception>
+    internal SigningKeyValues Checked()
     {
         _ = SigningKeys.Load(new OAuthOptions
         {

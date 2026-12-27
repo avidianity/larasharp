@@ -1,10 +1,10 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy;
-using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Events;
 using Xunit;
@@ -84,14 +84,14 @@ public sealed class PackageSecuritySettingsTests
     [InlineData("OAUTH_PRIVATE_KEY=broken", "OAUTH_PRIVATE_KEY")]
     public async Task ChecksSuppliedOAuthSettingsEvenOutsideHttp(string environment, string expected)
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(EventDeferralTests.LocalOptions(environment)));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(EventDeferralTests.LocalOptions(environment)));
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task ChecksRegisteredOAuthLimits()
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
             StartAsync(EventDeferralTests.LocalOptions(), services => services.AddSingleton(new OAuthOptions { RequestsPerMinute = 0 })));
         Assert.Contains("positive", error.Message, StringComparison.Ordinal);
     }
@@ -101,9 +101,12 @@ public sealed class PackageSecuritySettingsTests
     {
         const string invalid = "OAUTH_PRIVATE_KEY=broken";
         await StartAsync(EventDeferralTests.LocalOptions(invalid), cells: true);
-        var error = await Assert.ThrowsAsync<TenancyException>(() =>
-            StartAsync(EventDeferralTests.LocalOptions("APP_INSTANCE=cell-a\n" + invalid), cells: true));
+        const string named = "APP_INSTANCE=cell-a\n" + invalid;
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(EventDeferralTests.LocalOptions(named), cells: true));
         Assert.Contains("OAUTH_PRIVATE_KEY", error.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(
+            EventDeferralTests.LocalOptions(named), services => services.AddSingleton(new RunningCommand("schedule:run")), cells: true));
+        await StartAsync(EventDeferralTests.LocalOptions(named), services => services.AddSingleton(new RunningCommand("oauth:keys")), cells: true);
     }
 
     [Theory]
