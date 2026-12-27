@@ -2,6 +2,7 @@ using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -12,6 +13,8 @@ public sealed class MailServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(MailTelemetry.SourceName);
         services.AddSettings<MailSettings>();
         services.TryAddSingleton(provider => BuildGlobals(provider.GetRequiredService<MailSettings>()));
         services.TryAddKeyedSingleton<IMailTransport>("array", (provider, _) =>

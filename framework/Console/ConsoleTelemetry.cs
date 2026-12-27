@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Console;
 
 internal static class ConsoleTelemetry
 {
-    private static readonly ActivitySource TraceSource = new("Larasharp.Console");
-    private static readonly Meter Metrics = new("Larasharp.Console");
+    internal const string SourceName = "Larasharp.Console";
+
+    private static readonly ActivitySource TraceSource = new(SourceName);
+    private static readonly Meter Metrics = new(SourceName);
 
     public static async Task<int> ExecuteAsync(string commandName, Func<Task<int>> run)
     {

@@ -2,6 +2,7 @@ using Azure.Storage.Blobs;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -13,6 +14,8 @@ public sealed class AzureFilesystemServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource("Azure.Core.Http");
+        services.AddTelemetrySource("Azure.Storage.Blobs.*");
         services.TryAddKeyedSingleton<IFilesystemDriver>("azure", (provider, _) =>
         {
             var options = provider.GetRequiredService<ApplicationOptions>();

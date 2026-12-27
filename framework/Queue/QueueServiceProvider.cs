@@ -35,6 +35,8 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
 
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(QueueTelemetry.SourceName);
         services.AddSingleton(new QueueConnection("sync", new SyncQueueDriver()));
         services.AddSingleton(new QueueConnection("null", new NullQueueDriver()));
         services.TryAddSingleton<QueueRouter>();

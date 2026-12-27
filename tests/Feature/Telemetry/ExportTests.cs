@@ -1,6 +1,8 @@
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
 using Larasharp.Tests.Support.Core;
@@ -33,7 +35,8 @@ public sealed class ExportTests
             new TelemetryOptions(enabled, new Uri(collector.Urls.Single())),
             "billing-api",
             "production",
-            "2.4.1"))
+            "2.4.1",
+            sources: [new TelemetrySource("Larasharp.Http")]))
         {
             var driver = new OpenTelemetryLogDriver(telemetry.Logger);
             foreach (var level in Enum.GetValues<Severity>())
@@ -194,7 +197,8 @@ public sealed class ExportTests
             "checkout-api",
             "staging",
             "0.0.1",
-            settings);
+            settings,
+            [new TelemetrySource("Larasharp.Queue")]);
 
         using var source = new ActivitySource("Custom.Telemetry.Source");
         using (var activity = source.StartActivity("checkout.process"))
@@ -233,16 +237,21 @@ public sealed class ExportTests
         await using var collector = BuildCollector(packets, logs, traces);
         await collector.StartAsync(TestApi.Cancellation);
 
+        var services = new ServiceCollection();
+        new PostgresDatabaseServiceProvider().Register(services);
+        new AzureFilesystemServiceProvider().Register(services);
         using var telemetry = new TelemetryProvider(
             new TelemetryOptions(true, new Uri(collector.Urls.Single())),
             "native-probe",
             "testing",
-            "1.0.0");
+            "1.0.0",
+            sources: services.Select(static service => service.ImplementationInstance).OfType<TelemetrySource>());
 
         (string Source, string Operation)[] traceChecks =
         [
             ("Npgsql", "npgsql.query"),
-            ("Azure.Storage.Blobs", "azure.blob.upload"),
+            ("Azure.Core.Http", "azure.http.request"),
+            ("Azure.Storage.Blobs.BlobContainerClient", "azure.blob.upload"),
         ];
         foreach (var (sourceName, operation) in traceChecks)
         {
@@ -303,7 +312,7 @@ public sealed class ExportTests
         var endpoint = new Uri(collector.Urls.Single().TrimEnd('/') + basePath);
         var settings = new TelemetrySettings { Protocol = OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf };
 
-        using (var telemetry = new TelemetryProvider(new TelemetryOptions(true, endpoint), "http-probe", settings: settings))
+        using (var telemetry = new TelemetryProvider(new TelemetryOptions(true, endpoint), "http-probe", settings: settings, sources: [new TelemetrySource("Larasharp.HttpProbe")]))
         {
             using var source = new ActivitySource("Larasharp.HttpProbe");
             using (source.StartActivity("http.probe"))

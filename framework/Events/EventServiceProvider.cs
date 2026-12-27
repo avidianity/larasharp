@@ -2,6 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Events.Commands;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -17,6 +18,7 @@ public sealed class EventServiceProvider : IServiceProviderModule, ICommandProvi
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(EventTelemetry.SourceName);
         var registration = services.LastOrDefault(service => service.ServiceType == typeof(JobRegistry) && !service.IsKeyedService);
         if (registration?.ImplementationInstance is not JobRegistry registry)
             throw new InvalidOperationException("Register the discovered JobRegistry instance before registering events.");

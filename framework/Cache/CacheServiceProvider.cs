@@ -20,6 +20,8 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
 
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(CacheTelemetry.SourceName);
         services.TryAddKeyedSingleton<ICacheDriver>("array", (provider, _) =>
             new ArrayCache(
                 provider.GetService<TimeProvider>() ?? provider.GetService<Clock>(),

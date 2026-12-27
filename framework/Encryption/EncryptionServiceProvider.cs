@@ -13,6 +13,7 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(EncryptionTelemetry.SourceName);
         services.TryAddSingleton<IEncrypter>(static provider =>
         {
             var encrypter = CreateEncrypter(provider);

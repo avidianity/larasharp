@@ -11,6 +11,8 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(FilesystemTelemetry.SourceName);
         services.AddTransient(provider => new DriverHealthCheck<IFilesystemDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<IFilesystemDriver>>("filesystem", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<FilesystemManager>();

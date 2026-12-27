@@ -3,6 +3,7 @@ using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -19,6 +20,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(BroadcastingTelemetry.SourceName);
 
         services.TryAddSingleton<IBroadcastChannelRegistry, BroadcastChannelRegistry>();
         services.TryAddSingleton(provider => new BroadcastWebSocketHub(

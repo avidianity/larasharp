@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
@@ -94,7 +95,8 @@ public sealed class RedisTelemetryAndProviderTests
 
         var emptyServices = new ServiceCollection();
         providerWithoutRedis.Register(emptyServices);
-        Assert.Empty(emptyServices);
+        // An application can open its own connection, so the package offers its telemetry without the setting.
+        Assert.Equal(new TelemetrySource("Larasharp.Redis"), Assert.Single(emptyServices).ImplementationInstance);
 
         var env = (await File.ReadAllTextAsync(fixture.PathName, Token).ConfigureAwait(true))
             .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=localhost:6379", StringComparison.Ordinal)

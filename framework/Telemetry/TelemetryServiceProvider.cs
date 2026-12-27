@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Logging.Drivers;
+using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Telemetry;
@@ -20,7 +21,8 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
                 options.App.Name,
                 options.App.Environment,
                 settings?.ServiceVersion ?? typeof(TelemetryServiceProvider).Assembly.GetName().Version?.ToString(3),
-                settings);
+                settings,
+                provider.GetServices<TelemetrySource>());
         });
         services.TryAddKeyedSingleton<ILogDriver>("otel", (provider, _) =>
             new OpenTelemetryLogDriver(provider.GetRequiredService<TelemetryProvider>().Logger));

@@ -92,9 +92,6 @@ framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | re
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | redis
 framework/Queue/QueueServiceProvider.cs | LogMissingFailedJobStore | postgresql
-framework/Telemetry/TelemetryProvider.cs | BuildMeterProvider | npgsql
-framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | azure
-framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | npgsql
 framework/Tenancy/Databases/LostDatabase.cs | IsCause | sqlite
 framework/Tenancy/Databases/TenantConnections.cs | TargetOf | sqlite
 framework/Testing/QueueFakeRecorder.cs | CreateSetup | redis

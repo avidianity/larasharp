@@ -1,5 +1,6 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Scheduling.Commands;
 using Larasharp.Framework.Scheduling.Contracts;
@@ -23,6 +24,8 @@ public sealed class SchedulingServiceProvider : IServiceProviderModule, ICommand
 
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(SchedulingTelemetry.SourceName);
         services.TryAddSingleton<Schedule>();
         services.AddScoped<Scheduler>();
         services.TryAddSingleton<IScheduledCommandRunner, ScheduledCommandRunner>();

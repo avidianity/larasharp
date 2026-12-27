@@ -51,6 +51,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(TenancyTelemetry.SourceName);
         services.AddSingleton(CreateOptions);
         services.TryAddSingleton(TimeProvider.System);
         RegisterTenant(services);

@@ -2,6 +2,7 @@ using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,6 +15,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(JwtTelemetry.SourceName);
 
         services.TryAddSingleton(ResolveOptions);
         services.TryAddSingleton<IJwtTokenService>(provider => new JwtTokenService(

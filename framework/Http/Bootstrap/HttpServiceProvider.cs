@@ -25,6 +25,8 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
 {
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(ErrorReporter.MeterName);
         new AuthorizationServiceProvider().Register(services);
         services.AddAuthorization();
         services.AddOptions<HttpOptions>().Configure(options => configure?.Invoke(options));

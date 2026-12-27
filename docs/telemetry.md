@@ -14,8 +14,22 @@ When `OTEL_ENABLED=false`, traces and metrics are disabled and the OTLP log expo
 
 When enabled, `TelemetryProvider` subscribes to these sources and meters automatically:
 
-- Traces: `Larasharp`, `Larasharp.*`, `Microsoft.AspNetCore`, `System.Net.Http`, `Npgsql`, and `Azure.*`.
-- Metrics: `Larasharp`, `Larasharp.*`, `Microsoft.AspNetCore.Hosting`, `Microsoft.AspNetCore.Routing`, `Microsoft.AspNetCore.Server.Kestrel`, `Microsoft.AspNetCore.Diagnostics`, `Microsoft.AspNetCore.RateLimiting`, `Microsoft.Extensions.Caching.Memory`, `System.Net.Http`, `System.Runtime`, and `Npgsql`.
+- Traces: `Microsoft.AspNetCore`, `System.Net.Http`, and the names that the installed packages register.
+- Metrics: `Microsoft.AspNetCore.Hosting`, `Microsoft.AspNetCore.Routing`, `Microsoft.AspNetCore.Server.Kestrel`, `Microsoft.AspNetCore.Diagnostics`, `Microsoft.AspNetCore.RateLimiting`, `Microsoft.Extensions.Caching.Memory`, `System.Net.Http`, `System.Runtime`, and the names that the installed packages register.
+
+Each package registers its own names with its service provider, so an application collects only what it installs.
+The packages of the framework register the names under [Framework instrumentation](#framework-instrumentation).
+`Larasharp.Database.Postgres` also registers `Npgsql`, and `Larasharp.Filesystem.Azure` registers `Azure.Core.Http` and `Azure.Storage.Blobs.*`.
+
+A package registers the name of its `ActivitySource` and its `Meter` in `Register`:
+
+```csharp
+public void Register(IServiceCollection services) => services.AddTelemetrySource("Acme.Billing");
+```
+
+One name covers traces and metrics, and a `*` in the name stands for any text.
+The call needs only `Larasharp.Foundation`, and without `Larasharp.Telemetry` nothing listens to the source.
+A `TelemetryProvider` that code builds itself collects the names that its `sources` parameter gives.
 
 Exported signals attach `service.name` from `APP_NAME`, `deployment.environment.name` from `APP_ENV`, and `service.version`.
 
@@ -41,6 +55,7 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 - `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.
 - `Larasharp.Process`: Client spans (`process.execute`) around external process executions (recording executable name and exit code only and never command arguments, environment variables, or standard input), plus `process.executions`, `process.failures`, and `process.duration`.
 - `Larasharp.Mcp`: Internal spans (`mcp.<method>`) around MCP calls (recording server, method and primitive names and the outcome only and never arguments, results or resource URIs), plus `mcp.requests` and `mcp.request.duration`.
+- `Larasharp.Tenancy`: Internal spans (`tenancy.switch`) when code runs in another tenant within a trace, without the baggage and the tags of the outer tenant.
 - `Larasharp.Context`: Internal spans (`context.scope`) around isolated context scopes, plus `context.dehydrates` and `context.hydrates` counters (recording only presence flags and never keys or values).
 
 ## Queue trace propagation

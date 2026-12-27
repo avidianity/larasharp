@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Cache;
 
 internal static class CacheTelemetry
 {
-    private static readonly ActivitySource TraceSource = new("Larasharp.Cache");
-    private static readonly Meter Metrics = new("Larasharp.Cache");
+    internal const string SourceName = "Larasharp.Cache";
+
+    private static readonly ActivitySource TraceSource = new(SourceName);
+    private static readonly Meter Metrics = new(SourceName);
     private static readonly Counter<long> Hits = Metrics.CreateCounter<long>("cache.hits", description: "Cache read hits.");
     private static readonly Counter<long> Misses = Metrics.CreateCounter<long>("cache.misses", description: "Cache read misses.");
     private static readonly Counter<long> Writes = Metrics.CreateCounter<long>("cache.writes", description: "Cache writes.");

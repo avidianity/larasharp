@@ -20,6 +20,7 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource("Npgsql");
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
         // Code that asks for the data source expects the central database, so one that is already there must not win. After the first registration,
         // a package can replace it, and a second registration must not take that back.

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -22,7 +23,7 @@ public sealed class TelemetryProvider : IDisposable
     private bool disposed;
 
     public TelemetryProvider(TelemetryOptions options)
-        : this(options, "Larasharp", null, null, null, null)
+        : this(options, "Larasharp", null, null, null, null, null)
     {
     }
 
@@ -31,13 +32,14 @@ public sealed class TelemetryProvider : IDisposable
         string serviceName,
         string? environment = null,
         string? serviceVersion = null,
-        TelemetrySettings? settings = null)
-        : this(options, serviceName, environment, serviceVersion, settings, null)
+        TelemetrySettings? settings = null,
+        IEnumerable<TelemetrySource>? sources = null)
+        : this(options, serviceName, environment, serviceVersion, settings, sources, null)
     {
     }
 
     internal TelemetryProvider(TelemetryOptions options, Action<OtlpExporterOptions>? configure)
-        : this(options, "Larasharp", null, null, null, configure)
+        : this(options, "Larasharp", null, null, null, null, configure)
     {
     }
 
@@ -47,6 +49,7 @@ public sealed class TelemetryProvider : IDisposable
         string? environment,
         string? serviceVersion,
         TelemetrySettings? settings,
+        IEnumerable<TelemetrySource>? sources,
         Action<OtlpExporterOptions>? configure)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -66,8 +69,9 @@ public sealed class TelemetryProvider : IDisposable
         {
             if (options.Enabled)
             {
-                providers.Add(BuildTracerProvider(resource, settings, configureExporter(TracesSignal)));
-                providers.Add(BuildMeterProvider(resource, settings, configureExporter(MetricsSignal)));
+                string[] names = [.. (sources ?? []).Select(static source => source.Name).Distinct(StringComparer.Ordinal)];
+                providers.Add(BuildTracerProvider(resource, names, settings, configureExporter(TracesSignal)));
+                providers.Add(BuildMeterProvider(resource, names, settings, configureExporter(MetricsSignal)));
             }
         }
         catch
@@ -181,18 +185,14 @@ public sealed class TelemetryProvider : IDisposable
 
     private static TracerProvider BuildTracerProvider(
         ResourceBuilder resource,
+        string[] names,
         TelemetrySettings? settings,
         Action<OtlpExporterOptions> configure)
     {
         var builder = Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(resource)
-            .AddSource(
-                "Larasharp",
-                "Larasharp.*",
-                "Microsoft.AspNetCore",
-                "System.Net.Http",
-                "Npgsql",
-                "Azure.*");
+            .AddSource("Microsoft.AspNetCore", "System.Net.Http")
+            .AddSource(names);
         if (settings is not null)
         {
             foreach (var source in settings.Sources)
@@ -203,14 +203,13 @@ public sealed class TelemetryProvider : IDisposable
 
     private static MeterProvider BuildMeterProvider(
         ResourceBuilder resource,
+        string[] names,
         TelemetrySettings? settings,
         Action<OtlpExporterOptions> configure)
     {
         var builder = Sdk.CreateMeterProviderBuilder()
             .SetResourceBuilder(resource)
             .AddMeter(
-                "Larasharp",
-                "Larasharp.*",
                 "Microsoft.AspNetCore.Hosting",
                 "Microsoft.AspNetCore.Routing",
                 "Microsoft.AspNetCore.Server.Kestrel",
@@ -218,8 +217,8 @@ public sealed class TelemetryProvider : IDisposable
                 "Microsoft.AspNetCore.RateLimiting",
                 "Microsoft.Extensions.Caching.Memory",
                 "System.Net.Http",
-                "System.Runtime",
-                "Npgsql");
+                "System.Runtime")
+            .AddMeter(names);
         if (settings is not null)
         {
             foreach (var meter in settings.Meters)

@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Mail;
 
 internal static class MailTelemetry
 {
-    private static readonly ActivitySource TraceSource = new("Larasharp.Mail");
-    private static readonly Meter Metrics = new("Larasharp.Mail");
+    internal const string SourceName = "Larasharp.Mail";
+
+    private static readonly ActivitySource TraceSource = new(SourceName);
+    private static readonly Meter Metrics = new(SourceName);
     private static readonly Counter<long> Sent = Metrics.CreateCounter<long>("mail.sent", "{message}");
     private static readonly Counter<long> Failed = Metrics.CreateCounter<long>("mail.failed", "{message}");
     private static readonly Histogram<double> Duration = Metrics.CreateHistogram<double>("mail.duration", "ms");

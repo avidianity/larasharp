@@ -127,6 +127,7 @@ public sealed class TelemetrySettingsTests
             null,
             null,
             settings,
+            sources: null,
             exporter => endpoints.Add(exporter.Endpoint));
         Assert.NotNull(telemetry.Logger);
 

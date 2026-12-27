@@ -3,6 +3,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Commands;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -29,6 +30,8 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
 
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(DatabaseTelemetry.SourceName);
         // The package of a driver asks for the selected driver when it registers itself.
         services.TryAddSingleton(options);
         if (!options.DatabaseConfigured)

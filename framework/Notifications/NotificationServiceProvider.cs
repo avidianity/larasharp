@@ -3,6 +3,7 @@ using Larasharp.Framework.Notifications.Channels;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,6 +15,8 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(NotificationTelemetry.SourceName);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Mail, NotificationChannel.Mail);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Text, NotificationChannel.Text);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Database, NotificationChannel.Database);

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Reflection;
@@ -19,6 +20,8 @@ public sealed class ConsoleServiceProvider(
 
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(ConsoleTelemetry.SourceName);
         var commands = CommandEntries.ToArray();
         foreach (var command in commands)
             services.TryAddScoped(command.Type);

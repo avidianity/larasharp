@@ -109,4 +109,4 @@ var sameSlot = RedisHashTag.ShareSameTag([orderKey, auditKey]); // true
 - Activity source: `Larasharp.Redis` (`RedisTelemetry.ActivitySourceName`) with client spans (`redis <COMMAND>`) tagged with `db.system`, `db.operation.name`, `db.namespace`, `redis.connection`, and `error.type` on failure.
 - Meter: `Larasharp.Redis` (`RedisTelemetry.MeterName`) with `redis.commands` (`{command}`), `redis.errors` (`{error}`), and `redis.duration` (`ms`).
 
-When `Larasharp.Telemetry` is enabled, both `Larasharp.Redis` traces and metrics are subscribed automatically through the `Larasharp.*` wildcard.
+When `Larasharp.Telemetry` is enabled, both `Larasharp.Redis` traces and metrics are collected automatically, because the package [registers its name](telemetry.md#built-in-subscriptions).

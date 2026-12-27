@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Scheduling;
 
 internal static class SchedulingTelemetry
 {
-    private static readonly ActivitySource TraceSource = new("Larasharp.Scheduling");
-    private static readonly Meter Metrics = new("Larasharp.Scheduling");
+    internal const string SourceName = "Larasharp.Scheduling";
+
+    private static readonly ActivitySource TraceSource = new(SourceName);
+    private static readonly Meter Metrics = new(SourceName);
     private static readonly Histogram<double> Duration = Metrics.CreateHistogram<double>("scheduling.task.duration", "ms");
     private static readonly Counter<long> ExecutedTasks = Metrics.CreateCounter<long>("scheduling.tasks.executed");
     private static readonly Counter<long> FailedTasks = Metrics.CreateCounter<long>("scheduling.tasks.failed");

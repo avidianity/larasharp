@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Events;
 
 internal static class EventTelemetry
 {
-    private static readonly Meter Metrics = new("Larasharp.Events");
-    private static readonly ActivitySource TraceSource = new("Larasharp.Events");
+    internal const string SourceName = "Larasharp.Events";
+
+    private static readonly Meter Metrics = new(SourceName);
+    private static readonly ActivitySource TraceSource = new(SourceName);
     private static readonly Counter<long> DispatchedEvents = Metrics.CreateCounter<long>("events.dispatched");
     private static readonly Counter<long> FailedListeners = Metrics.CreateCounter<long>("events.listener.failed");
 

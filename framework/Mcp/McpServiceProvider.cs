@@ -26,6 +26,7 @@ public sealed class McpServiceProvider : IServiceProviderModule, ICommandProvide
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(McpTelemetry.SourceName);
 
         // Below Warning the protocol library logs whole messages, and its server category logs resource URIs with errors.
         // Both can hold personal data. The dispatcher logs and reports every call itself.

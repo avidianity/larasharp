@@ -5,8 +5,10 @@ namespace Larasharp.Framework.Notifications;
 
 internal static class NotificationTelemetry
 {
-    private static readonly ActivitySource TraceSource = new("Larasharp.Notifications");
-    private static readonly Meter Metrics = new("Larasharp.Notifications");
+    internal const string SourceName = "Larasharp.Notifications";
+
+    private static readonly ActivitySource TraceSource = new(SourceName);
+    private static readonly Meter Metrics = new(SourceName);
     private static readonly Counter<long> Sent = Metrics.CreateCounter<long>("notifications.sent", "{notification}", "Delivered notifications.");
     private static readonly Counter<long> Failed = Metrics.CreateCounter<long>("notifications.failed", "{notification}", "Failed notifications.");
 

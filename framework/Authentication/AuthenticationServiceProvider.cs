@@ -18,6 +18,7 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddTelemetrySource(AuthenticationTelemetry.SourceName);
 
         services.AddHttpContextAccessor();
         services.TryAddSingleton<AuthGuardRegistry>();
