@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration.Contracts;
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -51,22 +50,6 @@ public sealed class SettingsStore
     {
         lock (gate)
             return (T)Find<T>().Value;
-    }
-
-    /// <summary>Gets settings of type <typeparamref name="T"/> only if already read or changed, without reading the environment.</summary>
-    public bool TryGet<T>([NotNullWhen(true)] out T? value)
-        where T : class, ISettings<T>
-    {
-        lock (gate)
-        {
-            if (sections.TryGetValue(T.Section, out var found) && found.Value is T typed)
-            {
-                value = typed;
-                return true;
-            }
-            value = null;
-            return false;
-        }
     }
 
     /// <summary>Replaces the settings of one package. Call it in a configuration file, before the providers register.</summary>

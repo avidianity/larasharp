@@ -50,12 +50,7 @@ public sealed class DatabaseServiceProvider : IServiceProviderModule, ICommandPr
         var driverName = options.ResolveDriverName(provider);
         provider.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driverName ?? "");
         var driver = provider.GetRequiredKeyedService<IDatabaseDriver>(driverName!);
-        var root = string.IsNullOrWhiteSpace(options.BasePath)
-            ? provider.GetService<IHostEnvironment>()?.ContentRootPath
-                ?? provider.GetService<SettingsStore>()?.BasePath
-                ?? Directory.GetCurrentDirectory()
-            : options.BasePath;
-        return new DatabaseManager(provider, driver.ReadCentralSettings(provider, "default", root));
+        return new DatabaseManager(provider, driver.ReadCentralSettings(provider, "default", options.ResolveRoot(provider)));
     }
 
     /// <summary>Finds missing SQL files before the first request or job needs them.</summary>

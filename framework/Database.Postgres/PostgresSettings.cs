@@ -24,9 +24,7 @@ public sealed record PostgresSettings : ISettings<PostgresSettings>
     public int? MaxPoolSize { get; init; }
 
     /// <summary>Gets a value indicating whether a non-example password is set.</summary>
-    public bool IsConfigured => IsConfiguredPassword(Password.Reveal());
-
-    internal static bool IsConfiguredPassword(string? password) => password is not (null or "" or ExamplePassword);
+    public bool IsConfigured => Password.Reveal() is not ("" or ExamplePassword);
 
     /// <inheritdoc />
     public static PostgresSettings Read(Env env)

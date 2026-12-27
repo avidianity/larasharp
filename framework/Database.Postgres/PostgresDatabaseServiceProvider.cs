@@ -25,46 +25,44 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
         services.AddSettingsWhen<PostgresSettings>(IsSelected);
 
-        if (!ShouldOfferDataSource(services) || services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
+        if (!services.IncludesSettings<PostgresSettings>())
             return;
-        var previous = services.LastOrDefault(static service => service.ServiceType == typeof(NpgsqlDataSource) && !service.IsKeyedService);
-        services.AddSingleton<CentralDataSource>();
-        services.Replace(ServiceDescriptor.Singleton<NpgsqlDataSource>(provider =>
-        {
-            if (IsSelected(provider) && provider.FindSettings<PostgresSettings>()?.IsConfigured == true)
-                return (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource;
-            return ResolvePrevious(previous, provider);
-        }));
+        services.AddSingleton(new PostRegistration(OfferDataSource));
     }
 
-    private static bool ShouldOfferDataSource(IServiceCollection services)
+    private static void OfferDataSource(IServiceCollection services)
     {
-        if (!services.HasSettings())
-            return false;
+        if (services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
+            return;
         var configured = services.Settings<DatabaseOptions>().Driver;
         var currentDefault = services.LastOrDefault(static service => service.ServiceType == typeof(DefaultDatabaseDriver))
             ?.ImplementationInstance is DefaultDatabaseDriver driver ? driver.Name : null;
         if ((configured ?? currentDefault) != PostgresConnectionOptions.DriverName)
+            return;
+        if (!IsConfigured(services))
+            return;
+
+        // Code that asks for the data source expects the central database, so one that is already there must not win. After the first registration,
+        // a package can replace it, and a second registration must not take that back.
+        services.AddSingleton<CentralDataSource>();
+        services.Replace(ServiceDescriptor.Singleton(
+            static provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource));
+    }
+
+    private static bool IsConfigured(IServiceCollection services)
+    {
+        try
+        {
+            return services.Settings<PostgresSettings>().IsConfigured;
+        }
+        catch (InvalidDataException)
+        {
             return false;
-        var store = services.LastOrDefault(static s => s.ServiceType == typeof(SettingsStore) && !s.IsKeyedService)?.ImplementationInstance as SettingsStore
-            ?? (services.LastOrDefault(static s => s.ServiceType == typeof(ApplicationOptions) && !s.IsKeyedService)?.ImplementationInstance as ApplicationOptions)?.Settings;
-        if (store is null)
-            return false;
-        return store.TryGet<PostgresSettings>(out var settings)
-            ? settings.IsConfigured
-            : PostgresSettings.IsConfiguredPassword(store.CreateEnv().OptionalSecret("DB_PASSWORD")?.Reveal());
+        }
     }
 
     private static bool IsSelected(IServiceProvider provider) =>
         provider.FindSettings<DatabaseOptions>()?.ResolveDriverName(provider) == PostgresConnectionOptions.DriverName;
-
-    private static NpgsqlDataSource ResolvePrevious(ServiceDescriptor? previous, IServiceProvider provider) =>
-        previous switch
-        {
-            { ImplementationInstance: NpgsqlDataSource instance } => instance,
-            { ImplementationFactory: { } factory } => (NpgsqlDataSource)factory(provider),
-            _ => null!,
-        };
 
     /// <summary>Marks that the data source of the central database was registered.</summary>
     private sealed class CentralDataSource;

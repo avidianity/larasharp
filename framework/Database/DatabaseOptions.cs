@@ -70,8 +70,8 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<ApplicationOptions>()?.SampleSettings is { } sample)
-            CheckSample(services, sample);
+        if (services.GetService<ApplicationOptions>() is { SampleSettings: { } sample } app)
+            CheckSample(services, app, sample);
 
         var required = IsRequired(services);
         var driverName = ResolveDriverName(services);
@@ -92,18 +92,20 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         _ = resolved.ReadCentralSettings(services, "default", ResolveRoot(services));
     }
 
-    private static void CheckSample(IServiceProvider services, SettingsStore sample)
+    private void CheckSample(IServiceProvider services, ApplicationOptions app, SettingsStore sample)
     {
-        var sampleDriverName = sample.Get<DatabaseOptions>().ResolveDriverName(services);
-        if (sampleDriverName is not null
-            && services.GetKeyedService<IDatabaseDriver>(sampleDriverName) is { } sampleDriver
-            && sampleDriver.IsConfigured(sample))
+        var envDriver = NormalizeDriver(app.Settings.CreateEnv().OptionalString("DB_CONNECTION"));
+        var sampleDriver = NormalizeDriver(sample.CreateEnv().OptionalString("DB_CONNECTION"));
+        var driverName = (Driver != envDriver ? Driver : sampleDriver) ?? services.GetService<DefaultDatabaseDriver>()?.Name;
+        if (driverName is not null
+            && services.GetKeyedService<IDatabaseDriver>(driverName) is { } sampleDriverImpl
+            && sampleDriverImpl.IsConfigured(sample))
         {
             throw new InvalidDataException("APP_ENV");
         }
     }
 
-    private string ResolveRoot(IServiceProvider services) =>
+    internal string ResolveRoot(IServiceProvider services) =>
         BasePath
         ?? services.GetService<IHostEnvironment>()?.ContentRootPath
         ?? services.GetService<SettingsStore>()?.BasePath

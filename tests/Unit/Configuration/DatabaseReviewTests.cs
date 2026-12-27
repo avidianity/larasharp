@@ -6,6 +6,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Failures;
@@ -46,13 +47,15 @@ public sealed class DatabaseReviewTests
             new AcmeDatabaseServiceProvider(canStart: true).Register(services);
         if (!postgresFirst)
             new PostgresDatabaseServiceProvider().Register(services);
+        ProviderRegistry.FinishRegistration(services);
 
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);
         await config.BootAsync(provider, Token);
 
         Assert.Equal(winner, provider.GetRequiredService<IDatabaseManager>().CentralOptions.Driver);
-        Assert.Null(provider.GetService<NpgsqlDataSource>());
+        Assert.False(provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(NpgsqlDataSource)));
+        Assert.Empty(provider.GetServices<NpgsqlDataSource>());
         Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<NpgsqlDataSource>());
     }
 
@@ -131,16 +134,16 @@ public sealed class DatabaseReviewTests
     [Fact]
     public void CreateEnvSharesSecretKeysWithSettingsStoreInBothOrders()
     {
-        var raw = new Dictionary<string, string>(StringComparer.Ordinal) { ["ACME_KEY"] = "top-secret-value" };
+        var raw = new Dictionary<string, string>(StringComparer.Ordinal) { ["ACME_VALUE"] = "top-secret-value" };
         var firstStore = new SettingsStore(raw);
-        _ = firstStore.CreateEnv().Secret("ACME_KEY");
+        _ = firstStore.CreateEnv().Secret("ACME_VALUE");
         _ = firstStore.Get<PlainAcmeSettings>();
-        Assert.Equal("***", firstStore.Display("acme")!["ACME_KEY"]);
+        Assert.Equal("***", firstStore.Display("acme")!["ACME_VALUE"]);
 
         var secondStore = new SettingsStore(raw);
         _ = secondStore.Get<PlainAcmeSettings>();
-        _ = secondStore.CreateEnv().Secret("ACME_KEY");
-        Assert.Equal("***", secondStore.Display("acme")!["ACME_KEY"]);
+        _ = secondStore.CreateEnv().Secret("ACME_VALUE");
+        Assert.Equal("***", secondStore.Display("acme")!["ACME_VALUE"]);
     }
 
     [Fact]
@@ -152,11 +155,13 @@ public sealed class DatabaseReviewTests
         Assert.Contains("ACME_FILE", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task MakeMigrationAndMigrationsPublishIgnoreInvalidDbPort()
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("pgsql")]
+    public async Task MakeMigrationAndMigrationsPublishIgnoreInvalidDbPort(string driver)
     {
         var (mig, pub) = await RunTwoConsoleCommandsAsync(
-            "\nDB_CONNECTION=sqlite\nDB_PORT=bad\n",
+            $"\nDB_CONNECTION={driver}\nDB_PORT=bad\n",
             ["make:migration", "create_notes"],
             ["migrations:publish"]);
         Assert.Equal(0, mig.Code);
@@ -226,10 +231,10 @@ public sealed class DatabaseReviewTests
         return dir!.FullName;
     }
 
-    private sealed record PlainAcmeSettings(string Key) : ISettings<PlainAcmeSettings>
+    private sealed record PlainAcmeSettings(string Value) : ISettings<PlainAcmeSettings>
     {
         public static string Section => "acme";
-        public static PlainAcmeSettings Read(Env env) => new(env.String("ACME_KEY", ""));
+        public static PlainAcmeSettings Read(Env env) => new(env.String("ACME_VALUE", ""));
         public void Check(IServiceProvider services) { }
     }
 }
