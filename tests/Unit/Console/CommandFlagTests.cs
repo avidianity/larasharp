@@ -170,6 +170,7 @@ public sealed class CommandFlagTests : IDisposable
     private void WriteEnvironment(bool isMultiServer) => TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["APP_URL"] = "https://app.test",
+        ["OAUTH_CONSENT_URL"] = "https://app.test/consent",
         ["APP_MULTI_SERVER"] = isMultiServer ? "true" : "false",
         ["CACHE_STORE"] = "array",
         ["DB_CONNECTION"] = "sqlite",

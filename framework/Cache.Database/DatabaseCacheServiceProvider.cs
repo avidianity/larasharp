@@ -21,7 +21,8 @@ public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
             services.AddSingleton(files with { IsRequired = false });
         services.AddAtomicStore(new AtomicStoreCandidate(5,
             provider => provider.GetService<ApplicationOptions>() is { DatabaseConfigured: true }
-                ? provider.GetService<PackageSqlFiles>()?.CentralReach : null,
+                && provider.GetService<PackageSqlFiles>() is { } files && files.SupportsCentral(Package)
+                ? files.CentralReach : null,
             provider =>
             {
                 var app = provider.GetRequiredService<ApplicationOptions>().App;

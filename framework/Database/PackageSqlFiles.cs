@@ -19,6 +19,9 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
 
     /// <summary>Gets the reach of the central database.</summary>
     public StoreReach CentralReach => databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
+    /// <summary>Whether the package provides SQL for the central database, including third-party dialects.</summary>
+    public bool SupportsCentral(string package) =>
+        all.Any(files => files.Package == package && files.Supports(databases.CentralOptions.Driver));
 
     /// <summary>
     /// Uses the database of the application, also while a tenant is active, and never a read server. A statement joins the transaction of the
