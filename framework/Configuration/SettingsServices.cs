@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -23,6 +24,7 @@ public static class SettingsServices
     {
         if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
+        services.TryAddSingleton(store);
         // Only config:show needs the variables before a host exists.
         if (store.SelectSection is not null)
             _ = store.Get<T>();
