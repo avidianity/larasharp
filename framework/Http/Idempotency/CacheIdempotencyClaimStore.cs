@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Http.Idempotency;
 
 internal sealed partial class CacheIdempotencyClaimStore(
     ICacheDriver driver, string prefix, TimeSpan lifetime, ILogger<CacheIdempotencyClaimStore>? logger = null)
-    : IIdempotencyClaimStore, IAsyncDisposable
+    : IIdempotencyClaimStore, IHttpCacheStore
 {
     private readonly HttpCache cache = new(driver, logger);
     private readonly string scope = prefix + "claim";
@@ -49,7 +49,9 @@ internal sealed partial class CacheIdempotencyClaimStore(
             ClaimExpired(logger);
     }
 
-    public ValueTask DisposeAsync() => cache.StopAsync();
+    public Task StopAsync(CancellationToken cancellationToken) => cache.StopAsync(cancellationToken);
+
+    public ValueTask DisposeAsync() => cache.DisposeAsync();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The idempotency claim expired or changed owners before the action finished.")]
     private static partial void ClaimExpired(ILogger logger);

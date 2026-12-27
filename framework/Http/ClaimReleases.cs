@@ -54,20 +54,24 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
             drained?.TrySetResult();
     }
 
-    public ValueTask DisposeAsync()
+    // The container may already have disposed the connection. Only a graceful host stop can drain the queue.
+    public ValueTask DisposeAsync() => new(StopAsync(new CancellationToken(true)));
+
+    internal Task StopAsync(CancellationToken cancellationToken)
     {
         lock (gate)
         {
             drained ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
             SignalIfDrained();
-            return new(stopping ??= StopAsync(drained.Task));
+            return stopping ??= FinishAsync(drained.Task, cancellationToken);
         }
     }
 
-    private async Task StopAsync(Task empty)
+    private async Task FinishAsync(Task empty, CancellationToken cancellationToken)
     {
-        // A late Add and its release share one deadline, including any time already spent waiting for the driver.
-        await empty.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // A late Add and its release share the host's remaining time, up to ten seconds.
+        var wait = empty.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await wait.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         Task? active;
         int remaining;
         lock (gate)
@@ -84,7 +88,7 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
         pending.Clear();
         shutdown.Dispose();
         if (remaining > 0 && logger is not null)
-            ClaimsRemain(logger, remaining);
+            ClaimsRemain(logger, remaining, wait.IsCanceled ? "canceled" : "timed out");
     }
 
     private async Task DrainAsync()
@@ -153,8 +157,8 @@ internal sealed partial class ClaimReleases(ICacheDriver driver, ILogger? logger
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Shutdown timed out. {Count} uncertain idempotency claims retain their original lifetime.")]
-    private static partial void ClaimsRemain(ILogger logger, int count);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Claim cleanup {Reason}. {Count} uncertain idempotency claims retain their original lifetime.")]
+    private static partial void ClaimsRemain(ILogger logger, int count, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The idempotency cleanup queue is full. An uncertain claim will expire at its original deadline.")]
     private static partial void QueueFull(ILogger logger);

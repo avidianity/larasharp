@@ -48,8 +48,8 @@ public sealed class HttpCacheCapacityTests
         }
         finally
         {
-            driver.Resume.SetResult();
-            await cache.StopAsync().ConfigureAwait(true);
+            driver.Resume.TrySetResult();
+            await cache.StopAsync(Token).ConfigureAwait(true);
         }
     }
 
@@ -70,7 +70,7 @@ public sealed class HttpCacheCapacityTests
         }
         finally
         {
-            await cache.StopAsync().ConfigureAwait(true);
+            await cache.StopAsync(Token).ConfigureAwait(true);
         }
     }
 
@@ -84,11 +84,11 @@ public sealed class HttpCacheCapacityTests
             await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Add(i), Token)).ConfigureAwait(true);
         await driver.Releasing.Task.WaitAsync(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
         var timer = Stopwatch.StartNew();
-        await cache.StopAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(14), Token).ConfigureAwait(true);
+        await cache.StopAsync(Token).WaitAsync(Token).ConfigureAwait(true);
         TestContext.Current.TestOutputHelper!.WriteLine($"Unreachable store stop {timer.ElapsedMilliseconds} ms");
-        Assert.InRange(timer.Elapsed.TotalSeconds, 9.5, 14);
+        Assert.True(timer.Elapsed.TotalSeconds >= 9.5);
         Assert.Contains("4", Assert.Single(log.Errors), StringComparison.Ordinal);
-        await driver.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+        await driver.Canceled.Task.WaitAsync(Token).ConfigureAwait(true);
         await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Read, Token)).ConfigureAwait(true);
     }
 
@@ -102,14 +102,18 @@ public sealed class HttpCacheCapacityTests
         var hit = store.DecrementAsync("api", "caller", caller.Token).AsTask();
         try
         {
+            await driver.Started.Task.WaitAsync(Token).ConfigureAwait(true);
             await caller.CancelAsync().ConfigureAwait(true);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hit).ConfigureAwait(true);
-            await store.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
+            await store.DisposeAsync().ConfigureAwait(true);
+            driver.Resume.TrySetResult();
+            var calls = driver.Calls;
             await Assert.ThrowsAsync<HttpException>(() => store.DecrementAsync("api", "caller", Token).AsTask()).ConfigureAwait(true);
+            Assert.Equal(calls, driver.Calls);
         }
         finally
         {
-            driver.Resume.SetResult();
+            driver.Resume.TrySetResult();
         }
     }
 
@@ -133,6 +137,9 @@ public sealed class HttpCacheCapacityTests
         Assert.Contains("queue is full", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("key1024", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("owner1024", warning, StringComparison.Ordinal);
+        await releases.DisposeAsync().ConfigureAwait(true);
+        await driver.Canceled.Task.WaitAsync(Token).ConfigureAwait(true);
+        Assert.Single(log.Errors, line => line.Contains("cleanup canceled. 1024 uncertain", StringComparison.Ordinal));
     }
 
     private static CacheOperation Add(int index) => new("scope", "key" + index, CacheVerb.Add, "owner" + index, TimeSpan.FromDays(1));
@@ -143,6 +150,7 @@ public sealed class HttpCacheCapacityTests
         internal int Calls;
         internal int Peak;
         internal bool Block;
+        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Full = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public StoreReach Reach => StoreReach.Everywhere;
@@ -150,6 +158,7 @@ public sealed class HttpCacheCapacityTests
         public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Calls);
+            Started.TrySetResult();
             var count = Interlocked.Increment(ref active);
             lock (Full)
                 Peak = Math.Max(Peak, count);

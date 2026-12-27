@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Http.RateLimiting;
 
-internal sealed class CacheThrottleStore(ICacheDriver driver, string prefix, TimeProvider time) : IThrottleStore, IAsyncDisposable
+internal sealed class CacheThrottleStore(ICacheDriver driver, string prefix, TimeProvider time) : IThrottleStore, IHttpCacheStore
 {
     private readonly HttpCache cache = new(driver);
     private readonly string scope = prefix + "limit";
@@ -21,7 +21,9 @@ internal sealed class CacheThrottleStore(ICacheDriver driver, string prefix, Tim
     public async ValueTask DecrementAsync(string limiter, string caller, CancellationToken cancellationToken = default) =>
         await cache.ExecuteAsync(new(scope, Key(limiter, caller), CacheVerb.Increment, "-1"), cancellationToken).ConfigureAwait(false);
 
-    public ValueTask DisposeAsync() => cache.StopAsync();
+    public Task StopAsync(CancellationToken cancellationToken) => cache.StopAsync(cancellationToken);
+
+    public ValueTask DisposeAsync() => cache.DisposeAsync();
 
     private static string Key(string limiter, string caller) => HttpCacheKeys.Hash(limiter) + ":" + HttpCacheKeys.Hash(caller);
 }

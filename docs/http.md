@@ -186,8 +186,10 @@ Empty responses such as 204 skip body writes on both capture and replay.
 Replays of TOON framework errors rewrite `request_id` in the TOON payload just like JSON errors.
 `Idempotency-Key` rejects blank values, control characters, duplicate headers and keys longer than 255 characters with 422.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
-During graceful shutdown, the host allows up to ten seconds to release claims whose requests ended before taking ownership.
-If the store stays unavailable, the host logs how many claims retain their original lifetime.
+Only a graceful stop waits for the cache to release claims whose requests ended before taking ownership.
+After requests finish, the host waits up to ten seconds or until its shutdown deadline, whichever comes first.
+Disposing the host without stopping it cancels cleanup immediately.
+The host logs how many uncertain claims retain their original lifetime if cleanup cannot finish.
 After an owner failure, reconcile the operation against durable records before retrying.
 Stop all old processes before starting any upgraded process.
 Redis cannot find responses saved by the previous version, so retrying a request after the upgrade runs its action again.

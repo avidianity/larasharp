@@ -193,7 +193,7 @@ public sealed partial class SharedHttpTests
         (await Driver(app).ExecuteAsync(new(Prefix(app) + "claim", key, CacheVerb.Get), TestApi.Cancellation).ConfigureAwait(true))!.Remaining;
 
     private static async Task WithHostsAsync(string store, Func<WebApplication, WebApplication, Task> test,
-        Func<string, string>? redirect = null, TimeSpan? timeout = null)
+        Func<string, string>? redirect = null, TimeSpan? timeout = null, Action<IServiceCollection>? configure = null)
     {
         var envKey = store == "redis" ? "DRIVER_REDIS" : "DRIVER_POSTGRES";
         using var fixture = new Fixture();
@@ -212,6 +212,7 @@ public sealed partial class SharedHttpTests
             else
                 new DatabaseServiceProvider(config).Register(services);
             new BootstrapServiceProvider(config).Register(services);
+            configure?.Invoke(services);
         });
         var first = TestApi.Create(Setup(redirect is not null));
         await using (first.ConfigureAwait(true))

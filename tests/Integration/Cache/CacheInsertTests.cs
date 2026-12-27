@@ -39,18 +39,27 @@ public sealed class CacheInsertTests
         while (await blocked.ExecuteScalarAsync(token).ConfigureAwait(true) is not true)
             await Task.Delay(10, token).ConfigureAwait(true);
         await Task.Delay(650, token).ConfigureAwait(true);
+        // Sample the database clock immediately before releasing the competing transaction.
+        using var clock = holder.CreateCommand();
+        clock.CommandText = "select floor(extract(epoch from clock_timestamp()) * 1000)::bigint";
+        var ending = Assert.IsType<long>(await clock.ExecuteScalarAsync(token).ConfigureAwait(true));
         if (commit)
             await transaction.CommitAsync(token).ConfigureAwait(true);
         else
             await transaction.RollbackAsync(token).ConfigureAwait(true);
 
         var entry = await write.ConfigureAwait(true);
-        var saved = await cache.ExecuteAsync(new(scope, "key", CacheVerb.Forget), token).ConfigureAwait(true);
-        Assert.NotNull(saved);
-        Assert.Equal(commit ? verb switch { CacheVerb.Increment => "5", CacheVerb.Add => "4", _ => "1" } : "1", saved.Value);
+        using var inspect = central.Source.CreateCommand("delete from framework.cache_entries where scope = $1 and key = 'key' returning value, expires");
+        inspect.Parameters.AddWithValue(scope);
+        var row = await inspect.ExecuteReaderAsync(token).ConfigureAwait(true);
+        await using var reader = row.ConfigureAwait(true);
+        Assert.True(await row.ReadAsync(token).ConfigureAwait(true));
+        var saved = row.GetString(0);
+        Assert.True(row.GetInt64(1) >= ending + 500);
+        Assert.Equal(commit ? verb switch { CacheVerb.Increment => "5", CacheVerb.Add => "4", _ => "1" } : "1", saved);
         if (commit && verb == CacheVerb.Add)
             Assert.Null(entry);
         else
-            Assert.Equal(saved.Value, entry?.Value);
+            Assert.Equal(saved, entry?.Value);
     }
 }

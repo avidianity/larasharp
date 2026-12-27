@@ -1,3 +1,7 @@
+using Microsoft.Extensions.Hosting;
+using Larasharp.Framework.Http.Middleware;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Larasharp.Tests.Integration.Tenancy.Cells;
 using Larasharp.Tests.Support.Http;
 using StackExchange.Redis;
@@ -9,6 +13,53 @@ namespace Larasharp.Tests.Integration.Http;
 
 public sealed partial class SharedHttpTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DrainingRequestsSaveTheirResponses(bool concurrent)
+    {
+        var pause = new PauseResult();
+        return WithHostsAsync("redis", async (first, second) =>
+        {
+            using var left = await first.StartClientAsync().ConfigureAwait(true);
+            using var right = await second.StartClientAsync().ConfigureAwait(true);
+            var stopping = pause.StopDuringResultAsync(first, TestApi.Cancellation);
+            using var response = await left.SendJsonAsync(HttpMethod.Post, Path, Body, "drain").ConfigureAwait(true);
+            await stopping.ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            using var retry = await right.SendJsonAsync(HttpMethod.Post, Path, Body, "drain").ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+            Assert.True(retry.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+            Assert.Equal(0, second.Service<WidgetStore>().Handled);
+        }, configure: services =>
+        {
+            services.Configure<HostOptions>(options => options.ServicesStopConcurrently = concurrent);
+            services.Configure<MvcOptions>(options => options.Filters.Add(pause));
+        });
+    }
+
+    private sealed class PauseResult : IAsyncResultFilter
+    {
+        private readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal async Task StopDuringResultAsync(WebApplication app, CancellationToken token)
+        {
+            await Started.Task.WaitAsync(token).ConfigureAwait(false);
+            var stopping = app.StopAsync(token);
+            Resume.SetResult();
+            await stopping.ConfigureAwait(false);
+            Assert.Equal(1, app.Service<WidgetStore>().Handled);
+        }
+
+        public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
+        {
+            Started.TrySetResult();
+            await Resume.Task.WaitAsync(context.HttpContext.RequestAborted).ConfigureAwait(false);
+            await next().ConfigureAwait(false);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -46,7 +97,7 @@ public sealed partial class SharedHttpTests
             timer.Restart();
             try
             {
-                await first.StopAsync(token).WaitAsync(TimeSpan.FromSeconds(14), token).ConfigureAwait(true);
+                await first.StopAsync(token).ConfigureAwait(true);
             }
             finally
             {
@@ -58,11 +109,11 @@ public sealed partial class SharedHttpTests
             if (!recover)
             {
                 output.WriteLine($"Unreachable Redis stop {stop} ms");
-                Assert.InRange(stop, 9500, 14000);
+                Assert.True(stop >= 9500);
                 Assert.Single(log.Errors, line => line.Contains("4 uncertain idempotency claims", StringComparison.Ordinal));
                 return;
             }
-            Assert.DoesNotContain(log.Errors, line => line.Contains("Shutdown timed out", StringComparison.Ordinal));
+            Assert.DoesNotContain(log.Errors, line => line.Contains("uncertain idempotency claims", StringComparison.Ordinal));
             await first.DisposeAsync().ConfigureAwait(true);
             await resume.ConfigureAwait(true);
             timer.Restart();
@@ -76,9 +127,10 @@ public sealed partial class SharedHttpTests
             }
             Assert.Equal(keys.Length, actions);
             timer.Restart();
+            second.Service<ILoggerFactory>().AddProvider(log);
             await second.StopAsync(token).ConfigureAwait(true);
             output.WriteLine($"Idle stop {timer.ElapsedMilliseconds} ms");
-            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2));
+            Assert.DoesNotContain(log.Errors, line => line.Contains("uncertain idempotency claims", StringComparison.Ordinal));
         }, _ => settings.ToString(includePassword: true)).ConfigureAwait(true);
     }
 

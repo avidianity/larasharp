@@ -63,11 +63,22 @@ internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
         return result.Task;
     }
 
-    internal ValueTask StopAsync()
+    internal Task StopAsync(CancellationToken cancellationToken)
     {
         lock (gate)
+        {
             stopped = true;
-        return releases.DisposeAsync();
+            return releases.StopAsync(cancellationToken);
+        }
+    }
+
+    internal ValueTask DisposeAsync()
+    {
+        lock (gate)
+        {
+            stopped = true;
+            return releases.DisposeAsync();
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Observe driver errors even when the HTTP request has left.")]
