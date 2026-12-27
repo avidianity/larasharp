@@ -4,7 +4,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
-using Npgsql;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 
@@ -24,6 +24,8 @@ internal sealed class DatabaseTokenRevocationStore(IServiceProvider services, ID
 
     /// <summary>Another machine can be behind the clock of this one, and still accepts a token that has ended here.</summary>
     private static readonly TimeSpan ExpiredRowLifetime = TimeSpan.FromDays(1);
+    private const string UndefinedTable = "42P01";
+    private const string InvalidSchemaName = "3F000";
 
     private EmbeddedSql Sql => CellsSql.On(
         (tenancy.Current is null ? manager.CentralConnection() : services.GetRequiredService<IDatabaseConnection>()).OnWrite());
@@ -66,7 +68,7 @@ internal sealed class DatabaseTokenRevocationStore(IServiceProvider services, ID
         {
             return await work.ConfigureAwait(false);
         }
-        catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InvalidSchemaName)
+        catch (DbException error) when (error.SqlState is UndefinedTable or InvalidSchemaName)
         {
             throw new TenancyException(
                 tenancy.Current is { } tenant

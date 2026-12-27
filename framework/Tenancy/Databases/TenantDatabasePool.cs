@@ -23,6 +23,8 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
         sweep = time.CreateTimer(static state => _ = ((TenantDatabasePool)state!).CloseIdleAsync(), this, interval, interval);
     }
 
+    internal TenantConnections Connections => connections;
+
     internal int OpenCount
     {
         get

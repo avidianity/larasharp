@@ -707,8 +707,7 @@
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )",
-          "Larasharp.Support": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )"
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "larasharp.tenancy.cells": {
@@ -725,8 +724,7 @@
           "Larasharp.Queue": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
-          "Larasharp.Tenancy": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )"
+          "Larasharp.Tenancy": "[0.4.0, )"
         }
       },
       "larasharp.tenancy.cells.control": {
@@ -742,7 +740,6 @@
           "Larasharp.Support": "[0.4.0, )",
           "Larasharp.Tenancy": "[0.4.0, )",
           "Larasharp.Tenancy.Cells": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )",
           "pgsqlparser": "[2.1.0, )"
         }
       },

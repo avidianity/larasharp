@@ -12,6 +12,7 @@ internal sealed class TenantDatabaseConnection : IDatabaseConnection, IDisposabl
 {
     private readonly ITenancy tenancy;
     private readonly Tenant tenant;
+    private readonly TenantConnections connections;
     private readonly TenantDatabaseHandle handle;
     private readonly bool forceWrite;
 
@@ -19,6 +20,7 @@ internal sealed class TenantDatabaseConnection : IDatabaseConnection, IDisposabl
     {
         this.tenancy = tenancy;
         tenant = scope.Tenant ?? throw new NoCurrentTenantException();
+        connections = pool.Connections;
         handle = new TenantDatabaseHandle(pool, tenant);
     }
 
@@ -26,6 +28,7 @@ internal sealed class TenantDatabaseConnection : IDatabaseConnection, IDisposabl
     {
         tenancy = parent.tenancy;
         tenant = parent.tenant;
+        connections = parent.connections;
         handle = parent.handle;
         forceWrite = true;
     }
@@ -151,7 +154,7 @@ internal sealed class TenantDatabaseConnection : IDatabaseConnection, IDisposabl
             throw new TenantScopeMismatchException(tenant.Code, current?.Code);
     }
 
-    private Task<T> Named<T>(Task<T> work) => LostDatabase.NameAsync(work, tenant);
+    private Task<T> Named<T>(Task<T> work) => connections.NameMissingAsync(work, tenant);
 
     private async IAsyncEnumerable<T> GuardAsync<T>(IAsyncEnumerable<T> rows, [EnumeratorCancellation] CancellationToken cancellationToken)
     {

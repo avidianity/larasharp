@@ -32,7 +32,6 @@ internal static class TenancyOptionsLoader
         options.DatabaseUsername = Read(values, "TENANCY_DB_USERNAME") ?? options.DatabaseUsername;
         if (Read(values, "TENANCY_DB_PASSWORD") is { } dbPass)
             options.DatabasePassword = new Secret(dbPass);
-        options.SqliteDirectory = Read(values, "TENANCY_SQLITE_DIR") ?? options.SqliteDirectory;
     }
 
     private static void LoadHttp(IReadOnlyDictionary<string, string> values, TenancyOptions options)

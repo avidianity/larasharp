@@ -29,7 +29,6 @@ public sealed class TenancyOptionsTests
             ["TENANCY_DB_PORT"] = "6432",
             ["TENANCY_DB_USERNAME"] = "tenants",
             ["TENANCY_DB_PASSWORD"] = "hidden",
-            ["TENANCY_SQLITE_DIR"] = "storage/tenants",
             ["TENANCY_HEADER"] = "X-Tenant",
             ["TENANCY_CACHE_SECONDS"] = "0",
             ["TENANCY_CACHE_MAX_ENTRIES"] = "50",
@@ -41,7 +40,7 @@ public sealed class TenancyOptionsTests
 
         Assert.Equal(("customer_", 4, 60d), (options.DatabasePrefix, options.DatabaseMaxPoolSize, options.DatabaseIdleTimeout.TotalSeconds));
         Assert.Equal(("db.internal", 6432, "tenants", "hidden"), (options.DatabaseHost, options.DatabasePort, options.DatabaseUsername, options.DatabasePassword!.Reveal()));
-        Assert.Equal(("storage/tenants", "X-Tenant", 50), (options.SqliteDirectory, options.Header, options.MaxCacheEntries));
+        Assert.Equal(("X-Tenant", 50), (options.Header, options.MaxCacheEntries));
         Assert.Equal((0d, 90d, 8), (options.CacheLifetime.TotalSeconds, options.PauseRetryAfter.TotalSeconds, options.ScheduleParallelism));
         Assert.Equal(["admin.example.com", "localhost"], options.NormalizedCentralHosts.Order());
         Assert.Equal(["api.example.com", "api.example.net"], options.NormalizedSharedHosts.Order());
@@ -85,7 +84,6 @@ public sealed class TenancyOptionsTests
         Check(options => options.DatabaseIdleTimeout = TimeSpan.Zero, "TENANCY_DB_IDLE_SECONDS");
         Check(options => options.DatabasePort = 0, "TENANCY_DB_PORT");
         Check(options => options.DatabasePort = 65536, "TENANCY_DB_PORT");
-        Check(options => options.SqliteDirectory = " ", "TENANCY_SQLITE_DIR");
         Check(options => options.CacheLifetime = TimeSpan.FromSeconds(-1), "TENANCY_CACHE_SECONDS");
         Check(options => options.MaxCacheEntries = 0, "TENANCY_CACHE_MAX_ENTRIES");
         Check(options => options.PauseRetryAfter = TimeSpan.Zero, "TENANCY_PAUSE_RETRY_AFTER_SECONDS");

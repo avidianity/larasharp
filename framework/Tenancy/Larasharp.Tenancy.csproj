@@ -15,7 +15,6 @@
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />

@@ -86,8 +86,3 @@ framework/Configuration/HashingOptions.cs | BcryptOptions
 framework/Configuration/LogOptions.cs | SlackWebhook
 framework/Configuration/PusherBroadcastOptions.cs | PusherBroadcastOptions
 framework/Configuration/RedisBroadcastOptions.cs | RedisBroadcastOptions
-framework/Tenancy/Databases/LostDatabase.cs | PostgresErrorCodes
-framework/Tenancy/Databases/LostDatabase.cs | PostgresException
-framework/Tenancy/Databases/TenantConnections.cs | SqliteDirectory
-framework/Tenancy/TenancyOptions.cs | SqliteDirectory
-framework/Tenancy/TenancyOptionsLoader.cs | SqliteDirectory

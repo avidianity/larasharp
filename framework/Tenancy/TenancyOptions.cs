@@ -9,26 +9,23 @@ public sealed class TenancyOptions
     /// <summary>Gets or sets the text before the tenant code in the name of a new tenant database.</summary>
     public string DatabasePrefix { get; set; } = "tenant_";
 
-    /// <summary>Gets or sets the most connections that one server opens to one PostgreSQL tenant database.</summary>
+    /// <summary>Gets or sets the most connections that one server opens to one tenant database.</summary>
     public int DatabaseMaxPoolSize { get; set; } = 10;
 
     /// <summary>Gets or sets how long the connection pool of an unused tenant stays open.</summary>
     public TimeSpan DatabaseIdleTimeout { get; set; } = TimeSpan.FromSeconds(300);
 
-    /// <summary>Gets or sets the PostgreSQL host of tenant databases. The central host is the default.</summary>
+    /// <summary>Gets or sets the host of tenant databases. The central host is the default.</summary>
     public string? DatabaseHost { get; set; }
 
-    /// <summary>Gets or sets the PostgreSQL port of tenant databases. The central port is the default.</summary>
+    /// <summary>Gets or sets the port of tenant databases. The central port is the default.</summary>
     public int? DatabasePort { get; set; }
 
-    /// <summary>Gets or sets the PostgreSQL user of tenant databases. The central user is the default.</summary>
+    /// <summary>Gets or sets the user of tenant databases. The central user is the default.</summary>
     public string? DatabaseUsername { get; set; }
 
-    /// <summary>Gets or sets the PostgreSQL password of tenant databases. The central password is the default.</summary>
+    /// <summary>Gets or sets the password of tenant databases. The central password is the default.</summary>
     public Secret? DatabasePassword { get; set; }
-
-    /// <summary>Gets or sets the folder of the SQLite tenant files, relative to the project.</summary>
-    public string SqliteDirectory { get; set; } = Path.Combine("database", "tenants");
 
     /// <summary>Gets or sets the request header that holds a tenant code. Off by default.</summary>
     /// <remarks>
@@ -91,7 +88,6 @@ public sealed class TenancyOptions
         Require(DatabaseMaxPoolSize >= 1, "TENANCY_DB_MAX_POOL_SIZE must be at least 1.");
         Require(DatabaseIdleTimeout > TimeSpan.Zero, "TENANCY_DB_IDLE_SECONDS must be positive.");
         Require(DatabasePort is null or (>= 1 and <= 65535), "TENANCY_DB_PORT must be between 1 and 65535.");
-        Require(!string.IsNullOrWhiteSpace(SqliteDirectory), "TENANCY_SQLITE_DIR must not be empty.");
     }
 
     private void ValidateHttp()

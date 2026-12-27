@@ -1,13 +1,11 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Foundation.Contracts;
-using System.Globalization;
+using Larasharp.Framework.Tenancy.Exceptions;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
 /// <summary>Derives the connection settings of tenant databases from the central settings.</summary>
-internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOptions application, TenancyOptions options, IHostEnvironment environment)
+internal sealed class TenantConnections(IDatabaseManager manager, TenancyOptions options)
 {
     private static readonly string QueryDirectory = Path.Combine(AppContext.BaseDirectory, "database", "tenant");
 
@@ -17,7 +15,7 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
     /// <summary>Gets the host and port of the server of the tenant databases, or null when it is the server of the central database.</summary>
     internal string? Server => IsCentralServer
         ? null
-        : string.Create(CultureInfo.InvariantCulture, $"{options.DatabaseHost ?? application.Database.Host}:{options.DatabasePort ?? application.Database.Port}");
+        : Databases.ForDatabase(manager.CentralOptions, new DatabaseTarget("_", options.DatabaseHost, options.DatabasePort)).Server;
 
     internal DatabaseConnection Open(Tenant tenant) => manager.CreateConnection(Settings(tenant), QueryDirectory);
 
@@ -27,18 +25,32 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
     internal Task CreateIfMissingAsync(Tenant tenant, CancellationToken cancellationToken) =>
         Databases.CreateIfMissingAsync(manager.CentralOptions with { Name = "tenancy" }, TargetOf(tenant), cancellationToken);
 
+    internal bool IsMissingDatabase(Exception error, Tenant tenant) =>
+        Driver is IDatabaseServer server && server.IsMissingDatabase(error, tenant.DatabaseName);
+
+    internal async Task<T> NameMissingAsync<T>(Task<T> work, Tenant tenant)
+    {
+        try
+        {
+            return await work.ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsMissingDatabase(error, tenant))
+        {
+            throw new TenancyException(
+                $"Database '{tenant.DatabaseName}' of tenant '{tenant.Code}' does not exist. Restore it from a backup.", error);
+        }
+    }
+
     private IDatabaseDriver Driver => manager.CentralConnection().Driver;
 
     private IDatabaseServer Databases => Driver as IDatabaseServer
-        ?? throw new InvalidOperationException($"The database driver '{Driver.Name}' cannot open a database for each tenant.");
+        ?? throw new InvalidOperationException($"One database per tenant is not supported by the database driver '{Driver.Name}'.");
 
-    private DatabaseTarget TargetOf(Tenant tenant)
-    {
-        var name = TenantDatabaseName.Validate(tenant.DatabaseName);
-        // A database that only this machine reaches is a file, so it needs a folder.
-        return Driver.ReachOf(manager.CentralOptions) == StoreReach.Everywhere
-            ? new DatabaseTarget(
-                name, options.DatabaseHost, options.DatabasePort, options.DatabaseUsername, options.DatabasePassword, options.DatabaseMaxPoolSize)
-            : new DatabaseTarget(Path.Combine(environment.ContentRootPath, options.SqliteDirectory, name + ".sqlite"));
-    }
+    private DatabaseTarget TargetOf(Tenant tenant) => new(
+        TenantDatabaseName.Validate(tenant.DatabaseName),
+        options.DatabaseHost,
+        options.DatabasePort,
+        options.DatabaseUsername,
+        options.DatabasePassword,
+        options.DatabaseMaxPoolSize);
 }

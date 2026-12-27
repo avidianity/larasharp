@@ -72,7 +72,7 @@ internal sealed class TenantDatabases(
     /// <summary>Refuses a lost or foreign database, because a migration would create an empty one in its place.</summary>
     private async Task EnsureOwnedAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
     {
-        var owner = await LostDatabase.NameAsync(ReadOwnerAsync(files.On(TenantSql.Package, connection), cancellationToken), tenant).ConfigureAwait(false);
+        var owner = await connections.NameMissingAsync(ReadOwnerAsync(files.On(TenantSql.Package, connection), cancellationToken), tenant).ConfigureAwait(false);
         if (owner?.TenantId != tenant.Id)
             throw Foreign(tenant);
     }
