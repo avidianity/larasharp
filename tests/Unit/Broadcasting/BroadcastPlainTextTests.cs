@@ -121,7 +121,7 @@ public sealed class BroadcastPlainTextTests
     [InlineData("pusher", "BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.")]
     [InlineData("reverb", "BROADCAST_CONNECTION=reverb needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'reverb' needs the package Larasharp.Broadcasting.Pusher.")]
     [InlineData("redis", "BROADCAST_CONNECTION=redis needs the package Larasharp.Broadcasting.Redis.", "Broadcast connection 'redis' needs the package Larasharp.Broadcasting.Redis.")]
-    [InlineData("other", "BROADCAST_CONNECTION=other names a driver that no installed package registers.", "Broadcast connection 'other' names a driver that no installed package registers.")]
+    [InlineData("other", "BROADCAST_CONNECTION names a driver that no installed package registers. Registered: array, log, null, websocket.", "Broadcast connection names a driver that no installed package registers. Registered: array, log, null, websocket.")]
     public async Task MissingDriverNamesItsPackageAtStartAndAtUse(string name, string startMessage, string useMessage)
     {
         using var fixture = new Fixture();
@@ -134,7 +134,8 @@ public sealed class BroadcastPlainTextTests
         await using var selected = Build();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => module.BootAsync(selected, Token));
         Assert.Equal(startMessage, error.Message);
-        Assert.Equal(startMessage, Assert.Throws<InvalidDataException>(() => new BroadcastManager(
+        var bareExpected = name == "other" ? "BROADCAST_CONNECTION names a driver that no installed package registers." : startMessage;
+        Assert.Equal(bareExpected, Assert.Throws<InvalidDataException>(() => new BroadcastManager(
             new ServiceCollection().BuildServiceProvider(), new BroadcastChannelRegistry(), name).Connection()).Message);
 
         ServiceProvider Build()

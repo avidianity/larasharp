@@ -27,14 +27,14 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
                 builder.Settings.SelectKeys(filter);
             Definition.ConfigureOptions?.Invoke(builder);
         });
-        FrameworkProviders.ReadSettings(options, Definition);
+        var catalog = FrameworkProviders.ReadSettings(options, Definition);
         var matches = SelectEntries(options, filter);
         if (!string.IsNullOrWhiteSpace(filter) && matches.Count == 0)
             throw new InvalidDataException($"Unknown configuration key or section: {filter}");
 
         await output.WriteLineAsync($"File: {options.FileName}".AsMemory(), cancellationToken).ConfigureAwait(false);
         foreach (var pair in matches)
-            await output.WriteLineAsync($"{pair.Key}={pair.Value}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync($"{pair.Key}={catalog.MaskDisplay(pair.Key, pair.Value)}".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
     private static bool MatchesSection(string section, string filter) =>

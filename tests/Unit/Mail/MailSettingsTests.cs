@@ -66,9 +66,9 @@ public sealed class MailSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("acme", "log", "MAIL_MAILER=acme names a driver that no installed package registers.")]
-    [InlineData("failover", "log,acme", "MAIL_FAILOVER_MAILERS=acme names a driver that no installed package registers.")]
-    [InlineData("smtp://user:hunter2@mail.test", "log", "MAIL_MAILER names a driver that no installed package registers.")]
+    [InlineData("acme", "log", "MAIL_MAILER names a driver that no installed package registers. Registered: array, failover, log, roundrobin, sendgrid, smtp.")]
+    [InlineData("failover", "log,acme", "MAIL_FAILOVER_MAILERS names a driver that no installed package registers. Registered: array, failover, log, roundrobin, sendgrid, smtp.")]
+    [InlineData("smtp://user:hunter2@mail.test", "log", "MAIL_MAILER names a driver that no installed package registers. Registered: array, failover, log, roundrobin, sendgrid, smtp.")]
     public async Task WrongMailerStopsAboutAndTheOtherCommands(string mailer, string pool, string message)
     {
         WriteEnv(("MAIL_MAILER", mailer), ("MAIL_FAILOVER_MAILERS", pool));
@@ -95,7 +95,7 @@ public sealed class MailSettingsTests : IDisposable
         await StartAsync(static services => MailFake.Register(services));
 
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(static _ => { }));
-        Assert.Equal("MAIL_MAILER=acme names a driver that no installed package registers.", error.Message);
+        Assert.Equal("MAIL_MAILER names a driver that no installed package registers. Registered: array, failover, log, roundrobin, sendgrid, smtp.", error.Message);
     }
 
     [Theory]
@@ -105,7 +105,7 @@ public sealed class MailSettingsTests : IDisposable
     {
         WriteEnv(("MAIL_MAILER", pool), (setting, "log,acme"));
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(static _ => { }));
-        Assert.Equal($"{setting}=acme names a driver that no installed package registers.", error.Message);
+        Assert.Equal($"{setting} names a driver that no installed package registers. Registered: array, failover, log, roundrobin, sendgrid, smtp.", error.Message);
         await StartAsync(static services => MailFake.Register(services));
     }
 

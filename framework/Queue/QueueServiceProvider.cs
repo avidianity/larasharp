@@ -54,7 +54,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         if (names.Count != setup.Connections.Count)
             throw new InvalidOperationException("Queue connection names must be unique.");
         if (!names.Contains(setup.Default))
-            throw SettingsError.UnregisteredDriver("QUEUE_CONNECTION", setup.Default);
+            throw SettingsError.UnregisteredDriver("QUEUE_CONNECTION", setup.Default, registered: [.. names.Order(StringComparer.Ordinal)]);
         foreach (var connection in setup.Connections)
             setup.Atomics.RequireReach($"{QueueStoreNeeds.Describe(connection.Name)} requires shared locks", connection.Driver.Reach);
         if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))

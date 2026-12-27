@@ -28,12 +28,12 @@ public sealed class NotificationSettingsTests
             Assert.Throws<InvalidDataException>(() => new NotificationSettings("").Check(services)).Message);
 
         var unknown = BuildServices(new Dictionary<string, string> { ["NOTIFICATION_TRANSPORT"] = "pager" });
-        Assert.Equal("NOTIFICATION_TRANSPORT=pager names a driver that no installed package registers.",
+        Assert.Equal("NOTIFICATION_TRANSPORT names a driver that no installed package registers. Registered: array, log.",
             Assert.Throws<InvalidDataException>(() => unknown.GetRequiredService<NotificationSettings>().Check(unknown)).Message);
 
         var secretUrl = BuildServices(new Dictionary<string, string> { ["NOTIFICATION_TRANSPORT"] = "https://user:topsecret@example.test" });
         var error = Assert.Throws<InvalidDataException>(() => secretUrl.GetRequiredService<NotificationSettings>().Check(secretUrl));
-        Assert.Equal("NOTIFICATION_TRANSPORT names a driver that no installed package registers.", error.Message);
+        Assert.Equal("NOTIFICATION_TRANSPORT names a driver that no installed package registers. Registered: array, log.", error.Message);
         Assert.DoesNotContain("topsecret", error.Message, StringComparison.Ordinal);
     }
 

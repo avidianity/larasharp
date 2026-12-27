@@ -12,6 +12,7 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         options.Settings.Freeze();
         services.AddSingleton(options);
         services.AddSingleton(options.Settings);
+        services.TryAddSingleton(new DriverCatalog(services));
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         services.AddSingleton(options.App);

@@ -77,7 +77,7 @@ public sealed class AcmeDriverTests
     [Theory]
     [InlineData("pgsql", "DB_CONNECTION=pgsql needs the package Larasharp.Database.Postgres.")]
     [InlineData("sqlite", "DB_CONNECTION=sqlite needs the package Larasharp.Database.Sqlite.")]
-    [InlineData("other", "DB_CONNECTION=other names a driver that no installed package registers.")]
+    [InlineData("other", "DB_CONNECTION names a driver that no installed package registers.")]
     public async Task MissingDriverNamesItsPackage(string driver, string expected)
     {
         using var workspace = new TempWorkspace();

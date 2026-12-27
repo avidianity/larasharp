@@ -21,17 +21,18 @@ public static class SettingsError
         return error;
     }
 
-    /// <summary>Names a missing driver package without echoing a possible connection string.</summary>
-    public static InvalidDataException UnregisteredDriver(string setting, string name, string? subject = null)
+    /// <summary>Names the missing package of a known driver. Any other value can be a secret, so the error hides it and lists the registered drivers.</summary>
+    /// <param name="setting">The setting that selects the driver.</param>
+    /// <param name="name">The selected driver.</param>
+    /// <param name="subject">The words that replace the setting in the error, when code selected the driver.</param>
+    /// <param name="registered">The names that work in this application.</param>
+    public static InvalidDataException UnregisteredDriver(string setting, string name, string? subject = null, params IReadOnlyCollection<string> registered)
     {
+        ArgumentNullException.ThrowIfNull(registered);
+        if (DriverPackages.Find(setting, name) is { } package)
+            return Of(subject is null ? $"{setting}={name}" : $"{subject} '{name}'", $"needs the package {package.Package}.");
         const string notRegistered = "names a driver that no installed package registers.";
-        if (!DriverName.IsValid(name))
-            return Of(subject ?? setting, notRegistered);
-        var package = DriverPackages.Find(setting, name);
-        var label = subject is null ? $"{setting}={name}" : $"{subject} '{name}'";
-        return Of(label, package is null
-            ? notRegistered
-            : $"needs the package {package.Package}.");
+        return Of(subject ?? setting, registered.Count == 0 ? notRegistered : $"{notRegistered} Registered: {string.Join(", ", registered)}.");
     }
 
     /// <summary>Turns an error whose message is safe to show into an error about settings, so the console prints the message.</summary>

@@ -50,6 +50,7 @@ public static class SettingsServices
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
         services.TryAddSingleton(store);
+        services.TryAddSingleton(new DriverCatalog(services));
         if (store.SelectSection is not null || checkFormat is not null)
         {
             var settings = store.Get<T>();
@@ -86,7 +87,26 @@ public static class SettingsServices
 
     private sealed record SettingsReader(Action<IServiceProvider> Read);
 
-    /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a value that can be a driver name.</summary>
+    /// <summary>Marks an environment setting as selecting a keyed <typeparamref name="TDriver"/> so <c>config:show</c> hides unknown values.</summary>
+    public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting)
+        where TDriver : notnull
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(setting);
+        if (FindStore(services) is null)
+            return services;
+        services.TryAddSingleton(new DriverCatalog(services));
+        if (!services.Any(descriptor => !descriptor.IsKeyedService
+            && descriptor.ServiceType == typeof(DriverCatalog.Setting)
+            && descriptor.ImplementationInstance is DriverCatalog.Setting registered
+            && registered.Name.Equals(setting, StringComparison.OrdinalIgnoreCase)))
+        {
+            services.AddSingleton(new DriverCatalog.Setting(setting, typeof(TDriver)));
+        }
+        return services;
+    }
+
+    /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a known package driver name.</summary>
     public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name, string? subject = null)
         where TDriver : notnull
     {
@@ -96,15 +116,28 @@ public static class SettingsServices
             throw SettingsError.Missing(setting);
         if (services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(TDriver), name))
             return;
-        throw SettingsError.UnregisteredDriver(setting, name, subject);
+        throw SettingsError.UnregisteredDriver(setting, name, subject, services.GetService<DriverCatalog>()?.NamesOf(typeof(TDriver)) ?? []);
     }
 
     private static SettingsStore? FindStore(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.LastOrDefault(static service => service.ServiceType == typeof(SettingsStore) && !service.IsKeyedService)
-            ?.ImplementationInstance as SettingsStore
-            ?? (services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions) && !service.IsKeyedService)
-                ?.ImplementationInstance as ApplicationOptions)?.Settings;
+        var storeDescriptor = services.LastOrDefault(static service => service.ServiceType == typeof(SettingsStore) && !service.IsKeyedService);
+        if (storeDescriptor is not null)
+        {
+            return storeDescriptor.ImplementationInstance as SettingsStore
+                ?? throw new InvalidOperationException(
+                    "SettingsStore was registered with a factory or type instead of an instance. Register ConfigurationServiceProvider, services.AddSingleton(options), or services.AddSingleton(store) before other service providers.");
+        }
+
+        var optionsDescriptor = services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions) && !service.IsKeyedService);
+        if (optionsDescriptor is not null)
+        {
+            return (optionsDescriptor.ImplementationInstance as ApplicationOptions)?.Settings
+                ?? throw new InvalidOperationException(
+                    "ApplicationOptions was registered with a factory or type instead of an instance. Register ConfigurationServiceProvider or services.AddSingleton(options) before other service providers.");
+        }
+
+        return null;
     }
 }

@@ -87,7 +87,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.TryAddScoped<ICookieJar>(provider =>
         {
             var cookies = provider.GetService<CookieDefaultsOptions>();
-            var environment = provider.GetService<AppOptions>()?.Environment;
+            var environment = CookieDefaultsOptions.ResolveEnvironment(provider);
             return new CookieJar(
                 cookies?.ForEnvironment(environment),
                 provider.GetService<TimeProvider>(),

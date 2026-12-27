@@ -103,6 +103,26 @@ public sealed class AboutCommandTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task AboutSupportsInstanceDebugSectionFilteringAndDefaultRouting()
+    {
+        var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithRouting();
+        Assert.Null(definition.MapApiRoutes);
+        Assert.Null(definition.RegisterConsoleRoutes);
+        Assert.Null(definition.RegisterBroadcastChannels);
+
+        WriteEnv(("APP_INSTANCE", "worker-1"), ("APP_DEBUG", "true"));
+        var probe = new StartProbe(static _ => { });
+        var (exit, output, _) = await RunStreamsAsync(probe, "about", "--only=environment");
+        Assert.Equal(0, exit);
+        Assert.Contains("instance: worker-1", output, StringComparison.Ordinal);
+        Assert.Contains("debug: enabled", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Drivers", output, StringComparison.Ordinal);
+
+        var (badExit, _, _) = await RunStreamsAsync(probe, "about", "--only=,");
+        Assert.Equal(1, badExit);
+    }
+
     private void WriteEnv(params (string Key, string Value)[] settings) =>
         TestEnvFile.Write(workspace.FullName, settings.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal));
 

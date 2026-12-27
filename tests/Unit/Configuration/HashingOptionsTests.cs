@@ -1,5 +1,10 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Contracts;
+using Larasharp.Framework.Http.Bootstrap;
+using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -48,7 +53,7 @@ public sealed class HashingOptionsTests
     }
 
     [Theory]
-    [InlineData("HASH_DRIVER=md5", "HASH_DRIVER=md5 names a driver that no installed package registers.")]
+    [InlineData("HASH_DRIVER=md5", "HASH_DRIVER names a driver that no installed package registers. Registered: argon, argon2i, argon2id, bcrypt.")]
     [InlineData("HASH_VERIFY=maybe", "HASH_VERIFY must be true or false.")]
     [InlineData("BCRYPT_ROUNDS=3", "BCRYPT_ROUNDS")]
     [InlineData("BCRYPT_ROUNDS=32", "BCRYPT_ROUNDS")]
@@ -82,5 +87,65 @@ public sealed class HashingOptionsTests
                 await config.BootAsync(provider, token).ConfigureAwait(false);
         });
         Assert.Equal(expectedMessage, error.Message);
+    }
+
+    [Theory]
+    [InlineData("Host=db;Username=user;Password=demoSecret", "***")]
+    [InlineData("ghp_secretToken123", "***")]
+    [InlineData("bcrypt", "bcrypt")]
+    public async Task ConfigShowMasksUnknownHashDriverValuesAndKeepsKnownOnes(string driver, string expectedDisplay)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName, $"\nHASH_DRIVER={driver}\n", token);
+
+        var shown = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "hashing", token);
+        Assert.Contains($"HASH_DRIVER={expectedDisplay}", shown, StringComparison.Ordinal);
+        if (expectedDisplay == "***")
+            Assert.DoesNotContain(driver, shown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConfigShowKeepsCustomRegisteredHashDriverVisible()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=acme\n", token);
+
+        var shown = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "hashing", token, [new AcmeHasherProvider()]);
+        Assert.Contains("HASH_DRIVER=acme", shown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HandComposedHostWithOptionsInstanceAppliesSettingsAndSafeDefaultsWithoutSettings()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName, "\nBCRYPT_ROUNDS=13\nCOOKIE_SAME_SITE=strict\nCOOKIE_PATH=/app\n", token);
+        var options = ApplicationOptions.Load(fixture.PathName);
+
+        var services = new ServiceCollection().AddSingleton(options);
+        new HashingServiceProvider().Register(services);
+        new BcryptHashingServiceProvider().Register(services);
+        new HttpServiceProvider(null).Register(services);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.Equal(13, provider.GetRequiredService<BcryptOptions>().Rounds);
+        var cookie = scope.ServiceProvider.GetRequiredService<ICookieJar>().Make("sid", "1");
+        Assert.Equal((false, SameSiteMode.Strict, "/app"), (cookie.Secure, cookie.SameSite, cookie.Path));
+
+        var bare = new ServiceCollection();
+        new HttpServiceProvider(null).Register(bare);
+        using var bareProvider = bare.BuildServiceProvider();
+        using var bareScope = bareProvider.CreateScope();
+        var bareCookie = bareScope.ServiceProvider.GetRequiredService<ICookieJar>().Make("sid", "1");
+        Assert.Equal((true, SameSiteMode.Lax, "/"), (bareCookie.Secure, bareCookie.SameSite, bareCookie.Path));
+    }
+
+    private sealed class AcmeHasherProvider : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) =>
+            services.AddKeyedSingleton<IHasher>("acme", static (_, _) => new HashFake());
     }
 }

@@ -57,7 +57,7 @@ public sealed class LogOptionsTests
         new LoggingServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
 
-        Assert.Equal("LOG_CHANNEL=missing names a driver that no installed package registers.",
+        Assert.Equal("LOG_CHANNEL names a driver that no installed package registers. Registered: daily, null, single, slack, stack, stderr, stdout.",
             Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<LogOptions>().Check(provider)).Message);
     }
 }

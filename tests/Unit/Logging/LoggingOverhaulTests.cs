@@ -55,7 +55,7 @@ public sealed class LoggingOverhaulTests
         using var activeFixture = new Fixture();
         using var activeHost = ChannelTests.Build(activeFixture, "LOG_CHANNEL=stack\nLOG_STACK=daily,unregistered_member");
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => activeHost.StartAsync(Token));
-        Assert.Equal("LOG_STACK=unregistered_member names a driver that no installed package registers.", error.Message);
+        Assert.Equal("LOG_STACK names a driver that no installed package registers. Registered: daily, null, opentelemetry, otel, single, slack, stack, stderr, stdout.", error.Message);
     }
 
     [Fact]

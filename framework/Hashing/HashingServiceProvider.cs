@@ -13,6 +13,7 @@ public sealed class HashingServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<HashingOptions>(static _ => { });
+        services.AddDriverSetting<IHasher>("HASH_DRIVER");
         services.AddTelemetrySource(HashingTelemetry.SourceName);
 
         services.TryAddSingleton<IHashManager>(static provider =>

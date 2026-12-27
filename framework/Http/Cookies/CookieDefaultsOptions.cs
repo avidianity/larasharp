@@ -10,6 +10,10 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
 
     public string Path { get; init; } = "/";
     public string? Domain { get; init; }
+    /// <summary>
+    /// Configured <c>Secure</c> attribute, or <see langword="null"/> to use the environment default.
+    /// Code that injects <see cref="CookieDefaultsOptions"/> should call <see cref="EffectiveSecure(string?)"/> instead of reading this property directly.
+    /// </summary>
     public bool? Secure { get; init; }
     public bool HttpOnly { get; init; } = true;
     public string SameSite { get; init; } = "lax";
@@ -33,13 +37,17 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
         ValidatePath(Path);
         ValidateDomain(Domain);
         var sameSite = ValidateSameSite(SameSite);
-        if (sameSite == "none" && !EffectiveSecure(services.GetService<AppOptions>()?.Environment))
+        if (sameSite == "none" && !EffectiveSecure(ResolveEnvironment(services)))
             throw new InvalidDataException("COOKIE_SAME_SITE");
     }
 
     /// <summary>Returns the effective <c>Secure</c> flag for <paramref name="environment"/>.</summary>
     public bool EffectiveSecure(string? environment) =>
         Secure ?? environment is not ("local" or "testing");
+
+    internal static string? ResolveEnvironment(IServiceProvider services) =>
+        services.GetService<AppOptions>()?.Environment
+        ?? services.GetService<ApplicationOptions>()?.App.Environment;
 
     internal CookieDefaultsOptions ForEnvironment(string? environment) =>
         this with { Secure = EffectiveSecure(environment) };

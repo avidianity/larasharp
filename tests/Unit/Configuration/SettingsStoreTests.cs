@@ -144,7 +144,7 @@ public sealed class SettingsStoreTests
 
     [Theory]
     [InlineData("redis", "CACHE_STORE=redis needs the package Larasharp.Cache.Redis.")]
-    [InlineData("acme", "CACHE_STORE=acme names a driver that no installed package registers.")]
+    [InlineData("acme", "CACHE_STORE names a driver that no installed package registers.")]
     public async Task StartupNamesThePackageOfAMissingDriver(string driver, string message)
     {
         var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions($"SAMPLE_HOST={driver}");
@@ -168,11 +168,54 @@ public sealed class SettingsStoreTests
     [InlineData("smtp://user:hunter2@mail.test")]
     [InlineData("Host=db;Password=hunter2")]
     [InlineData("hunter 2")]
+    [InlineData("ghp_secretToken123")]
     public void ErrorHidesAValueThatIsNoDriverName(string value)
     {
         using var services = new ServiceCollection().BuildServiceProvider();
         var error = Assert.Throws<InvalidDataException>(() => services.CheckDriver<Uri>("CACHE_STORE", value));
         Assert.Equal("CACHE_STORE names a driver that no installed package registers.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("AUTH_GUARD")]
+    [InlineData("BROADCAST_CONNECTION")]
+    [InlineData("CACHE_STORE")]
+    [InlineData("DB_CONNECTION")]
+    [InlineData("FILESYSTEM_DISK")]
+    [InlineData("HASH_DRIVER")]
+    [InlineData("LOG_CHANNEL")]
+    [InlineData("MAIL_MAILER")]
+    [InlineData("NOTIFICATION_TRANSPORT")]
+    [InlineData("QUEUE_CONNECTION")]
+    public void CheckDriverHidesUnknownValuesAndListsRegisteredDriversAcrossAllSettings(string setting)
+    {
+        var services = new ServiceCollection()
+            .AddSingleton(Store("alpha"))
+            .AddKeyedSingleton("beta", new Uri("https://beta.test"))
+            .AddKeyedSingleton("alpha", new Uri("https://alpha.test"));
+        services.AddSettings<SampleSettings>();
+        services.AddDriverSetting<Uri>(setting).AddDriverSetting<Uri>(setting);
+        using var provider = services.BuildServiceProvider();
+
+        const string secret = "ghp_secretToken123";
+        var error = Assert.Throws<InvalidDataException>(() => provider.CheckDriver<Uri>(setting, secret));
+        Assert.DoesNotContain(secret, error.Message, StringComparison.Ordinal);
+        Assert.Equal($"{setting} names a driver that no installed package registers. Registered: alpha, beta.", error.Message);
+    }
+
+    [Fact]
+    public void FactoryRegistrationOfSettingsFailsInsteadOfFallingBackToDefaults()
+    {
+        var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
+        var withOptionsFactory = new ServiceCollection().AddSingleton<ApplicationOptions>(_ => options);
+        var optionsError = Assert.Throws<InvalidOperationException>(withOptionsFactory.AddSettings<SampleSettings>);
+        Assert.Contains("ApplicationOptions", optionsError.Message, StringComparison.Ordinal);
+        Assert.Contains("AddSingleton(options)", optionsError.Message, StringComparison.Ordinal);
+
+        var withStoreFactory = new ServiceCollection().AddSingleton<SettingsStore>(_ => Store("redis"));
+        var storeError = Assert.Throws<InvalidOperationException>(withStoreFactory.AddSettings<SampleSettings>);
+        Assert.Contains("SettingsStore", storeError.Message, StringComparison.Ordinal);
+        Assert.Contains("AddSingleton", storeError.Message, StringComparison.Ordinal);
     }
 
     private static SettingsStore Store(string host) =>
