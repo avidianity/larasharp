@@ -101,7 +101,7 @@ public sealed class CacheStore
     public async Task PutManyAsync(IEnumerable<KeyValuePair<string, string>> values, TimeSpan ttl)
     {
         ArgumentNullException.ThrowIfNull(values);
-        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(ttl);
         foreach (var (key, value) in values)
             await PutAsync(key, value, ttl).ConfigureAwait(false);
     }
@@ -134,7 +134,7 @@ public sealed class CacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
-        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(ttl);
         return RememberFlight.ExecuteAsync(this, backend, scope, time, key, ttl, factory, cancellationToken);
     }
 
@@ -158,7 +158,7 @@ public sealed class CacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
-        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(ttl);
         var raw = await RememberFlight.ExecuteAsync(
             this,
             backend,
@@ -207,14 +207,14 @@ public sealed class CacheStore
     public CacheLock Lock(string key, TimeSpan ttl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(ttl);
         return new(this, key, ttl, time, LocksScopePrefix);
     }
 
     internal CacheLock InternalLock(string scopePrefix, string key, TimeSpan ttl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(ttl);
         return new(this, key, ttl, time, scopePrefix);
     }
 
@@ -242,7 +242,8 @@ public sealed class CacheStore
     private FlexibleValue<T> Flexible<T>(string key, TimeSpan freshTtl, TimeSpan staleTtl, JsonSerializerOptions? options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentOutOfRangeException.ThrowIfLessThan(freshTtl, TimeSpan.FromMilliseconds(1));
+        CacheOperation.CheckLifetime(freshTtl);
+        CacheOperation.CheckLifetime(staleTtl);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleTtl, freshTtl);
         return new(this, services, key, freshTtl, staleTtl, options);
     }
@@ -257,7 +258,7 @@ public sealed class CacheStore
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
         if (ttl is { } duration)
-            ArgumentOutOfRangeException.ThrowIfLessThan(duration, TimeSpan.FromMilliseconds(1), nameof(ttl));
+            CacheOperation.CheckLifetime(duration, nameof(ttl));
         if (verb != ReleaseVerb)
             services?.Guard.EnsureCurrent();
         await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);

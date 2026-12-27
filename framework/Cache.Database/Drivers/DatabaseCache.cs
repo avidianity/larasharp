@@ -14,7 +14,9 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public StoreReach Reach => files.CentralReach;
     public bool IsSingleServerOnly => Reach != StoreReach.Everywhere;
-    public string SingleServerReason => "DatabaseCache stores cache entries and locks in a database that other servers cannot reach.";
+    public string SingleServerReason => Reach == StoreReach.Process
+        ? "DatabaseCache stores cache entries and locks in a database in process memory."
+        : "DatabaseCache stores cache entries and locks in a database that other servers cannot reach.";
     public string SingleServerFix => "Set DB_CONNECTION to a database that all servers share, set CACHE_STORE to a shared cache, or register a shared ICacheDriver.";
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
@@ -92,7 +94,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
             return entry?.Remaining <= TimeSpan.Zero ? null : entry;
         }
         catch (DbException error) when (operation.Verb == CacheVerb.Increment &&
-            (error.SqlState == "22P02" || error.Message.Contains("NOT NULL constraint failed", StringComparison.OrdinalIgnoreCase)))
+            (error.SqlState is "22P02" or "23502" || error.Message.Contains("NOT NULL constraint failed", StringComparison.OrdinalIgnoreCase)))
         {
             throw new FormatException(CacheOperation.InvalidCounter, error);
         }

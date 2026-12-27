@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Larasharp.Framework.Cache;
 
 public sealed record CacheOperation(
@@ -25,9 +27,13 @@ public sealed record CacheOperation(
         if (!Lifetime.HasValue && Verb is CacheVerb.Put or CacheVerb.Add or CacheVerb.Replace)
             throw new ArgumentException("A write needs a lifetime.", nameof(Lifetime));
         if (Lifetime is { } ttl)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(ttl, TimeSpan.FromDays(36500));
-        }
+            CheckLifetime(ttl, nameof(Lifetime));
+    }
+
+    /// <summary>Refuses a lifetime that no driver can store.</summary>
+    internal static void CheckLifetime(TimeSpan ttl, [CallerArgumentExpression(nameof(ttl))] string? name = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1), name);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ttl, TimeSpan.FromDays(36500), name);
     }
 }

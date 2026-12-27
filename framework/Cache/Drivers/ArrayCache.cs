@@ -109,16 +109,7 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
         var value = operation.Value;
         if (operation.Verb == CacheVerb.Increment && current is not null)
         {
-            long sum;
-            try
-            {
-                sum = checked(long.Parse(current.Value, CultureInfo.InvariantCulture) + long.Parse(value, CultureInfo.InvariantCulture));
-            }
-            catch (FormatException error)
-            {
-                throw new FormatException(CacheOperation.InvalidCounter, error);
-            }
-            value = sum.ToString(CultureInfo.InvariantCulture);
+            value = checked(ReadCounter(current.Value) + ReadCounter(value)).ToString(CultureInfo.InvariantCulture);
             lifetime = current.Remaining;
         }
         if (lifetime is not { } ttl)
@@ -132,6 +123,13 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
         }
         return target.TryGetValue(key, out _) ? new CacheEntry(value, ttl) : null;
     }
+
+    /// <summary>Accepts only the text that a counter writes itself, as the other drivers do. For example, <c>007</c> and <c>+5</c> are no counters.</summary>
+    private static long ReadCounter(string text) =>
+        long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+        && number.ToString(CultureInfo.InvariantCulture) == text
+            ? number
+            : throw new FormatException(CacheOperation.InvalidCounter);
 
     private static void ClearScope(MemoryCache target, string scope)
     {

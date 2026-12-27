@@ -16,7 +16,8 @@ public sealed class CacheStoreTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task RememberValidatesTtlBeforeReadingOrInvokingFactory(int seconds)
+    [InlineData(36_500 * 86_400L + 1)]
+    public async Task RememberValidatesTtlBeforeReadingOrInvokingFactory(long seconds)
     {
         var driver = new SpyCacheDriver("cached");
         var cache = new CacheStore(driver, "unit", () => DateTimeOffset.UnixEpoch);
@@ -27,6 +28,7 @@ public sealed class CacheStoreTests
                 factoryCalled = true;
                 return Task.FromResult("fresh");
             }, TestContext.Current.CancellationToken));
+        Assert.Throws<ArgumentOutOfRangeException>("ttl", () => cache.Lock("key", TimeSpan.FromSeconds(seconds)));
         Assert.Equal(0, driver.Calls);
         Assert.False(factoryCalled);
     }
