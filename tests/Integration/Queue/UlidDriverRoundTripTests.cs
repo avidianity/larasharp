@@ -19,15 +19,15 @@ public sealed class UlidDriverRoundTripTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public Task PostgresCacheRoundTripsUlidPayload() => TemplateDatabase.RunFreshAsync(
+    public Task PostgresCacheRoundTripsUlidPayload() => TemplateDatabase.RunAsync(
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
             var central = new CentralPostgres(database);
             await using (central.ConfigureAwait(true))
             {
-                var backend = new PostgresCache(central.Files);
-                await backend.InitializeAsync().ConfigureAwait(true);
+                var backend = new DatabaseCache(central.Files);
+                await backend.InitializeAsync(Token).ConfigureAwait(true);
                 var store = new CacheStore(backend, "ulid-pg", () => DateTimeOffset.UtcNow);
                 var payload = new UlidCachePayload(Ulid.New(), Ulid.New());
                 await store.PutAsync("order", payload, TimeSpan.FromMinutes(5)).ConfigureAwait(true);
