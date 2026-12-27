@@ -193,6 +193,20 @@ class VerdictTests(unittest.TestCase):
         self.run_job(5, "cell-a", "another", 60, 61)
         self.assert_problem("The job of 1 orders ran again without a reason, for example [5]")
 
+    def test_a_job_that_broke_off_in_an_outage_may_run_again(self):
+        self.add_outage()
+        outage = self.records.steps[-1]
+        for next_job, is_allowed in ((outage.started + 1, True), (outage.started - 1, False)):
+            with self.subTest(next_job=next_job):
+                journal = list(self.journal)
+                self.run_job(5, "cell-b", "worker", outage.started - 2, None)
+                self.run_job(KILLED, "cell-b", "worker", next_job, None)
+                if is_allowed:
+                    self.assertEqual([], self.problems())
+                else:
+                    self.assert_problem("The job of 1 orders ran again without a reason, for example [5]")
+                self.journal = journal
+
     def test_two_cells_must_not_run_a_job_at_the_same_time(self):
         self.journal = [line for line in self.journal if line[6] != "another"]
         self.run_job(KILLED, "cell-a", "another", KILLED * PACE + 1, KILLED * PACE + 2)

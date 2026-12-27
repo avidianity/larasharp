@@ -78,7 +78,7 @@ As soon as the central database has a cell, a process without `APP_INSTANCE` doe
 A server, worker or scheduler without a name that already runs looks for cells every 5 seconds, and stops itself when it finds one.
 Until then it still serves every tenant, so stop all processes without a name before you create the first cell.
 No command brings a tenant that exists before the first cell into a cell.
-Nobody can serve such a tenant any more, so do not create a cell in a deployment that already has tenants.
+Nobody can serve such a tenant any more, so `cell:create` refuses the first cell while there are open tenants.
 A process without a name also stops, or does not start, when its login has no right to read `framework.cells`, because there may be cells then.
 If your migrations run with another login and you have no cells yet, stop the application before `migrate`, run `grant select on framework.cells` for its login, and start it again.
 When the central database does not answer, a running process continues and writes a warning to its log every minute.

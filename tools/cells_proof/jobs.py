@@ -8,6 +8,8 @@ from time import gmtime, strftime
 
 # After the central database is back, a process can meet one more dead connection in its pool.
 AFTERMATH = 5
+# The seconds after which a worker gives up a job.
+TIMEOUT = 10
 MINUTE = 60
 
 
@@ -20,13 +22,19 @@ class Run:
     process: str
     started: float
     ended: float | None = None
+    # The worker starts the next job only when this one is settled, so the attempt can break off until then.
+    settled: float = math.inf
 
 
 def _runs(journal, name):
     runs = defaultdict(list)
+    current = {}
     for time, event, _, subject, cell, _, process in sorted(journal, key=lambda line: int(line[0])):
+        if event.endswith("-start") and process in current:
+            current.pop(process).settled = int(time) / 1000
         if event == f"{name}-start":
-            runs[int(subject)].append(Run(int(subject), cell, process, int(time) / 1000))
+            current[process] = Run(int(subject), cell, process, int(time) / 1000)
+            runs[int(subject)].append(current[process])
         elif event == f"{name}-end":
             run = next(run for run in reversed(runs[int(subject)]) if run.process == process)
             run.ended = int(time) / 1000
@@ -37,7 +45,7 @@ def _broke_off(runs, records):
     """Return the numbers whose first attempt may be followed by another one: its process was killed, or it lost the central database."""
     lost = [step for step in records.steps if step.disturbs == "the central database"]
     return {number for number, tries in runs.items() if number == records.killed_job
-            or any(step.started <= (run.ended or run.started) and run.started <= step.ended + AFTERMATH for step in lost for run in tries)}
+            or any(step.started <= min(run.settled, run.started + TIMEOUT) and run.started <= step.ended + AFTERMATH for step in lost for run in tries)}
 
 
 def check_jobs(journal, orders, records):
@@ -59,7 +67,17 @@ def _check_ends(name, runs, expected):
 
 
 def _check_repeats(name, runs, records):
-    return _problem(name, sorted(_repeated(runs) - _broke_off(runs, records)), "ran again without a reason")
+    odd = sorted(_repeated(runs) - _broke_off(runs, records))
+    return [f"{problem}; order {odd[0]}: {_attempts(runs[odd[0]], records)}" for problem in _problem(name, odd, "ran again without a reason")]
+
+
+def _attempts(tries, records):
+    """Tell when each attempt ran, and during or after which step, so that a failure can be explained without the journal."""
+    def place(time):
+        step = next((step for step in reversed(records.steps) if step.started <= time), None)
+        return f"{time - step.started:.3f} s after the start of '{step.name}'" if step else "before the first step"
+
+    return "; ".join(f"started {place(run.started)} in {run.cell} ({run.process}), {f'ended after {run.ended - run.started:.3f} s' if run.ended else 'no end'}" for run in tries)
 
 
 def _check_overlaps(name, runs, journal):
@@ -89,7 +107,7 @@ def check_tasks(journal, tenants, records):
     """Require that the daily task ran once for each tenant, and the task of each minute once in each minute that no step disturbed."""
     daily = Counter(line[2] for line in journal if line[1] == "daily")
     minutes = Counter((line[2], line[3]) for line in journal if line[1] == "minute")
-    due = {tenant: _due_minutes(records, tenant) for tenant in tenants}
+    due = {tenant: due_minutes(records, tenant, records.tasks_until) for tenant in tenants}
     problems = [f"The daily task of {tenant} ran {daily[tenant]} times" for tenant in tenants if daily[tenant] != 1]
     problems += [f"The task of the minute {minute} ran {count} times for {tenant}" for (tenant, minute), count in minutes.items() if count > 1]
     problems += _check_due(due, minutes)
@@ -102,8 +120,8 @@ def _check_due(due, minutes):
     return never + [f"The task of the minute {minute} did not run for {tenant}" for tenant, times in due.items() for minute in times if not minutes[tenant, minute]]
 
 
-def _due_minutes(records, tenant):
+def due_minutes(records, tenant, until):
     """Return the minutes in which the task of a tenant had to run. A closed tenant gets it later, and an outage of the central database skips it."""
     first = math.ceil(records.tasks_from / MINUTE) * MINUTE
-    return [strftime("%H:%M", gmtime(minute)) for minute in range(first, math.floor(records.tasks_until - AFTERMATH) + 1, MINUTE)
+    return [strftime("%H:%M", gmtime(minute)) for minute in range(first, math.floor(until - AFTERMATH) + 1, MINUTE)
             if not any(tenant in step.closes and step.started - AFTERMATH <= minute <= step.ended + AFTERMATH for step in records.steps)]

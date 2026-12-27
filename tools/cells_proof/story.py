@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import time
 
 from cells_proof.client import ask_directly
+from cells_proof.jobs import due_minutes
 from cells_proof.programs import Failure, wait_until
 from cells_proof.servers import free_port
 
@@ -178,7 +179,9 @@ class Story:
         return int(self._deployment.central(f"select count(*) from framework.jobs where queue like '%{cell.name}%'"))
 
     def finish(self):
-        """Wait until all jobs are done, and let the control tool look at the whole deployment."""
+        """Wait until all tasks and jobs are done, and let the control tool look at the whole deployment."""
+        # On a fast computer the steps can leave no minute in which nothing disturbed the task of a tenant.
+        wait_until("each tenant had a minute without a disturbance", lambda: all(due_minutes(self._records, tenant, time.time()) for tenant in ("acme", "beta")), 150)
         wait_until("all jobs are done", lambda: self._deployment.central("select count(*) from framework.jobs") == "0", 120, self._new.running["queue"])
         self._records.tasks_until = time.time()
         self._deployment.control("server:check")
