@@ -60,7 +60,10 @@ public static partial class RuntimeCommands
             var attribute = command.Signature;
             if (attribute.SourceOnly && !source)
                 return;
-            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)));
+            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
+            {
+                RecordsOwnTelemetry = true,
+            };
             line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.Type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
                 ConsoleHost.RunAsync(
                     definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
@@ -88,7 +91,9 @@ public static partial class RuntimeCommands
 
     /// <summary>A command of the framework tells no observer and no exception handler: those are for the commands of packages and of the application.</summary>
     private static Task<int> InvokeFrameworkAsync(CommandEntry command, ConsoleContext context) =>
-        ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type), context);
+        ConsoleTelemetry.ExecuteAsync(
+            command.Signature.Name,
+            () => ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type), context));
 
     private static Task<int> InvokeDiscoveredAsync(CommandEntry command, ConsoleContext context) =>
         context.Services!.GetRequiredService<ConsoleCommandRunner>()

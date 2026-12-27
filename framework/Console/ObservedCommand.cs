@@ -9,8 +9,14 @@ internal static class ObservedCommand
         string command,
         IReadOnlyList<string> arguments,
         Func<Task<int>> run,
-        CancellationToken cancellationToken) =>
-        ConsoleTelemetry.ExecuteAsync(command, async () =>
+        CancellationToken cancellationToken,
+        bool recordTelemetry = true)
+    {
+        return recordTelemetry
+            ? ConsoleTelemetry.ExecuteAsync(command, ExecuteAsync)
+            : ExecuteAsync();
+
+        async Task<int> ExecuteAsync()
         {
             foreach (var observer in observers)
                 await observer.StartingAsync(command, arguments, cancellationToken).ConfigureAwait(false);
@@ -18,5 +24,6 @@ internal static class ObservedCommand
             foreach (var observer in observers)
                 await observer.FinishedAsync(command, arguments, exitCode, cancellationToken).ConfigureAwait(false);
             return exitCode;
-        });
+        }
+    }
 }

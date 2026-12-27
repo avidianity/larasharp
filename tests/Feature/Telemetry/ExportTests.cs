@@ -1,3 +1,4 @@
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Configuration;
@@ -365,6 +366,36 @@ public sealed class ExportTests
         Assert.DoesNotContain(traces, packet => packet.AsSpan().IndexOf(secret) >= 0);
         Assert.DoesNotContain(packets, packet => packet.AsSpan().IndexOf(secret) >= 0);
         Assert.DoesNotContain(logs, packet => packet.AsSpan().IndexOf(secret) >= 0);
+    }
+
+    [Theory]
+    [InlineData("queue:work", new[] { "queue:work", "--stop-when-empty" })]
+    [InlineData("schedule:run", new[] { "schedule:run" })]
+    public async Task ConsoleKernelExportsOuterConsoleSpanAndMetricsForFrameworkCommands(string command, string[] args)
+    {
+        var packets = new ConcurrentQueue<byte[]>();
+        var logs = new ConcurrentQueue<byte[]>();
+        var traces = new ConcurrentQueue<byte[]>();
+        await using var collector = BuildCollector(packets, logs, traces);
+        await collector.StartAsync(TestApi.Cancellation);
+
+        using var fixture = new Fixture();
+        var root = Path.GetDirectoryName(fixture.PathName)!;
+        var content = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation))
+            .Replace("OTEL_ENABLED=false", "OTEL_ENABLED=true", StringComparison.Ordinal)
+            .Replace("OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317", $"OTEL_EXPORTER_OTLP_ENDPOINT={collector.Urls.Single()}", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, content, TestApi.Cancellation);
+
+        var kernel = Application.Configure().CreateConsole(root);
+        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        using var error = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        var exitCode = await kernel.RunAsync(args, output, error, input: null, TestApi.Cancellation);
+        Assert.Equal(0, exitCode);
+
+        var spanName = System.Text.Encoding.UTF8.GetBytes($"console.command {command}");
+        Assert.Contains(traces, packet => packet.AsSpan().IndexOf(spanName) >= 0);
+        Assert.Contains(packets, packet => packet.AsSpan().IndexOf("console.commands.executed"u8) >= 0);
+        Assert.Contains(packets, packet => packet.AsSpan().IndexOf("console.command.duration"u8) >= 0);
     }
 
     private static int ReserveClosedPort()

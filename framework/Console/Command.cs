@@ -18,6 +18,7 @@ internal sealed class Command
         Description = description;
         Handle = handle;
         Hidden = metadata?.Hidden ?? false;
+        RecordsOwnTelemetry = metadata?.RecordsOwnTelemetry ?? false;
         Aliases = ValidateAliases(metadata?.Aliases);
         var (name, parts) = SignatureTokenizer.Tokenize(signature);
         Name = name;
@@ -32,6 +33,7 @@ internal sealed class Command
     internal string Signature { get; }
     internal string Description { get; }
     internal bool Hidden { get; }
+    internal bool RecordsOwnTelemetry { get; }
     internal IReadOnlyList<string> Aliases { get; }
     internal IReadOnlyList<Parameter> ArgumentsList => arguments;
     internal IReadOnlyList<Parameter> OptionsList => optionList;

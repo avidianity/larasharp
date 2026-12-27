@@ -201,7 +201,7 @@ public sealed class CommandRegistry
         var consoleOutput = new ConsoleOutput(output, error);
         var consoleInput = new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null);
         var context = new ConsoleContext(parsed, consoleOutput, consoleInput, tokens, services: null, cancellationToken);
-        return ObservedCommand.RunAsync(observers, command.Name, tokens, () => command.Handle(context), cancellationToken);
+        return ObservedCommand.RunAsync(observers, command.Name, tokens, () => command.Handle(context), cancellationToken, recordTelemetry: !command.RecordsOwnTelemetry);
     }
 
     private static bool HasHelp(Command command, IEnumerable<string> tokens)
