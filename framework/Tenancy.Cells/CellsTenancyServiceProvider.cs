@@ -1,5 +1,6 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
@@ -22,7 +23,7 @@ namespace Larasharp.Framework.Tenancy;
 public sealed class CellsTenancyServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
     [
         typeof(CellInstallCommand),
         typeof(CellDescribeCommand),

@@ -1,5 +1,6 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -22,7 +23,7 @@ namespace Larasharp.Framework.OAuth;
 public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
     [
         typeof(OAuthInstallCommand),
         typeof(OAuthKeysCommand),

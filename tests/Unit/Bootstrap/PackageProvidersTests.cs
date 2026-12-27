@@ -1,12 +1,14 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Configuration;
 using Larasharp.Tests.Unit.Events;
@@ -50,8 +52,14 @@ public sealed class PackageProvidersTests
         var definition = Define(static () => [new Second(), new Third()], static () => [new Second()]);
         Assert.NotSame(definition.CreateProviders()[0], definition.CreateProviders()[0]);
         Assert.Equal([typeof(Second), typeof(Third)], definition.CreateProviders().Select(static provider => provider.GetType()));
-        Assert.Equal([typeof(Second)], definition.CreateCommands().CommandTypes);
+        Assert.Equal([typeof(JourneyEchoCommand)], definition.CreateCommands().CommandEntries);
     }
+
+    [Theory]
+    [InlineData(typeof(First))]
+    [InlineData(typeof(ConsoleCommand))]
+    public void AProviderCannotOfferATypeThatIsNoCommand(Type type) =>
+        Assert.Contains("is no command", Assert.Throws<ArgumentException>(() => CommandEntry.FromType(type)).Message, StringComparison.Ordinal);
 
     [Fact]
     public void ApplicationWithoutPackagesHasOnlyItsOwnProviders()
@@ -98,7 +106,7 @@ public sealed class PackageProvidersTests
 
     private sealed class Second : IServiceProviderModule, ICommandProvider
     {
-        public IReadOnlyList<Type> Commands { get; } = [typeof(Second)];
+        public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(JourneyEchoCommand)];
 
         public void Register(IServiceCollection services) => services.AddSingleton("second:" + services.Settings<MailSettings>().Mailer);
     }

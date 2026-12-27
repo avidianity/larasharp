@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+import aot_starter
 from aot_smoke_broadcasting import BROADCAST_SMOKE
 from aot_smoke_program import render_program
 
@@ -182,12 +183,12 @@ def format_report(warnings_by_project, third_party_count, publish_seconds, run_s
     return "\n".join(lines)
 
 
-def build_publish_command(app_csproj, out_dir, scratch, native_aot=False):
+def build_publish_command(app_csproj, out_dir, scratch, native_aot=False, properties=()):
     command = [
         "dotnet", "publish", str(app_csproj), "-c", "Release", "-o", str(out_dir),
         "-p:TreatWarningsAsErrors=false", "-p:RestorePackagesWithLockFile=false",
         f"-p:NuGetLockFilePath={scratch / 'unused.packages.lock.json'}",
-        "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={scratch / 'artifacts'}",
+        "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={scratch / 'artifacts'}", *properties,
     ]
     if not native_aot:
         command.extend([
@@ -197,13 +198,13 @@ def build_publish_command(app_csproj, out_dir, scratch, native_aot=False):
     return command
 
 
-def publish_smoke_app(app_csproj, out_dir, scratch, native_aot=False, timeout=PUBLISH_TIMEOUT):
+def publish_smoke_app(app_csproj, out_dir, scratch, native_aot=False, timeout=PUBLISH_TIMEOUT, properties=()):
     env = os.environ.copy()
     env.update({"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "MSBUILDDISABLENODEREUSE": "1", "DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER": "1"})
     started = time.monotonic()
     try:
         result = subprocess.run(
-            build_publish_command(app_csproj, out_dir, scratch, native_aot=native_aot),
+            build_publish_command(app_csproj, out_dir, scratch, native_aot=native_aot, properties=properties),
             capture_output=True, text=True, timeout=timeout, env=env,
         )
     except subprocess.TimeoutExpired:
@@ -230,6 +231,18 @@ def execute_smoke_binary(out_dir, timeout=RUN_TIMEOUT):
     return time.monotonic() - started
 
 
+def verify_starter(scratch, timeout=PUBLISH_TIMEOUT):
+    """The smoke program has no console, so the starter shows that the trimmer keeps every command."""
+    # The project of the smoke program makes the scratch folder look like the source of an application.
+    with tempfile.TemporaryDirectory(prefix="larasharp-starter-", ignore_cleanup_errors=True) as directory:
+        out_dir = Path(directory).resolve()
+        _, publish_seconds = publish_smoke_app(
+            ROOT / "app" / "Larasharp.App.csproj", out_dir, scratch, timeout=timeout,
+            properties=aot_starter.publish_properties(ROOT, scratch))
+        run_seconds = aot_starter.run_commands(out_dir)
+    return f"Trimmed starter: publish {publish_seconds:.2f}s, {len(aot_starter.COMMANDS)} commands {run_seconds:.2f}s."
+
+
 def main(argv=None):
     args = parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="larasharp-aot-", ignore_cleanup_errors=True) as directory:
@@ -243,8 +256,11 @@ def main(argv=None):
         output, publish_seconds = publish_smoke_app(app_csproj, out_dir, scratch, native_aot=args.native_aot, timeout=args.timeout)
         warnings_by_project, third_party_count = parse_warnings(output, ROOT)
         run_seconds = execute_smoke_binary(out_dir)
+        starter = None if args.native_aot else verify_starter(scratch, args.timeout)
 
     print(format_report(warnings_by_project, third_party_count, publish_seconds, run_seconds, args.native_aot))
+    if starter:
+        print(starter)
     failures = evaluate_warnings(warnings_by_project)
     if failures:
         sys.exit("AOT/Trim warning regressions detected:\n" + "\n".join(failures))

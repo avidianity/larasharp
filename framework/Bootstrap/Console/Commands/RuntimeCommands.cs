@@ -16,12 +16,10 @@ public static partial class RuntimeCommands
     internal const string TextsFile = "runtime.txt";
 
     private static readonly Lazy<Dictionary<string, string>> DefaultTexts = new(() =>
-        new(Types.Select(CommandSignatureAttribute.Of).Select(static command => KeyValuePair.Create(command.Name, command.Description)), StringComparer.Ordinal)
+        new(FrameworkProviders.Commands.Select(static command => KeyValuePair.Create(command.Signature.Name, command.Signature.Description)), StringComparer.Ordinal)
         {
             ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
         });
-
-    internal static IEnumerable<Type> Types => FrameworkProviders.Commands;
 
     /// <summary>The help text of every built-in command, and the message of a failure.</summary>
     internal static IReadOnlyDictionary<string, string> Texts => DefaultTexts.Value;
@@ -32,23 +30,23 @@ public static partial class RuntimeCommands
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(definition);
-        foreach (var type in FrameworkProviders.Commands)
+        foreach (var command in FrameworkProviders.Commands)
         {
-            var description = Message(CommandSignatureAttribute.Of(type).Name);
-            if (type.IsAssignableTo(typeof(RuntimeCommand)))
-                AddWithoutContainer(type, description);
+            var description = Message(command.Signature.Name);
+            if (command.Type.IsAssignableTo(typeof(RuntimeCommand)))
+                AddWithoutContainer(command, description);
             else
-                Add(type, description, InvokeFrameworkAsync);
+                Add(command, description, InvokeFrameworkAsync);
         }
-        foreach (var type in definition.CreateCommands().CommandTypes)
-            Add(type, CommandSignatureAttribute.Of(type).Description, InvokeDiscoveredAsync);
+        foreach (var command in definition.CreateCommands().CommandEntries)
+            Add(command, command.Signature.Description, InvokeDiscoveredAsync);
 
-        void AddWithoutContainer(Type type, string description)
+        void AddWithoutContainer(CommandEntry entry, string description)
         {
-            var attribute = CommandSignatureAttribute.Of(type);
+            var attribute = entry.Signature;
             if (attribute.SourceOnly && !source)
                 return;
-            var command = (RuntimeCommand)Activator.CreateInstance(type, root)!;
+            var command = (RuntimeCommand)Activator.CreateInstance(entry.Type, root)!;
             command.Definition = definition;
             line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
@@ -57,15 +55,15 @@ public static partial class RuntimeCommands
             })));
         }
 
-        void Add(Type type, string description, Func<Type, ConsoleContext, Task<int>> invoke)
+        void Add(CommandEntry command, string description, Func<CommandEntry, ConsoleContext, Task<int>> invoke)
         {
-            var attribute = CommandSignatureAttribute.Of(type);
+            var attribute = command.Signature;
             if (attribute.SourceOnly && !source)
                 return;
-            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
-            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
+            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)));
+            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.Type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
                 ConsoleHost.RunAsync(
-                    definition, root, (services, token) => invoke(type, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
+                    definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
                     attribute, context.CancellationToken))),
                 options);
         }
@@ -89,12 +87,12 @@ public static partial class RuntimeCommands
     }
 
     /// <summary>A command of the framework tells no observer and no exception handler: those are for the commands of packages and of the application.</summary>
-    private static Task<int> InvokeFrameworkAsync(Type type, ConsoleContext context) =>
-        ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, type), context);
+    private static Task<int> InvokeFrameworkAsync(CommandEntry command, ConsoleContext context) =>
+        ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type), context);
 
-    private static Task<int> InvokeDiscoveredAsync(Type type, ConsoleContext context) =>
+    private static Task<int> InvokeDiscoveredAsync(CommandEntry command, ConsoleContext context) =>
         context.Services!.GetRequiredService<ConsoleCommandRunner>()
-            .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(type), context, context.CancellationToken);
+            .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(command.Type), context, context.CancellationToken);
 
     private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
     {

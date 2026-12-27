@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Logging.Commands;
@@ -17,7 +18,7 @@ public sealed class LoggingServiceProvider : IServiceProviderModule, ICommandPro
         (Assembly.GetEntryAssembly()?.GetName().Version ?? typeof(LoggingServiceProvider).Assembly.GetName().Version!).ToString(3);
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } = [typeof(PailCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(PailCommand)];
 
     public void Register(IServiceCollection services)
     {

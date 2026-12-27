@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Commands;
 using Larasharp.Framework.Database.Contracts;
@@ -11,7 +12,7 @@ namespace Larasharp.Framework.Database;
 public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServiceProviderModule, ICommandProvider
 {
     /// <summary>The commands of this package, which are also known without settings.</summary>
-    public static IReadOnlyList<Type> CommandTypes { get; } =
+    public static IReadOnlyList<CommandEntry> CommandEntries { get; } =
     [
         typeof(MigrateCommand),
         typeof(MigrateStatusCommand),
@@ -24,7 +25,7 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
     ];
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands => CommandTypes;
+    public IReadOnlyList<CommandEntry> Commands => CommandEntries;
 
     public void Register(IServiceCollection services)
     {

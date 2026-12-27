@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
@@ -29,7 +30,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
     [
         typeof(TenantInstallCommand),
         typeof(TenantListCommand),

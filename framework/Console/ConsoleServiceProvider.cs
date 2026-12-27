@@ -10,21 +10,19 @@ namespace Larasharp.Framework.Console;
 /// <param name="packageCommands">The commands of the installed packages.</param>
 /// <param name="frameworkCommands">The commands of the framework. They are not commands of the application, also when it searches an assembly of the framework.</param>
 public sealed class ConsoleServiceProvider(
-    Assembly application, IEnumerable<Type>? packageCommands = null, IEnumerable<Type>? frameworkCommands = null) : IServiceProviderModule
+    Assembly application, IEnumerable<CommandEntry>? packageCommands = null, IEnumerable<CommandEntry>? frameworkCommands = null) : IServiceProviderModule
 {
-    public IEnumerable<Type> CommandTypes => application.GetTypes()
-        .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
-            && type.IsAssignableTo(typeof(ICommand)) && type.IsDefined(typeof(CommandSignatureAttribute), inherit: false))
+    public IEnumerable<CommandEntry> CommandEntries => CommandEntry.In(application)
         .Concat(packageCommands ?? [])
         .Except(frameworkCommands ?? [])
-        .OrderBy(type => type.FullName, StringComparer.Ordinal);
+        .OrderBy(command => command.Type.FullName, StringComparer.Ordinal);
 
     public void Register(IServiceCollection services)
     {
-        var types = CommandTypes.ToArray();
-        foreach (var type in types)
-            services.TryAddScoped(type);
-        services.TryAddSingleton(_ => new ConsoleCommandRunner(types));
+        var commands = CommandEntries.ToArray();
+        foreach (var command in commands)
+            services.TryAddScoped(command.Type);
+        services.TryAddSingleton(_ => new ConsoleCommandRunner(commands.Select(static command => command.Type)));
         services.TryAddScoped<ICommandDispatcher, ConsoleCommandDispatcher>();
     }
 }

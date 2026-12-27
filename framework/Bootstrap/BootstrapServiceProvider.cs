@@ -5,6 +5,7 @@ using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
@@ -28,7 +29,7 @@ public sealed class BootstrapServiceProvider(
     bool validateMultiServer = true) : IServiceProviderModule, ICommandProvider
 {
     /// <summary>The commands of the application itself, which are also known without settings.</summary>
-    public static IReadOnlyList<Type> CommandTypes { get; } =
+    public static IReadOnlyList<CommandEntry> CommandEntries { get; } =
     [
         typeof(AboutCommand),
         typeof(ConfigShowCommand),
@@ -44,7 +45,7 @@ public sealed class BootstrapServiceProvider(
     ];
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands => CommandTypes;
+    public IReadOnlyList<CommandEntry> Commands => CommandEntries;
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {

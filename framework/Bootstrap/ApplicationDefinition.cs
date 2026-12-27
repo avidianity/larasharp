@@ -1,5 +1,4 @@
 using Larasharp.Framework.Bootstrap.Console;
-using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
@@ -126,7 +125,7 @@ public sealed class ApplicationDefinition
     internal ConsoleServiceProvider CreateCommands() => new(
         ApplicationAssembly,
         CreateProviders().OfType<ICommandProvider>().SelectMany(static provider => provider.Commands),
-        RuntimeCommands.Types);
+        FrameworkProviders.Commands);
 
     public ApplicationOptions LoadConfiguration(string root, bool allowSample = false) =>
         EnvironmentFile.Load(root, ConfigureOptions, allowSample);

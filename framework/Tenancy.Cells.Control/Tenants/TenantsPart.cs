@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Operations;
@@ -7,7 +8,7 @@ namespace Larasharp.Framework.Tenancy.Tenants;
 /// <summary>Registers the part that creates tenants.</summary>
 internal sealed class TenantsPart : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } = [typeof(NewTenantCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(NewTenantCommand)];
 
     public void Register(IServiceCollection services)
     {

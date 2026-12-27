@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Foundation;
@@ -17,7 +18,7 @@ namespace Larasharp.Framework.Queue;
 public sealed partial class QueueServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
     [
         typeof(QueueWorkCommand),
         typeof(QueueRestartCommand),

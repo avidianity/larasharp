@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Operations;
@@ -7,7 +8,7 @@ namespace Larasharp.Framework.Tenancy.Deploys;
 /// <summary>Registers the part that brings a new version to a cell.</summary>
 internal sealed class DeploysPart : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } = [typeof(CellCheckCommand), typeof(CellSwitchCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(CellCheckCommand), typeof(CellSwitchCommand)];
 
     public void Register(IServiceCollection services)
     {

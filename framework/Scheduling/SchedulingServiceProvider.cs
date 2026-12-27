@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Scheduling.Commands;
@@ -10,7 +11,7 @@ namespace Larasharp.Framework.Scheduling;
 public sealed class SchedulingServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
     [
         typeof(ScheduleListCommand),
         typeof(ScheduleRunCommand),

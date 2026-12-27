@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Events.Commands;
 using Larasharp.Framework.Events.Contracts;
@@ -11,7 +12,7 @@ namespace Larasharp.Framework.Events;
 public sealed class EventServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } = [typeof(EventListCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(EventListCommand)];
 
     public void Register(IServiceCollection services)
     {

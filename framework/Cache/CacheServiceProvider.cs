@@ -3,6 +3,7 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -15,7 +16,7 @@ namespace Larasharp.Framework.Cache;
 public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } = [typeof(CacheClearCommand), typeof(CachePruneCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(CacheClearCommand), typeof(CachePruneCommand)];
 
     public void Register(IServiceCollection services)
     {

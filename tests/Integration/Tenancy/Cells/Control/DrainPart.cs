@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Operations;
@@ -8,7 +9,7 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control;
 internal sealed class DrainPart(
     Func<string, OperationRun, CancellationToken, Task> work, Func<OperationRun, Task>? undo = null) : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } = [typeof(DrainCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(DrainCommand)];
 
     public void Register(IServiceCollection services)
     {

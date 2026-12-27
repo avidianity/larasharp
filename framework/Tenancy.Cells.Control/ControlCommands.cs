@@ -6,7 +6,6 @@ using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
-using System.Reflection;
 
 namespace Larasharp.Framework.Tenancy;
 
@@ -16,14 +15,13 @@ internal sealed class ControlCommands(string root, IReadOnlyList<IServiceProvide
     internal CommandRegistry CreateRegistry()
     {
         var registry = CommandRegistry.Create(root, source: false);
-        foreach (var type in parts.OfType<ICommandProvider>().SelectMany(static part => part.Commands))
+        foreach (var command in parts.OfType<ICommandProvider>().SelectMany(static part => part.Commands))
         {
-            var signature = type.GetCustomAttribute<CommandSignatureAttribute>()
-                ?? throw new InvalidOperationException($"Command {type.Name} has no {nameof(CommandSignatureAttribute)}.");
+            var signature = command.Signature;
             registry.Register(
                 signature.Signature,
                 signature.Description,
-                context => RunAsync(type, context),
+                context => RunAsync(command.Type, context),
                 new CommandOptions(signature.Aliases, signature.Hidden));
         }
 

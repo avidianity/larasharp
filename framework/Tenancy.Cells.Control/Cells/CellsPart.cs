@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Operations;
@@ -7,7 +8,7 @@ namespace Larasharp.Framework.Tenancy.Cells;
 /// <summary>Registers the part that creates, lists, drains and retires cells.</summary>
 internal sealed class CellsPart : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } =
+    public IReadOnlyList<CommandEntry> Commands { get; } =
         [typeof(CellCreateCommand), typeof(CellListCommand), typeof(CellDrainCommand), typeof(CellRetireCommand)];
 
     public void Register(IServiceCollection services)

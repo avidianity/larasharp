@@ -9,7 +9,13 @@ Run `dotnet run --project app -- route:list` (with optional `--method`, `--path`
 
 Implement `ICommand` or subclass `ConsoleCommand` in a concrete host class and inject dependencies through its public constructor.
 The host discovers commands on startup.
-A package contributes commands through a provider that implements `ICommandProvider`.
+A package contributes commands through a provider that implements `ICommandProvider`:
+
+```csharp
+public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(InspectCommand)];
+```
+
+The conversion from `typeof` to `CommandEntry` also keeps the constructors of the command in a trimmed application.
 Use `CommandSignature` for discovery so listing commands never constructs their dependencies.
 The console host resolves the selected command in its own service scope.
 

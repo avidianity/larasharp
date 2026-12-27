@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -19,7 +20,7 @@ public sealed class McpServiceProvider : IServiceProviderModule, ICommandProvide
     private const string ServerCategory = "ModelContextProtocol.Server.McpServer";
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands { get; } = [typeof(McpListCommand), typeof(McpServeCommand)];
+    public IReadOnlyList<CommandEntry> Commands { get; } = [typeof(McpListCommand), typeof(McpServeCommand)];
 
     /// <inheritdoc />
     public void Register(IServiceCollection services)

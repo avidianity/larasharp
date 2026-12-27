@@ -5,6 +5,7 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Database;
@@ -70,10 +71,10 @@ public static class FrameworkProviders
     }
 
     /// <summary>The commands of the framework. They are known without settings, because the command list also works without them.</summary>
-    internal static IEnumerable<Type> Commands =>
+    internal static IEnumerable<CommandEntry> Commands =>
     [
-        .. BootstrapServiceProvider.CommandTypes,
-        .. DatabaseServiceProvider.CommandTypes,
+        .. BootstrapServiceProvider.CommandEntries,
+        .. DatabaseServiceProvider.CommandEntries,
         .. CreateFeatures(registerBroadcastChannels: null).OfType<ICommandProvider>().SelectMany(static provider => provider.Commands),
     ];
 

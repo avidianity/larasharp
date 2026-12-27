@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import aot_starter
 import verify_aot
 
 
@@ -140,6 +141,37 @@ class VerifyAotTests(unittest.TestCase):
             with patch.object(verify_aot.subprocess, "run", return_value=crashed):
                 with self.assertRaisesRegex(SystemExit, "exit 134"):
                     verify_aot.execute_smoke_binary(out_dir)
+
+    def test_starter_runs_each_command_and_reports_a_removed_constructor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out_dir = Path(folder)
+            with self.assertRaisesRegex(SystemExit, "starter not found"):
+                aot_starter.run_commands(out_dir)
+            (out_dir / "Larasharp.App").write_text("", encoding="utf-8")
+            (out_dir / ".env.example").write_text("APP_NAME=Larasharp\nDB_HOST=localhost\n", encoding="utf-8")
+
+            answers = [subprocess.CompletedProcess([], 0, stdout=expected, stderr="") for _, expected in aot_starter.COMMANDS]
+            with patch.object(aot_starter.subprocess, "run", side_effect=answers) as run:
+                self.assertGreaterEqual(aot_starter.run_commands(out_dir), 0.0)
+            self.assertEqual([list(command) for command, _ in aot_starter.COMMANDS], [call.args[0][1:] for call in run.call_args_list])
+            self.assertEqual(
+                "APP_NAME=Larasharp\nDB_CONNECTION=sqlite\nDB_DATABASE=smoke.sqlite\n", (out_dir / ".env").read_text(encoding="utf-8"))
+            self.assertEqual(0o600, (out_dir / ".env").stat().st_mode & 0o777)
+
+            crashed = subprocess.CompletedProcess([], 134, stdout="", stderr="MissingMethodException")
+            silent = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            for answer, message in ((crashed, "'list' failed .exit 134"), (silent, "expected 'oauth:keys'")):
+                with patch.object(aot_starter.subprocess, "run", return_value=answer):
+                    with self.assertRaisesRegex(SystemExit, message):
+                        aot_starter.run_commands(out_dir)
+
+    def test_starter_installs_a_package_without_changing_its_project(self):
+        with tempfile.TemporaryDirectory() as folder:
+            properties = aot_starter.publish_properties(Path("/repo"), Path(folder))
+            targets = Path(folder, "package.targets")
+            self.assertIn(f"-p:CustomAfterMicrosoftCommonTargets={targets}", properties)
+            self.assertIn("/repo/framework/OAuth/Larasharp.OAuth.csproj", targets.read_text(encoding="utf-8"))
+            self.assertIn(properties[0], verify_aot.build_publish_command(Path("a.csproj"), Path("out"), Path("s"), properties=properties))
 
     def test_publish_smoke_app_reports_timeout_and_failure(self):
         scratch = Path("/tmp/scratch")
