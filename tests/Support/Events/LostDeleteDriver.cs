@@ -13,8 +13,8 @@ internal sealed class LostDeleteDriver(IQueueDriver inner) : IQueueDriver
 
     public bool JoinsTransactions => inner.JoinsTransactions;
 
-    public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-        inner.PushAsync(payload, availableAt, cancellationToken);
+    public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
+        inner.PushAsync(payload, delay, cancellationToken);
 
     public Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken) =>
         inner.PopAsync(queues, retryAfter, cancellationToken);
@@ -24,11 +24,11 @@ internal sealed class LostDeleteDriver(IQueueDriver inner) : IQueueDriver
             ? throw new IOException("connection reset")
             : inner.DeleteAsync(job, cancellationToken);
 
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-        inner.ReleaseAsync(job, availableAt, cancellationToken);
+    public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+        inner.ReleaseAsync(job, delay, cancellationToken);
 
-    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-        inner.PostponeAsync(job, availableAt, cancellationToken);
+    public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+        inner.PostponeAsync(job, delay, cancellationToken);
 
     public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => inner.SizeAsync(queue, cancellationToken);
 

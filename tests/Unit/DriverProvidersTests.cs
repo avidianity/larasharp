@@ -128,8 +128,8 @@ public sealed class DriverProvidersTests
         var second = new CentralPostgres();
         await using var secondLifetime = second.ConfigureAwait(true);
         var clock = new Clock();
-        var driver = new DatabaseQueueDriver(first.Files, first.Databases, clock);
-        var otherDriver = new DatabaseQueueDriver(second.Files, second.Databases, clock);
+        var driver = new DatabaseQueueDriver(first.Files, first.Databases);
+        var otherDriver = new DatabaseQueueDriver(second.Files, second.Databases);
         var batches = new DatabaseBatchStore(first.Files, first.Databases, clock);
         var failed = new DatabaseFailedJobStore(first.Files, first.Databases);
         var atomics = new DatabaseAtomicStore(first.Files, first.Databases, clock);

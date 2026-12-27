@@ -328,7 +328,7 @@ public sealed class ContextIntegrationTests
 
         public bool JoinsTransactions => false;
 
-        public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             wire.Enqueue(PayloadJson.Write(payload));
             return Task.CompletedTask;
@@ -348,14 +348,14 @@ public sealed class ContextIntegrationTests
 
         public Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken) => Task.FromResult(true);
 
-        public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
         {
             wire.Enqueue(PayloadJson.Write(job.Payload));
             return Task.CompletedTask;
         }
 
-        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-            ReleaseAsync(job, availableAt, cancellationToken);
+        public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, delay, cancellationToken);
 
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult<long>(wire.Count);
 

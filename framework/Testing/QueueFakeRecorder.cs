@@ -68,15 +68,16 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         IQueueDriver? forwardDriver,
         IServiceProvider? rootProvider,
         JobPayload payload,
-        DateTimeOffset availableAt,
+        TimeSpan delay,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payload);
         cancellationToken.ThrowIfCancellationRequested();
         if (!ShouldFake(payload))
-            return ForwardAsync(connection, forwardDriver ?? inner, rootProvider, payload, availableAt, cancellationToken);
+            return ForwardAsync(connection, forwardDriver ?? inner, rootProvider, payload, delay, cancellationToken);
+        var now = activeTime?.GetUtcNow() ?? payload.CreatedAt;
         lock (gate)
-            pushed.Add(new PushRecord(connection, payload, availableAt, activeTime?.GetUtcNow() ?? payload.CreatedAt));
+            pushed.Add(new PushRecord(connection, payload, now + delay, now));
         return Task.CompletedTask;
     }
 
@@ -193,12 +194,12 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         IQueueDriver? target,
         IServiceProvider? rootProvider,
         JobPayload payload,
-        DateTimeOffset availableAt,
+        TimeSpan delay,
         CancellationToken cancellationToken)
     {
         if (target is SyncQueueDriver && rootProvider is not null)
             return RunSyncAsync(rootProvider, connection, payload, cancellationToken);
-        return target is null ? Task.CompletedTask : target.PushAsync(payload, availableAt, cancellationToken);
+        return target is null ? Task.CompletedTask : target.PushAsync(payload, delay, cancellationToken);
     }
 
     private static async Task RunSyncAsync(
@@ -225,8 +226,8 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
 
     private sealed class Named(QueueFakeRecorder recorder, string connection, IQueueDriver? inner, IServiceProvider rootProvider) : NullQueueDriver
     {
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-            recorder.RecordPushAsync(connection, inner, rootProvider, payload, availableAt, cancellationToken);
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
+            recorder.RecordPushAsync(connection, inner, rootProvider, payload, delay, cancellationToken);
 
         public override Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
             recorder.CountQueueAsync(connection, queue, cancellationToken);

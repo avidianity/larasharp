@@ -115,11 +115,11 @@ public sealed class FrameworkTelemetryTests
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var badPayload = new JobPayload { Id = Guid.NewGuid(), Job = "unknown.job", Data = "{}", Queue = "telemetry-q" };
-        await driver.PushAsync(badPayload, FixedNow, Token);
+        await driver.PushAsync(badPayload, TimeSpan.Zero, Token);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var exhaustedPayload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(TelemetryProbeJob)), Data = "{}", Queue = "telemetry-q", Attempts = 1, MaxTries = 1 };
-        await driver.PushAsync(exhaustedPayload, FixedNow, Token);
+        await driver.PushAsync(exhaustedPayload, TimeSpan.Zero, Token);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var slowQueue = CreateQueue("fake", [new("fake", driver) { Queue = "telemetry-q", RetryAfter = TimeSpan.FromSeconds(30) }], registry);

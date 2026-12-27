@@ -27,10 +27,10 @@ public interface IQueueDriver
     /// The call must therefore end by itself in bounded time, for example with a command timeout.
     /// </remarks>
     /// <param name="payload">The job.</param>
-    /// <param name="availableAt">When it becomes available.</param>
+    /// <param name="delay">How long to wait before the first attempt.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when the job is stored.</returns>
-    Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken);
+    Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken);
 
     /// <summary>Reserves the next available job, trying queues in priority order.</summary>
     /// <remarks>
@@ -64,17 +64,17 @@ public interface IQueueDriver
 
     /// <summary>Returns a reserved job to its queue if this reservation still owns it.</summary>
     /// <param name="job">The reserved job.</param>
-    /// <param name="availableAt">When it becomes available again.</param>
+    /// <param name="delay">How long to wait before the next attempt.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when the job is released.</returns>
-    Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken);
+    Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken);
 
     /// <summary>Returns a reserved job that did not run, and takes back the attempt that the reservation counted.</summary>
     /// <param name="job">The reserved job.</param>
-    /// <param name="availableAt">When it becomes available again.</param>
+    /// <param name="delay">How long to wait before the next attempt.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when the job is back on its queue.</returns>
-    Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken);
+    Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken);
 
     /// <summary>Counts ready, delayed and reserved jobs on a queue.</summary>
     /// <param name="queue">The queue.</param>

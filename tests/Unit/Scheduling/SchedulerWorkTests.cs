@@ -284,7 +284,7 @@ public sealed class SchedulerWorkTests
         await using var filesLifetime = files.ConfigureAwait(true);
         var queue = new QueueManager(new QueueSetup
         {
-            Connections = [new QueueConnection("db", new DatabaseQueueDriver(files, databases, clock))],
+            Connections = [new QueueConnection("db", new DatabaseQueueDriver(files, databases))],
             Default = "db",
             Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
             Time = clock,
@@ -325,7 +325,7 @@ public sealed class SchedulerWorkTests
     {
         public int Pushes { get; private set; }
 
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             if (++Pushes == 1)
             {
@@ -340,7 +340,7 @@ public sealed class SchedulerWorkTests
     {
         public int Pushes { get; private set; }
 
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
             ++Pushes >= stopAt ? stop.CancelAsync() : Task.CompletedTask;
     }
 
@@ -363,7 +363,7 @@ public sealed class SchedulerWorkTests
 
     private sealed class CancelAndThrowPushDriver(CancellationTokenSource stop) : NullQueueDriver
     {
-        public override async Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public override async Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             await stop.CancelAsync().ConfigureAwait(false);
             throw new IOException("push failed during shutdown");

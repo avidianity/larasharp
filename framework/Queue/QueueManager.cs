@@ -260,7 +260,7 @@ public sealed class QueueManager
             using var nullSpan = QueueTelemetry.StartPublish(connection.Name, payload);
             payload = QueueTelemetry.WithTraceContext(payload, nullSpan);
             onStart?.Invoke();
-            await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
+            await connection.Driver.PushAsync(payload, delay, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
             return true;
         }
@@ -286,7 +286,7 @@ public sealed class QueueManager
         try
         {
             onStart?.Invoke();
-            await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
+            await connection.Driver.PushAsync(payload, delay, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error)

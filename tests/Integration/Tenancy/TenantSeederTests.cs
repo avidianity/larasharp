@@ -55,7 +55,7 @@ public sealed class TenantSeederTests
                 Assert.Equal(JobOutcome.Released, await app.WorkAsync().ConfigureAwait(false));
                 Assert.Equal(1, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(false));
                 Assert.Equal(["seeded"], await app.ItemsOfAsync("cc").ConfigureAwait(false));
-                app.Clock.Advance(TimeSpan.FromSeconds(30));
+                await app.AdvanceAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
             }
 
             await app.Workspace.RunAsync("tenant:create", "cc", "--seed").ConfigureAwait(false);

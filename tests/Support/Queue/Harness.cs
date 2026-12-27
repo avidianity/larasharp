@@ -45,6 +45,32 @@ internal sealed class Harness : IAsyncDisposable
 
     public Clock Time { get; } = new();
 
+    // Age persisted deadlines for tests whose job policies use whole minutes.
+    public async Task AdvanceAsync(TimeSpan elapsed)
+    {
+        Time.Advance(elapsed);
+        if (Driver != Database)
+            return;
+
+        await AgeAsync(DataSource!, elapsed).ConfigureAwait(true);
+    }
+
+    internal static async Task AgeAsync(System.Data.Common.DbDataSource source, TimeSpan elapsed)
+    {
+        var command = source.CreateCommand("""
+            update framework.jobs set available_at = available_at - @elapsed, reserved_at = reserved_at - @elapsed;
+            update framework.job_atomics set expires_at = expires_at - @elapsed;
+            """);
+        await using (command.ConfigureAwait(true))
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "elapsed";
+            parameter.Value = elapsed;
+            command.Parameters.Add(parameter);
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+        }
+    }
+
     public Journal Journal { get; } = new();
 
     /// <summary>Gets the database of the test, or null when the test needs none.</summary>
@@ -129,7 +155,7 @@ internal sealed class Harness : IAsyncDisposable
 
     public IQueueDriver CreateDriver(string instance = "") => Driver switch
     {
-        Database => new DatabaseQueueDriver(Central!.Files, Central.Databases, Time) { Prefix = QueuePrefix(instance) },
+        Database => new DatabaseQueueDriver(Central!.Files, Central.Databases) { Prefix = QueuePrefix(instance) },
         Redis => new RedisQueueDriver(RedisDatabase!, Time, $"{Schema}:{QueuePrefix(instance)}queues:"),
         Sync => new SyncQueueDriver(),
         _ => new FakeQueueDriver(),

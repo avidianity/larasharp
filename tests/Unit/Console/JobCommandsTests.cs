@@ -372,7 +372,7 @@ public sealed class JobCommandsTests
 
         public bool JoinsTransactions => false;
 
-        public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             pending = payload;
             return Task.CompletedTask;
@@ -387,8 +387,8 @@ public sealed class JobCommandsTests
         }
 
         public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult(pending is null ? 0L : 1L);
         public Task ClearAsync(string queue, CancellationToken cancellationToken) { pending = null; return Task.CompletedTask; }
     }

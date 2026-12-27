@@ -16,6 +16,21 @@ public sealed class QueueDriverTests
 
     private static CancellationToken Token => Harness.Token;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FastWorkerCannotTakeJobEarly(bool delayed) => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var driver = queue.Connection(null).Driver;
+        var lifetime = TimeSpan.FromSeconds(4);
+        await queue.DispatchAsync(new RecordJob { Name = "clock" },
+            new DispatchOptions { Delay = delayed ? lifetime : TimeSpan.Zero }, Token).ConfigureAwait(true);
+        if (!delayed)
+            Assert.NotNull(await driver.PopAsync(["default"], lifetime, Token).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Null(await driver.PopAsync(["default"], lifetime, Token).ConfigureAwait(true));
+    });
+
     [Fact]
     public Task RedisCountsEachJobOnceDuringConcurrentReservations() => Harness.QueueAsync(Harness.Redis, async (_, queue) =>
     {
@@ -56,7 +71,7 @@ public sealed class QueueDriverTests
         var worker = new Worker(queue, new WorkerOptions { Queues = ["high", "low"] });
         Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.None], await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
         Assert.Equal(["high:1", "low:1"], harness.Journal.Entries);
-        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await harness.AdvanceAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
         Assert.Equal("later:1", harness.Journal.Entries[^1]);
     });
@@ -68,9 +83,9 @@ public sealed class QueueDriverTests
         var store = queue.Connection(null).Driver;
         var abandoned = await store.PopAsync(["default"], TimeSpan.FromSeconds(90), Token).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions { Tries = 3 });
-        harness.Time.Advance(TimeSpan.FromSeconds(89));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(89)).ConfigureAwait(true);
         Assert.Equal([JobOutcome.None], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
-        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
         Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
         await store.DeleteAsync(abandoned!, Token).ConfigureAwait(true);
         Assert.Equal(["orphan:2"], harness.Journal.Entries);
@@ -86,10 +101,10 @@ public sealed class QueueDriverTests
         {
             var reserved = await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
             Assert.Equal(1, reserved!.Payload.Attempts);
-            await store.PostponeAsync(reserved, harness.Time.GetUtcNow() + TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
-            await store.PostponeAsync(reserved, harness.Time.GetUtcNow(), Token).ConfigureAwait(true);
+            await store.PostponeAsync(reserved, TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+            await store.PostponeAsync(reserved, TimeSpan.Zero, Token).ConfigureAwait(true);
             Assert.Null(await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true));
-            harness.Time.Advance(TimeSpan.FromSeconds(30));
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(true);
         }
 
         Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), 1).ConfigureAwait(true));
@@ -109,7 +124,7 @@ public sealed class QueueDriverTests
                 if (await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true) is not { } reserved)
                     continue;
                 Assert.Equal(1, reserved.Payload.Attempts);
-                await store.PostponeAsync(reserved, harness.Time.GetUtcNow(), Token).ConfigureAwait(true);
+                await store.PostponeAsync(reserved, TimeSpan.Zero, Token).ConfigureAwait(true);
             }
         }, Token))).ConfigureAwait(true);
         Assert.Equal(names.Length, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
@@ -117,10 +132,10 @@ public sealed class QueueDriverTests
         for (var index = 0; index < names.Length; index++)
         {
             var reserved = await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
-            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.PostponeAsync(reserved!, harness.Time.GetUtcNow() + TimeSpan.FromSeconds(30), Token))).ConfigureAwait(true);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.PostponeAsync(reserved!, TimeSpan.FromSeconds(30), Token))).ConfigureAwait(true);
         }
 
-        harness.Time.Advance(TimeSpan.FromSeconds(30));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(true);
         await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), names.Length).ConfigureAwait(true);
         Assert.Equal(names.Select(static name => name + ":1"), harness.Journal.Entries.Order(StringComparer.Ordinal));
         Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));

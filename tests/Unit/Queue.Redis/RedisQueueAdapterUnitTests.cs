@@ -112,12 +112,12 @@ public sealed class RedisQueueAdapterUnitTests
         var driver = new RedisQueueDriver(db, clock, "svc:queues:");
 
         Assert.False(driver.JoinsTransactions);
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PushAsync(null!, now, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PushAsync(null!, TimeSpan.Zero, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PopAsync(null!, TimeSpan.FromSeconds(10), Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteOwnedAsync(null!, Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, now, Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, now, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, TimeSpan.Zero, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, TimeSpan.Zero, Token));
 
         var payload = new JobPayload
         {
@@ -131,8 +131,8 @@ public sealed class RedisQueueAdapterUnitTests
         };
         var raw = PayloadJson.Write(payload);
 
-        await driver.PushAsync(payload, now, Token);
-        await driver.PushAsync(payload, now.AddSeconds(30), Token);
+        await driver.PushAsync(payload, TimeSpan.Zero, Token);
+        await driver.PushAsync(payload, TimeSpan.FromSeconds(30), Token);
         Assert.Equal("svc:queues:{default}", stub.ListPushedKey);
         Assert.Equal("svc:queues:{default}:delayed", stub.SortedSetAddedKey);
         Assert.Equal(now.AddSeconds(30).ToUnixTimeMilliseconds(), stub.SortedSetAddedScore);

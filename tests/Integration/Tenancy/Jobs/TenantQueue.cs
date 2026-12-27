@@ -19,6 +19,16 @@ internal sealed class TenantQueue : IServiceProviderModule
 
     internal ManualTime Clock { get; } = new();
 
+    internal async Task AdvanceAsync(TimeSpan elapsed)
+    {
+        Clock.Advance(elapsed);
+        if (Queue.Connection(null).Driver is Larasharp.Framework.Queue.Drivers.DatabaseQueueDriver)
+        {
+            var source = Services.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource;
+            await Harness.AgeAsync(source, elapsed).ConfigureAwait(false);
+        }
+    }
+
     internal Journal Journal { get; } = new();
 
     internal IServiceProvider Services => services!;

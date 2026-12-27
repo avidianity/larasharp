@@ -130,7 +130,7 @@ public sealed class PostgresQueueAdapterUnitTests
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);
         var clock = new Clock();
-        var driver = new DatabaseQueueDriver(central.Files, central.Databases, clock);
+        var driver = new DatabaseQueueDriver(central.Files, central.Databases);
         var atomics = new DatabaseAtomicStore(central.Files, central.Databases, clock);
         var batches = new DatabaseBatchStore(central.Files, central.Databases, clock);
         var failed = new DatabaseFailedJobStore(central.Files, central.Databases);
@@ -139,12 +139,12 @@ public sealed class PostgresQueueAdapterUnitTests
         Assert.True(driver.JoinsTransactions);
         Assert.True(driver.LockRollsBack(atomics, tx, new OperationCanceledException()));
         Assert.Throws<ArgumentNullException>(() => driver.JoinsTransaction(null!));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PushAsync(null!, DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PushAsync(null!, TimeSpan.Zero, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PopAsync(null!, TimeSpan.FromSeconds(5), Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteOwnedAsync(null!, Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, DateTimeOffset.UtcNow, Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, TimeSpan.Zero, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, TimeSpan.Zero, Token));
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => atomics.LockAsync("k", "o", TimeSpan.Zero, Token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => atomics.IncrementAsync("k", TimeSpan.FromSeconds(-1), Token));

@@ -223,7 +223,7 @@ internal sealed class JobRunner
     private async Task<JobOutcome> ReleaseAsync(
         ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? exception, TimeSpan elapsed, CancellationToken cancellationToken)
     {
-        await connection.Driver.ReleaseAsync(reserved, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+        await connection.Driver.ReleaseAsync(reserved, delay, cancellationToken).ConfigureAwait(false);
         JobsLog.Released(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Attempts, delay, exception);
         QueueMetrics.Released(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, elapsed);
         return JobOutcome.Released;
@@ -232,7 +232,7 @@ internal sealed class JobRunner
     private async Task<JobOutcome> PostponeAsync(
         ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? reason, CancellationToken cancellationToken)
     {
-        await connection.Driver.PostponeAsync(reserved, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+        await connection.Driver.PostponeAsync(reserved, delay, cancellationToken).ConfigureAwait(false);
         JobsLog.Postponed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, delay, reason?.Message);
         QueueMetrics.Released(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, TimeSpan.Zero);
         return JobOutcome.Released;

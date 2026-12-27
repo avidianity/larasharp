@@ -213,7 +213,7 @@ public sealed partial class QueueCoreHardeningTests
             new JobPayload { Id = Guid.NewGuid(), Job = "Missing.Type", Data = "{}", CreatedAt = BaseTime },
         };
         foreach (var item in payloads)
-            await driver.PushAsync(item, BaseTime, Token);
+            await driver.PushAsync(item, TimeSpan.Zero, Token);
 
         var worker = new Worker(queue, new WorkerOptions { Tries = 5 });
         foreach (var _ in payloads)
@@ -854,11 +854,11 @@ public sealed partial class QueueCoreHardeningTests
     {
         public StoreReach Reach => StoreReach.Process;
         public bool JoinsTransactions => false;
-        public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken) => Task.FromResult<ReservedJob?>(null);
         public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult(0L);
         public Task ClearAsync(string queue, CancellationToken cancellationToken) => Task.CompletedTask;
     }

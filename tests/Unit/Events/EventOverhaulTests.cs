@@ -220,10 +220,10 @@ public sealed class EventOverhaulTests
 
         public bool JoinsTransactions => false;
 
-        public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             Pushed.Add(payload);
-            items.Add((payload, availableAt));
+            items.Add((payload, clock.GetUtcNow() + delay));
             return Task.CompletedTask;
         }
 
@@ -245,14 +245,14 @@ public sealed class EventOverhaulTests
 
         public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
         {
-            items.Add((job.Payload, availableAt));
+            items.Add((job.Payload, clock.GetUtcNow() + delay));
             return Task.CompletedTask;
         }
 
-        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-            ReleaseAsync(job, availableAt, cancellationToken);
+        public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, delay, cancellationToken);
 
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
             Task.FromResult<long>(items.Count(item => item.Payload.Queue == queue));

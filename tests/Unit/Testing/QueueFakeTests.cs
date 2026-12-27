@@ -541,7 +541,7 @@ public sealed class QueueFakeTests
     {
         public List<JobPayload> Pushed { get; } = [];
 
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             Pushed.Add(payload);
             return Task.CompletedTask;

@@ -33,7 +33,7 @@ public sealed class FailureRecoveryTests
         Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
         Assert.Equal(JobOutcome.None, await worker.RunNextAsync(Token).ConfigureAwait(true));
         await ExecuteAsync(harness, "alter table framework.unavailable rename to failed_jobs").ConfigureAwait(true);
-        harness.Time.Advance(TimeSpan.FromSeconds(91));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(91)).ConfigureAwait(true);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
         Assert.Single(await queue.Failed.ListAsync(null, Token).ConfigureAwait(true));
         Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));

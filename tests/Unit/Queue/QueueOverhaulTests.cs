@@ -180,7 +180,7 @@ public sealed class QueueOverhaulTests
 
         public bool JoinsTransactions => false;
 
-        public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             pending.Enqueue(payload);
             return Task.CompletedTask;
@@ -195,12 +195,12 @@ public sealed class QueueOverhaulTests
             return Task.FromResult<ReservedJob?>(new ReservedJob(reserved, PayloadJson.Write(reserved), 0, DateTimeOffset.UnixEpoch));
         }
 
-        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-            ReleaseAsync(job, availableAt, cancellationToken);
+        public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, delay, cancellationToken);
 
         public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
         {
             pending.Enqueue(job.Payload);
             return Task.CompletedTask;

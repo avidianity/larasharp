@@ -25,7 +25,7 @@ public sealed class TenantGateJobTests
         for (var round = 0; round < 2; round++)
         {
             await AssertWaitsAsync(app).ConfigureAwait(true);
-            app.Clock.Advance(TimeSpan.FromSeconds(30));
+            await app.AdvanceAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(true);
             await gate.MoveAwayAsync(app.Services, "aa").ConfigureAwait(true);
         }
 

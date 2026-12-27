@@ -24,12 +24,12 @@ public class RedisQueueDriverTests : DispatchProxy
     {
         var (driver, recorder, reserved) = CreateFixture();
 
-        await driver.PushAsync(reserved.Payload, FixedNow, Token);
-        await driver.PushAsync(reserved.Payload, FixedNow.AddSeconds(10), Token);
+        await driver.PushAsync(reserved.Payload, TimeSpan.Zero, Token);
+        await driver.PushAsync(reserved.Payload, TimeSpan.FromSeconds(10), Token);
         _ = await driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), Token);
         await driver.DeleteAsync(reserved, Token);
-        await driver.ReleaseAsync(reserved, FixedNow.AddSeconds(5), Token);
-        await driver.PostponeAsync(reserved, FixedNow.AddSeconds(5), Token);
+        await driver.ReleaseAsync(reserved, TimeSpan.FromSeconds(5), Token);
+        await driver.PostponeAsync(reserved, TimeSpan.FromSeconds(5), Token);
         _ = await driver.SizeAsync("emails", Token);
         await driver.ClearAsync("emails", Token);
 
@@ -90,11 +90,11 @@ public class RedisQueueDriverTests : DispatchProxy
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.PushAsync(reserved.Payload, FixedNow, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.PushAsync(reserved.Payload, TimeSpan.Zero, cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => driver.DeleteAsync(reserved, cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => driver.DeleteOwnedAsync(reserved, cts.Token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.ReleaseAsync(reserved, FixedNow, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.ReleaseAsync(reserved, TimeSpan.Zero, cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => driver.SizeAsync("emails", cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => driver.ClearAsync("emails", cts.Token));
         Assert.Empty(recorder.singleKeys);

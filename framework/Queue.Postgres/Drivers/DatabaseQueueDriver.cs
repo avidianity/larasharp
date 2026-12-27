@@ -15,8 +15,7 @@ namespace Larasharp.Framework.Queue.Drivers;
 /// </summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The <c>jobs</c> table is in the central one.</param>
-/// <param name="time">The clock used for availability and reservations.</param>
-public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager databases, TimeProvider time) : IQueueDriver
+public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager databases) : IQueueDriver
 {
     private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
 
@@ -46,12 +45,12 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
         && ReferenceEquals(DataSource, transaction?.Resource);
 
     /// <inheritdoc />
-    public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payload);
         return sql.ExecuteAsync("queue_push", cancellationToken,
             ("queue", Prefix + payload.Queue), ("payload", PayloadJson.Write(payload)), ("attempts", payload.Attempts),
-            ("available_at", availableAt), ("now", time.GetUtcNow()));
+            ("delay", (long)Math.Ceiling(delay.TotalMilliseconds)));
     }
 
     /// <inheritdoc />
@@ -80,19 +79,19 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
     }
 
     /// <inheritdoc />
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
         return sql.ExecuteAsync("queue_release", cancellationToken,
-            ("id", job.Id), ("reserved_at", job.ReservedAt), ("available_at", availableAt));
+            ("id", job.Id), ("reserved_at", job.ReservedAt), ("delay", (long)Math.Ceiling(delay.TotalMilliseconds)));
     }
 
     /// <inheritdoc />
-    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
         return sql.ExecuteAsync("queue_postpone", cancellationToken,
-            ("id", job.Id), ("reserved_at", job.ReservedAt), ("available_at", availableAt));
+            ("id", job.Id), ("reserved_at", job.ReservedAt), ("delay", (long)Math.Ceiling(delay.TotalMilliseconds)));
     }
 
     /// <inheritdoc />
@@ -105,9 +104,8 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
 
     private async Task<ReservedJob?> ReserveAsync(string queue, TimeSpan retryAfter, CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
         return await sql.FirstAsync("queue_pop", Reserve, cancellationToken,
-            ("queue", Prefix + queue), ("now", now), ("expired", now - retryAfter)).ConfigureAwait(false);
+            ("queue", Prefix + queue), ("retry", (long)Math.Ceiling(retryAfter.TotalMilliseconds))).ConfigureAwait(false);
     }
 
     private ReservedJob Reserve(DbDataReader reader)

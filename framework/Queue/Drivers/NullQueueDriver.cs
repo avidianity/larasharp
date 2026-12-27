@@ -13,7 +13,7 @@ public class NullQueueDriver : IQueueDriver
     public bool JoinsTransactions => false;
 
     /// <inheritdoc />
-    public virtual Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+    public virtual Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc />
     public Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken) =>
@@ -23,10 +23,10 @@ public class NullQueueDriver : IQueueDriver
     public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc />
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc />
-    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc />
     public virtual Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult(0L);

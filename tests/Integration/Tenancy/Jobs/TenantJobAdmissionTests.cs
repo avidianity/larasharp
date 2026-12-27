@@ -25,9 +25,9 @@ public sealed class TenantJobAdmissionTests
             await app.DrainAsync().ConfigureAwait(true);
             Assert.Empty(app.EntriesOf("aa"));
             Assert.Equal(1, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(true));
-            app.Clock.Advance(Wait - TimeSpan.FromSeconds(1));
+            await app.AdvanceAsync(Wait - TimeSpan.FromSeconds(1)).ConfigureAwait(true);
             Assert.Equal(JobOutcome.None, await app.WorkAsync().ConfigureAwait(true));
-            app.Clock.Advance(TimeSpan.FromSeconds(1));
+            await app.AdvanceAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
         }
 
         Assert.Equal(["processed TenantJob", "runs:1"], app.EntriesOf("bb"));
@@ -65,7 +65,7 @@ public sealed class TenantJobAdmissionTests
             var driver = app.Queue.Connection(null).Driver;
             var stored = await driver.PopAsync(["default"], TimeSpan.FromMinutes(5), Token).ConfigureAwait(true);
             await driver.DeleteAsync(stored!, Token).ConfigureAwait(true);
-            await driver.PushAsync(stored!.Payload with { Attempts = 0, Isolation = isolation }, app.Clock.GetUtcNow(), Token).ConfigureAwait(true);
+            await driver.PushAsync(stored!.Payload with { Attempts = 0, Isolation = isolation }, TimeSpan.Zero, Token).ConfigureAwait(true);
             Assert.Equal(JobOutcome.Failed, await app.WorkAsync().ConfigureAwait(true));
         }
 

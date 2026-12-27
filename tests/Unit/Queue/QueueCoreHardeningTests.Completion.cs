@@ -47,7 +47,7 @@ public sealed partial class QueueCoreHardeningTests
             },
             CreatedAt = BaseTime,
         };
-        await driver.PushAsync(payload, BaseTime, Token);
+        await driver.PushAsync(payload, TimeSpan.Zero, Token);
         var worker = new Worker(queue, new WorkerOptions { Tries = tries });
 
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));

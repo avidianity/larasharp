@@ -51,7 +51,7 @@ public sealed class InstanceSettingTests
     });
 
     private static Task PushAsync(IQueueBackend backend, IServiceProvider services) =>
-        backend.CreateConnection(services)!.Driver.PushAsync(Payload, services.GetRequiredService<TimeProvider>().GetUtcNow(), Token);
+        backend.CreateConnection(services)!.Driver.PushAsync(Payload, TimeSpan.Zero, Token);
 
     private static ServiceProvider Build(IServiceCollection services, Harness harness, string instance)
     {

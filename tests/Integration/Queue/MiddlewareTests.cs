@@ -20,7 +20,7 @@ public sealed class MiddlewareTests
         harness.Journal.Never.SetResult();
         Assert.Equal(JobOutcome.Succeeded, await holding.ConfigureAwait(true));
         Assert.Equal([JobOutcome.None], await Harness.StepsAsync(second, 1).ConfigureAwait(true));
-        harness.Time.Advance(TimeSpan.FromSeconds(7));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(7)).ConfigureAwait(true);
         Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(second, 1).ConfigureAwait(true));
         Assert.Equal(["holder", "waiter"], harness.Journal.Entries);
     });
@@ -31,7 +31,7 @@ public sealed class MiddlewareTests
         await Harness.DispatchAsync(queue, new GuardedJob { Name = "one" }, new GuardedJob { Name = "two" }).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions());
         var before = await Harness.StepsAsync(worker, 3).ConfigureAwait(true);
-        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await harness.AdvanceAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         var after = await Harness.StepsAsync(worker, 1).ConfigureAwait(true);
         Assert.Equal([JobOutcome.Succeeded, JobOutcome.Released, JobOutcome.None, JobOutcome.Succeeded], before.Concat(after));
         Assert.Equal(["one", "two"], harness.Journal.Entries);
@@ -45,7 +45,7 @@ public sealed class MiddlewareTests
         Assert.All(await Harness.StepsAsync(worker, 3).ConfigureAwait(true), outcome => Assert.Equal(JobOutcome.Released, outcome));
         Assert.Equal(["throttled:1", "throttled:2"], harness.Journal.Entries);
         Assert.Equal([JobOutcome.None], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
-        harness.Time.Advance(TimeSpan.FromMinutes(5));
+        await harness.AdvanceAsync(TimeSpan.FromMinutes(5)).ConfigureAwait(true);
         await Harness.StepsAsync(worker, 1).ConfigureAwait(true);
         Assert.Equal("throttled:4", harness.Journal.Entries[^1]);
     });

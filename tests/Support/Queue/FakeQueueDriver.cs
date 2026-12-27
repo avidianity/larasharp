@@ -26,7 +26,7 @@ internal sealed class FakeQueueDriver : IQueueDriver
 
     public bool JoinsTransactions => false;
 
-    public async Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public async Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
     {
         if (OnPush is not null)
             await OnPush(payload).ConfigureAwait(false);
@@ -57,14 +57,14 @@ internal sealed class FakeQueueDriver : IQueueDriver
         return true;
     }
 
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
     {
         if (RequeueOnRelease)
             pending.Enqueue(job.Payload);
         return Task.CompletedTask;
     }
 
-    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    public Task PostponeAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken)
     {
         pending.Enqueue(job.Payload with { Attempts = job.Payload.Attempts - 1 });
         return Task.CompletedTask;

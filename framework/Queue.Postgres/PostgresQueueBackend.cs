@@ -36,7 +36,7 @@ internal sealed class PostgresQueueBackend : IQueueBackend
         services.GetService<IDatabaseManager>()?.CentralConnection().WriteSource is NpgsqlDataSource;
 
     private static DatabaseQueueDriver CreateDriver(IServiceProvider services) =>
-        new(services.GetRequiredService<PackageSqlFiles>(), services.GetRequiredService<IDatabaseManager>(), services.GetRequiredService<TimeProvider>())
+        new(services.GetRequiredService<PackageSqlFiles>(), services.GetRequiredService<IDatabaseManager>())
         {
             Prefix = QueuePrefix(services),
         };

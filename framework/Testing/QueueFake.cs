@@ -82,8 +82,8 @@ public sealed class QueueFake : NullQueueDriver, IBatchStore
     public DateTimeOffset AvailableAt(Guid payloadId) => recorder.AvailableAt(payloadId);
 
     /// <inheritdoc />
-    public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
-        recorder.RecordPushAsync(null, null, null, payload, availableAt, cancellationToken);
+    public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
+        recorder.RecordPushAsync(null, null, null, payload, delay, cancellationToken);
 
     /// <inheritdoc />
     public override Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>

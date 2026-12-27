@@ -32,7 +32,7 @@ public sealed class EventTests
         Assert.Equal(["audit:1", "audit:2"], harness.Journal.Entries);
         var worker = new Worker(queue, new WorkerOptions { Tries = 3 });
         await Assert.ThrowsAsync<IOException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
-        harness.Time.Advance(TimeSpan.FromSeconds(90));
+        await harness.AdvanceAsync(TimeSpan.FromSeconds(90)).ConfigureAwait(true);
         Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
         Assert.Equal(["audit:1", "audit:2", "email:2"], harness.Journal.Entries);
         using var output = new StringWriter();

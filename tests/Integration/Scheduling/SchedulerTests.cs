@@ -136,7 +136,7 @@ public sealed class SchedulerTests
     {
         private int pushes;
 
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
             ++pushes == 1 ? throw new InvalidOperationException("push failed") : Task.CompletedTask;
     }
 
@@ -161,7 +161,7 @@ public sealed class SchedulerTests
     {
         public int Pushes { get; private set; }
 
-        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
         {
             if (++Pushes == 2)
                 return stop.CancelAsync();

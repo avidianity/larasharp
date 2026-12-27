@@ -79,9 +79,11 @@ public sealed class PostgresQueueHardeningTests
         {
             var driver = queue.Connection(null).Driver;
             await queue.DispatchAsync(new RecordJob { Name = "owned" }, Token).ConfigureAwait(true);
-            var stale = (await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true))!;
-            harness.Time.Advance(TimeSpan.FromSeconds(11));
-            var active = (await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true))!;
+            var stale = (await driver.PopAsync(["default"], TimeSpan.FromMilliseconds(100), Token).ConfigureAwait(true))!;
+            harness.Time.Advance(TimeSpan.FromMilliseconds(110));
+            if (driverName == Harness.Database)
+                await Task.Delay(110, Token).ConfigureAwait(true);
+            var active = (await driver.PopAsync(["default"], TimeSpan.FromMilliseconds(100), Token).ConfigureAwait(true))!;
 
             Assert.False(await DeleteOwnedAsync(driver, stale).ConfigureAwait(true));
             Assert.Equal(1, await driver.SizeAsync("default", Token).ConfigureAwait(true));
@@ -132,6 +134,8 @@ public sealed class PostgresQueueHardeningTests
 
             harness.Time.Advance(DateTimeOffset.UtcNow.AddHours(1) - harness.Time.GetUtcNow());
             var fastClient = new DatabaseAtomicStore(harness.Central.Files, harness.Central.Databases, harness.Time);
+            Assert.Equal(0, await fastClient.PruneAsync(Token).ConfigureAwait(true));
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(11)).ConfigureAwait(true);
             Assert.Equal(2, await fastClient.PruneAsync(Token).ConfigureAwait(true));
             Assert.Equal(2L, await store.GetAsync("live-val", Token).ConfigureAwait(true));
             Assert.Null(await store.GetAsync("expired-val", Token).ConfigureAwait(true));
@@ -167,17 +171,17 @@ public sealed class PostgresQueueHardeningTests
     public Task PostgresStoresNormalizeNonUtcDateTimeOffsetsAndUpdateFailedConflictColumns() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases, harness.Time);
+            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases);
             var failed = new DatabaseFailedJobStore(harness.Central!.Files, harness.Central.Databases);
             var batches = new DatabaseBatchStore(harness.Central!.Files, harness.Central.Databases, harness.Time);
             var nonUtc = harness.Time.GetUtcNow().ToOffset(TimeSpan.FromHours(8));
             var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", CreatedAt = nonUtc };
 
-            await driver.PushAsync(payload, nonUtc, Token).ConfigureAwait(true);
+            await driver.PushAsync(payload, TimeSpan.Zero, Token).ConfigureAwait(true);
             var reserved = await driver.PopAsync(["default"], TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
             Assert.NotNull(reserved);
             await driver.ReleaseAsync(reserved with { ReservedAt = reserved.ReservedAt.ToOffset(TimeSpan.FromHours(-5)) },
-                nonUtc.AddSeconds(5), Token).ConfigureAwait(true);
+                TimeSpan.FromSeconds(5), Token).ConfigureAwait(true);
 
             var firstFail = new FailedJob(payload.Id, "conn-a", "queue-a", payload, "first", nonUtc);
             var secondFail = new FailedJob(payload.Id, "conn-b", "queue-b", payload, "second", nonUtc.AddMinutes(1));
@@ -257,7 +261,7 @@ public sealed class PostgresQueueHardeningTests
             Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
 
             await ExecuteAsync(harness, repairSql).ConfigureAwait(true);
-            harness.Time.Advance(TimeSpan.FromSeconds(91));
+            await harness.AdvanceAsync(TimeSpan.FromSeconds(91)).ConfigureAwait(true);
             Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
             Assert.Equal(["first:1", "first:2", "next:1"], harness.Journal.Entries);
             Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
@@ -288,18 +292,18 @@ public sealed class PostgresQueueHardeningTests
     public Task PopTakesLowestIdAcrossReadyAndExpiredReservationsUsingReadyIndex() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases, harness.Time);
+            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases);
             var now = harness.Time.GetUtcNow();
             var first = new JobPayload { Id = Guid.NewGuid(), Job = "first", Data = "{}", CreatedAt = now };
             var second = new JobPayload { Id = Guid.NewGuid(), Job = "second", Data = "{}", CreatedAt = now };
             var delayed = new JobPayload { Id = Guid.NewGuid(), Job = "delayed", Data = "{}", CreatedAt = now };
-            await driver.PushAsync(delayed, now.AddHours(1), Token).ConfigureAwait(true);
-            await driver.PushAsync(first, now, Token).ConfigureAwait(true);
-            await driver.PushAsync(second, now, Token).ConfigureAwait(true);
-            var retryAfter = TimeSpan.FromSeconds(30);
+            await driver.PushAsync(delayed, TimeSpan.FromHours(1), Token).ConfigureAwait(true);
+            await driver.PushAsync(first, TimeSpan.Zero, Token).ConfigureAwait(true);
+            await driver.PushAsync(second, TimeSpan.Zero, Token).ConfigureAwait(true);
+            var retryAfter = TimeSpan.FromMilliseconds(100);
 
             Assert.Equal("first", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);
-            harness.Time.Advance(TimeSpan.FromSeconds(31));
+            await Task.Delay(110, Token).ConfigureAwait(true);
             var reclaimed = await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
             Assert.Equal(("first", 2), (reclaimed!.Payload.Job, reclaimed.Payload.Attempts));
             Assert.Equal("second", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);

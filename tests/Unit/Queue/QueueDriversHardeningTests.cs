@@ -26,7 +26,7 @@ public sealed class QueueDriversHardeningTests
         await using var primaryLifetime = primary.ConfigureAwait(true);
         var secondary = new CentralPostgres();
         await using var secondaryLifetime = secondary.ConfigureAwait(true);
-        var driver = new DatabaseQueueDriver(primary.Files, primary.Databases, clock);
+        var driver = new DatabaseQueueDriver(primary.Files, primary.Databases);
         var matchingTx = new StubTransaction(primary.Source);
         var sameAtomics = new DatabaseAtomicStore(primary.Files, primary.Databases, clock);
 

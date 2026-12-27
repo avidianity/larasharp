@@ -7,6 +7,6 @@ namespace Larasharp.Framework.Queue.Drivers;
 public sealed class SyncQueueDriver : NullQueueDriver
 {
     /// <inheritdoc />
-    public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+    public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("The sync driver runs jobs through QueueManager.DispatchAsync.");
 }
