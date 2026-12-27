@@ -17,17 +17,20 @@ public static class SettingsServices
             $"The settings section '{T.Section}' is not available, because this host has no settings. Register ConfigurationServiceProvider first."))
         .Get<T>();
 
-    /// <summary>Reads the settings, registers them for injection, and checks them at startup. It does nothing in a host without settings.</summary>
+    /// <summary>Registers settings for injection and checks the final registration at startup. It does nothing in a host without settings.</summary>
     public static IServiceCollection AddSettings<T>(this IServiceCollection services)
         where T : class, ISettings<T>
     {
-        if (FindStore(services) is not { } store)
+        if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
-        var settings = store.Get<T>();
+        // Only config:show needs the variables before a host exists.
+        if (store.SelectSection is not null)
+            _ = store.Get<T>();
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
-        return services.AddSingleton(settings).AddSingleton(new SettingsCheck(typeof(T), settings.Check));
+        return services.AddSingleton(_ => store.Get<T>())
+            .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }
 
     /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a value that can be a driver name.</summary>

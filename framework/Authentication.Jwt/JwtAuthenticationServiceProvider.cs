@@ -18,12 +18,17 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
 
         services.AddSettings<JwtOptions>();
         services.TryAddSingleton<JwtOptions>();
-        if (services.HasSettings() && services.Settings<JwtOptions>().SigningKey is not null)
+        if (services.HasSettings())
         {
             services.AddSettings<AuthOptions>();
-            if (services.Settings<AuthOptions>().Guard is null)
-                services.Replace(ServiceDescriptor.Singleton(new AuthOptions(JwtAuthGuard.GuardName)));
+            services.Replace(ServiceDescriptor.Singleton<AuthOptions>(static provider =>
+            {
+                var auth = provider.GetRequiredService<SettingsStore>().Get<AuthOptions>();
+                return auth.Guard is null && provider.GetRequiredService<JwtOptions>().SigningKey is not null
+                    ? new AuthOptions(JwtAuthGuard.GuardName) : auth;
+            }));
         }
+
         services.TryAddSingleton<IJwtTokenService>(provider => new JwtTokenService(
             provider.GetRequiredService<JwtOptions>(),
             provider.GetService<TimeProvider>(),

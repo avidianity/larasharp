@@ -9,7 +9,12 @@ internal sealed record SigningKeyValues(string? Active, string? Next, IReadOnlyL
     internal static SigningKeyValues From(OAuthOptions options) =>
         new(options.PrivateKey?.Reveal(), options.NextKey?.Reveal(), options.PreviousKeys);
 
-    internal SigningKeyValues Create() => (this with { Active = SigningKeys.Generate() }).Checked();
+    internal SigningKeyValues Create()
+    {
+        if (Next is not null || Previous.Count > 0)
+            throw new InvalidOperationException("Restore OAUTH_PRIVATE_KEY or clear OAUTH_NEXT_KEY and OAUTH_PREVIOUS_KEYS before creating a new key.");
+        return (this with { Active = SigningKeys.Generate() }).Checked();
+    }
 
     /// <summary>Adds a next key that is trusted at once and does not sign yet.</summary>
     /// <exception cref="InvalidOperationException">There is no key to replace, or a next key is waiting.</exception>

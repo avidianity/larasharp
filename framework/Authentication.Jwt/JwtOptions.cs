@@ -57,9 +57,10 @@ public sealed record JwtOptions : ISettings<JwtOptions>
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        Validate();
-        if (SigningKey is null && string.Equals(services.GetService<AuthOptions>()?.Guard, "jwt", StringComparison.OrdinalIgnoreCase))
-            throw SettingsError.Missing(Algorithm.KeyKind() == JwtKeyKind.Symmetric ? "JWT_SECRET" : "JWT_PRIVATE_KEY or JWT_PUBLIC_KEY");
+        var options = services.GetService<JwtOptions>() ?? this;
+        options.Validate();
+        if (options.SigningKey is null && string.Equals(services.GetService<AuthOptions>()?.Guard, "jwt", StringComparison.OrdinalIgnoreCase))
+            throw SettingsError.Missing(options.Algorithm.KeyKind() == JwtKeyKind.Symmetric ? "JWT_SECRET" : "JWT_PRIVATE_KEY or JWT_PUBLIC_KEY");
     }
 
     internal void Validate()

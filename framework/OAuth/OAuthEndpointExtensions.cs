@@ -15,7 +15,7 @@ public static class OAuthEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.NeedsIsolationScope(nameof(MapOAuth));
-        var options = endpoints.ServiceProvider.GetRequiredService<OAuthOptions>();
+        var options = endpoints.ServiceProvider.GetRequiredService<OAuthOptions>().Validated();
         var group = endpoints.MapGroup(string.Empty).WithMetadata(
             new OAuthEndpointMetadata(),
             new ScopeHostMetadata("OAuth works on the hostname of each tenant, not on this shared address."));

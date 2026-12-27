@@ -9,6 +9,24 @@ public sealed class SettingsStore
     private readonly IReadOnlyDictionary<string, string> raw;
     private readonly Dictionary<string, Entry> sections = new(StringComparer.OrdinalIgnoreCase);
     private bool frozen;
+    private IReadOnlyDictionary<string, string>? selectedKeys;
+
+    /// <summary>Only config:show selects sections. A normal host reads every registered section.</summary>
+    internal Func<string, bool>? SelectSection { get; set; }
+
+    /// <summary>A key prefix can differ from the name of its section. Let readers see only that family of variables.</summary>
+    internal void SelectKeys(string filter)
+    {
+        var separator = filter.IndexOf('_', StringComparison.Ordinal);
+        if (separator < 0 && filter.Any(char.IsLower))
+            return;
+        var prefix = separator < 0 ? filter : filter[..(separator + 1)];
+        if (raw.Keys.Any(key => key.StartsWith(filter, StringComparison.OrdinalIgnoreCase)))
+            selectedKeys = raw.Where(pair => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(StringComparer.Ordinal);
+    }
+
+    internal bool Includes(string section) => selectedKeys is not null || SelectSection?.Invoke(section) != false;
 
     /// <summary>Creates a store that reads only these variables. A package uses it to test its settings without a host.</summary>
     public SettingsStore(IReadOnlyDictionary<string, string> variables)
@@ -34,6 +52,8 @@ public sealed class SettingsStore
         {
             if (frozen)
                 throw new InvalidOperationException($"The settings section '{T.Section}' cannot change after the service providers started to register. Change it in WithConfig.");
+            if (!Includes(T.Section))
+                return;
             var entry = Find<T>();
             sections[T.Section] = entry with { Value = change((T)entry.Value, entry.Env) };
         }
@@ -80,7 +100,7 @@ public sealed class SettingsStore
                 ? found
                 : throw new InvalidOperationException($"The settings section '{T.Section}' belongs to {found.Value.GetType().FullName}, so {typeof(T).FullName} needs another name.");
         }
-        var env = new Env(raw);
+        var env = new Env(selectedKeys is not null && SelectSection?.Invoke(T.Section) == false ? selectedKeys : raw);
         var entry = new Entry(T.Read(env), env);
         sections[T.Section] = entry;
         return entry;

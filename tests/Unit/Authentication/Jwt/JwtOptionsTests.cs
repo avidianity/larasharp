@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Authentication.Jwt;
 
-public sealed class JwtOptionsLoaderTests
+public sealed class JwtOptionsTests
 {
     private static readonly string ValidSecret = new('a', 32);
     private static readonly string PreviousSecret = new('b', 32);

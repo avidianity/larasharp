@@ -14,13 +14,13 @@ internal static class KeyFingerprints
     private const string OAuthSettings = "OAUTH_PRIVATE_KEY, OAUTH_NEXT_KEY, or OAUTH_PREVIOUS_KEYS";
 
     /// <summary>Lists the keys of each setting that has any, with the current key first.</summary>
-    internal static IEnumerable<(string Setting, IReadOnlyList<string> Fingerprints)> Of(ApplicationOptions options)
+    internal static IEnumerable<(string Setting, IReadOnlyList<string> Fingerprints)> Of(ApplicationOptions options, JwtOptions? jwt = null, CellSettings? cell = null)
     {
         (string Setting, IEnumerable<byte[]> Keys)[] all =
         [
             ("APP_KEY", Texts([options.Encryption.Key, .. options.Encryption.PreviousKeys])),
-            .. JwtKeys(options),
-            ("OAUTH_PRIVATE_KEY", OAuthKeys(options.Settings.Get<CellSettings>())),
+            .. JwtKeys(options, jwt),
+            ("OAUTH_PRIVATE_KEY", OAuthKeys(cell ?? options.Settings.Get<CellSettings>())),
             ("FILESYSTEM_KEY", options.FileKeyGenerated ? [] : Texts([options.FileKey])),
             ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Broadcast.WebSocket.Secret])),
         ];
@@ -35,9 +35,9 @@ internal static class KeyFingerprints
     private static IEnumerable<byte[]> Texts(IEnumerable<Secret?> secrets) =>
         secrets.Where(static secret => secret is { IsEmpty: false }).Select(static secret => Encoding.UTF8.GetBytes(secret!.Reveal()));
 
-    private static IEnumerable<(string Setting, IEnumerable<byte[]> Keys)> JwtKeys(ApplicationOptions options)
+    private static IEnumerable<(string Setting, IEnumerable<byte[]> Keys)> JwtKeys(ApplicationOptions options, JwtOptions? registered)
     {
-        var jwt = LoadJwt(options);
+        var jwt = LoadJwt(options, registered);
         if (jwt.SigningKey is null)
             return [];
         return jwt.SigningKey.Kind == JwtKeyKind.Symmetric
@@ -45,11 +45,11 @@ internal static class KeyFingerprints
             : [("JWT_PRIVATE_KEY", [PublicKeyOf(jwt.SigningKey)])];
     }
 
-    private static JwtOptions LoadJwt(ApplicationOptions options)
+    private static JwtOptions LoadJwt(ApplicationOptions options, JwtOptions? registered)
     {
         try
         {
-            var jwt = options.Settings.Get<JwtOptions>();
+            var jwt = registered ?? options.Settings.Get<JwtOptions>();
             jwt.Validate();
             return jwt;
         }

@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.OAuth.Tokens;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Support;
@@ -32,11 +33,14 @@ public sealed record OAuthOptions : ISettings<OAuthOptions>
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var options = services.GetService<OAuthServiceProvider.Configured>()?.Options ?? this;
+        var options = services.GetService<OAuthOptions>() ?? this;
         options.RequirePositiveLimits();
         options.RequireAddresses(required: false);
         if (options.Issuer.Length > 0)
             options.RequireRoutes();
+        // The key command validates the proposed set while it holds the file lock.
+        if (services.GetService<RunningCommand>()?.Name == "oauth:keys")
+            return;
         if (options.PrivateKey is not null || options.NextKey is not null || options.PreviousKeys.Count > 0)
             _ = SigningKeys.Load(options);
     }

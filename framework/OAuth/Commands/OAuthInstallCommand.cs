@@ -19,10 +19,19 @@ internal sealed class OAuthInstallCommand(
         var keys = new SigningKeyFile(environment.ContentRootPath);
         if (!keys.Exists)
             context.Output.Warn("There is no .env file. Run 'oauth:keys --show' and store the values in your secret manager.");
-        else if (await keys.CreateAsync(context.CancellationToken).ConfigureAwait(false))
-            context.Output.Info("OAuth signing key written to .env.");
         else
-            context.Output.Info("The signing key already exists.");
+        {
+            try
+            {
+                context.Output.Info(await keys.CreateAsync(context.CancellationToken).ConfigureAwait(false)
+                    ? "OAuth signing key written to .env." : "The signing key already exists.");
+            }
+            catch (InvalidOperationException error)
+            {
+                context.Output.Error(error.Message);
+                return CommandExitCodes.Failure;
+            }
+        }
         context.Output.Line($"Next, run '{application?.MigrateCommand ?? "migrate"}'.");
         return CommandExitCodes.Success;
     }

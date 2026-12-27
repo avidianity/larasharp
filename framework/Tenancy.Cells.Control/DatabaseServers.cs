@@ -23,7 +23,7 @@ internal sealed class DatabaseServers
         var result = new DatabaseServers(central);
         foreach (var name in names.Where(static key => key.StartsWith(Prefix, StringComparison.Ordinal)))
         {
-            var server = Parse(name, env.Secret(name).Reveal(), central);
+            var server = Parse(name, env.ExactSecret(name)?.Reveal() ?? string.Empty, central);
             if (!result.servers.TryAdd(AddressOf(server), server))
                 throw new TenancyException($"Two settings {Prefix}* name the server '{AddressOf(server)}'. Remove one of them.");
         }

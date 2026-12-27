@@ -85,6 +85,8 @@ Mail, authentication, JWT, OAuth and tenancy use package settings.
 Inject `AuthOptions`, `JwtOptions`, `OAuthOptions` or `TenancyOptions` to read the settings of an installed package.
 Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
 Run `config:show auth` to see the guard and JWT settings together.
+A section filter skips other package settings.
+At startup the host checks the settings registered for injection, including replacements supplied by the application.
 Use `env.SecretList` for comma-separated secrets such as previous signing keys.
 
 ## Encrypted environment files

@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Tenancy.Cells;
@@ -15,5 +16,9 @@ internal sealed record CellSettings(
         env.OptionalSecret("OAUTH_NEXT_KEY"),
         env.SecretList("OAUTH_PREVIOUS_KEYS"));
 
-    public void Check(IServiceProvider services) => _ = KeyFingerprints.OAuthKeys(this);
+    public void Check(IServiceProvider services)
+    {
+        if (services.GetService<AppOptions>() is { Instance.Length: > 0 } && services.GetService<RunningCommand>()?.Name != "oauth:keys")
+            _ = KeyFingerprints.OAuthKeys(services.GetService<CellSettings>() ?? this);
+    }
 }

@@ -114,6 +114,14 @@ public sealed class ControlSettingsTests
             "Set CONTROL_CELL_CELL_B_PASSWORD.", Assert.Throws<TenancyException>(() => settings.CellPassword("cell-b")).Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void PasswordsKeepTheirOuterSpaces()
+    {
+        var settings = Read(("CELL_PASSWORD", "  secret  "), ("CONTROL_SERVER_EAST", "postgresql://control:%20secret%20@east.internal:5433"));
+        Assert.Equal("  secret  ", settings.FindSecret("CELL_PASSWORD")!.Reveal());
+        Assert.Equal(" secret ", settings.Servers.Open("east.internal:5433").Password.Reveal());
+    }
+
     private static ControlSettings Read(params (string Name, string Value)[] changes)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal)

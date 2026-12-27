@@ -27,9 +27,15 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
 
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
-        var options = Definition.LoadConfiguration(root);
-        FrameworkProviders.ReadSettings(options, Definition);
         var filter = arguments.Get("key");
+        var options = EnvironmentFile.Load(root, builder =>
+        {
+            builder.Settings.SelectSection = section => string.IsNullOrWhiteSpace(filter) || MatchesSection(section, filter);
+            if (!string.IsNullOrWhiteSpace(filter) && !SectionPrefixes.ContainsKey(filter))
+                builder.Settings.SelectKeys(filter);
+            Definition.ConfigureOptions?.Invoke(builder);
+        });
+        FrameworkProviders.ReadSettings(options, Definition);
         var matches = SelectEntries(options, filter);
         if (!string.IsNullOrWhiteSpace(filter) && matches.Count == 0)
             throw new InvalidDataException($"Unknown configuration key or section: {filter}");
@@ -38,6 +44,10 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         foreach (var pair in matches)
             await output.WriteLineAsync($"{pair.Key}={pair.Value}".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
+
+    private static bool MatchesSection(string section, string filter) =>
+        section.Equals(filter, StringComparison.OrdinalIgnoreCase)
+        || (filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && section == "jwt");
 
     private static List<KeyValuePair<string, string>> SelectEntries(ApplicationOptions options, string? filter)
     {

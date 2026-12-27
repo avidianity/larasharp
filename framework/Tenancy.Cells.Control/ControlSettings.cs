@@ -47,7 +47,7 @@ internal sealed record ControlSettings
 
     /// <summary>Finds a secret of one part, such as the password of a login. Never write it to a table or to the output.</summary>
     internal Secret? FindSecret(string name) =>
-        env.OptionalSecret(name);
+        env.ExactSecret(name);
 
     /// <summary>Gets the password that the operator chose for the database login of a cell.</summary>
     /// <exception cref="TenancyException">The setting is missing.</exception>

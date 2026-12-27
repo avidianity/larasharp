@@ -66,6 +66,15 @@ public sealed class Env
         return new Secret(value);
     }
 
+    /// <summary>Preserves surrounding spaces when they are part of a password.</summary>
+    internal Secret? ExactSecret(string key)
+    {
+        if (!raw.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+            return null;
+        Remember(key, ConfigMasking.Hidden);
+        return new Secret(value);
+    }
+
     /// <summary>Reads comma-separated secrets without recording any part of the list for display.</summary>
     public IReadOnlyList<Secret> SecretList(string key, bool keepEmpty = false) =>
         OptionalSecret(key)?.Reveal().Split(',', StringSplitOptions.TrimEntries | (keepEmpty ? StringSplitOptions.None : StringSplitOptions.RemoveEmptyEntries))

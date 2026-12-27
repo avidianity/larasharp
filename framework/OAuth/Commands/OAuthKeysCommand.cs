@@ -1,11 +1,10 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.IO;
 
 namespace Larasharp.Framework.OAuth.Commands;
 
 [CommandSignature("oauth:keys {--rotate} {--prepare} {--activate} {--show}", "Create or rotate the OAuth signing key.")]
-internal sealed class OAuthKeysCommand(IHostEnvironment environment, ApplicationOptions application) : ConsoleCommand
+internal sealed class OAuthKeysCommand(IHostEnvironment environment, OAuthOptions options) : ConsoleCommand
 {
     private static readonly string[] Steps = ["rotate", "prepare", "activate"];
 
@@ -52,7 +51,6 @@ internal sealed class OAuthKeysCommand(IHostEnvironment environment, Application
     /// <summary>Prints the changed values for a secret manager. This is the only place that prints a private key.</summary>
     private int Show(ConsoleOutput output, string step)
     {
-        var options = application.Settings.Get<OAuthOptions>();
         var current = SigningKeyValues.From(options);
         foreach (var (name, value) in Apply(current, step).ChangesFrom(current))
             output.Line($"{name}={value}");

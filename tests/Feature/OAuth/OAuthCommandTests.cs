@@ -108,6 +108,22 @@ public sealed partial class OAuthCommandTests
         Assert.Contains("oauth:keys --show", install.Output + install.Error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("OAUTH_NEXT_KEY")]
+    [InlineData("OAUTH_PREVIOUS_KEYS")]
+    public async Task IncompleteKeysGiveOneRepairInstruction(string name)
+    {
+        using var workspace = Workspace();
+        await File.AppendAllTextAsync(workspace.PathOf(".env"), $"\n{name}=broken\n", OAuthTestApp.Token);
+        var (code, output) = await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:keys");
+        Assert.Equal(1, code);
+        const string instruction = "[ERROR] Restore OAUTH_PRIVATE_KEY or clear OAUTH_NEXT_KEY and OAUTH_PREVIOUS_KEYS before creating a new key.";
+        Assert.Equal(instruction, output.Trim());
+        var install = await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:install");
+        Assert.Equal(1, install.ExitCode);
+        Assert.EndsWith(instruction, install.Output.Trim(), StringComparison.Ordinal);
+    }
+
     private static TempWorkspace Workspace()
     {
         var workspace = new TempWorkspace("oauth-");
