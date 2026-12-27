@@ -457,6 +457,20 @@ public sealed class HttpHardeningTests
     }
 
     [Fact]
+    public async Task CanceledReadinessDoesNotReportDependencyFailure()
+    {
+        using var stop = new CancellationTokenSource();
+        await using var app = CreateHardeningApp(services: services => services.AddHealthChecks()
+            .AddCheck("database", () =>
+            {
+                stop.Cancel();
+                return HealthCheckResult.Unhealthy("timeout");
+            }));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReadinessCheck.CheckAsync(
+            app.Service<HealthCheckService>(), app.Service<IOptions<HttpOptions>>().Value, stop.Token));
+    }
+
+    [Fact]
     public async Task ReadinessCheckMapsHealthyDegradedAndUnhealthyEntries()
     {
         await using var app = CreateHardeningApp(services: services => services.AddHealthChecks()

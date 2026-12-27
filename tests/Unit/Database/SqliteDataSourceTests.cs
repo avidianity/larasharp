@@ -9,6 +9,34 @@ namespace Larasharp.Tests.Unit.Database;
 public sealed class SqliteDataSourceTests
 {
     [Fact]
+    public void ASecondUserAcceptsTheModeSetByTheCreator()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var path = Path.GetTempFileName();
+        try
+        {
+            var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Throws<UnauthorizedAccessException>(() =>
+            {
+                if (!OperatingSystem.IsWindows())
+                    SqliteFileMode.Apply(path, mode, (_, _) => throw new UnauthorizedAccessException());
+            });
+            SqliteFileMode.Apply(path, mode, (file, expected) =>
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(file, expected);
+                throw new UnauthorizedAccessException();
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task ResetIgnoresForeignAndClosedConnections()
     {
         using var source = (SqliteDataSource)new SqliteDatabaseDriver().CreateDataSource(SqliteTestFixture.CreateOptions(":memory:"));

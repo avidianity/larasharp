@@ -12,6 +12,7 @@ public static class ReadinessCheck
         ArgumentNullException.ThrowIfNull(checks);
         ArgumentNullException.ThrowIfNull(options);
         var report = await checks.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         var healthy = report.Status == HealthStatus.Healthy;
         var entries = report.Entries
             .OrderBy(entry => entry.Key, StringComparer.Ordinal)

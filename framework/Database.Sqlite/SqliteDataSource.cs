@@ -197,7 +197,7 @@ public sealed class SqliteDataSource : DbDataSource
             {
                 // Only the owner of a file may set its mode, and another user of the same group can share the file.
                 if (File.GetUnixFileMode(path + suffix) != mode)
-                    File.SetUnixFileMode(path + suffix, mode);
+                    SqliteFileMode.Apply(path + suffix, mode, File.SetUnixFileMode);
             }
             catch (FileNotFoundException)
             {
