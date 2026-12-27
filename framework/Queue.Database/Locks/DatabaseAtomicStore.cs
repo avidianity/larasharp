@@ -69,7 +69,17 @@ public sealed class DatabaseAtomicStore(PackageSqlFiles files, IDatabaseManager 
         var total = 0;
         do
         {
-            var deleted = await prune.ExecuteAsync("atomic_prune", cancellationToken).ConfigureAwait(false);
+            int deleted;
+            try
+            {
+                deleted = await prune.ExecuteAsync("atomic_prune", cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (total > 0 && error is (OperationCanceledException or DbException))
+            {
+                // The earlier batches are committed. A problem that stays fails the first batch of the next sweep.
+                break;
+            }
+
             total += deleted;
             if (deleted < 5000 || cancellationToken.IsCancellationRequested || time.GetElapsedTime(started) >= budget)
                 break;

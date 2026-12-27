@@ -125,9 +125,25 @@ public sealed class DatabaseQueueContractTests
         await manager.CentralConnection().ExecuteAsync(SqlQuery.Raw(Tables(seed, dialect)), Token).ConfigureAwait(true);
         var limited = new DatabaseAtomicStore(files, manager, new ExpiredBudget());
         Assert.Equal(5000, await limited.PruneAsync(Token).ConfigureAwait(true));
+        using var stop = new CancellationTokenSource();
+        var interrupted = new DatabaseAtomicStore(files, manager, new CancelBeforeSecondBatch(stop));
+        Assert.Equal(5000, await interrupted.PruneAsync(stop.Token).ConfigureAwait(true));
+        Assert.True(stop.IsCancellationRequested);
         var next = new DatabaseAtomicStore(files, manager, TimeProvider.System);
-        Assert.Equal(5001, await next.PruneAsync(Token).ConfigureAwait(true));
+        Assert.Equal(1, await next.PruneAsync(Token).ConfigureAwait(true));
         Assert.Equal(0, await next.PruneAsync(Token).ConfigureAwait(true));
+    }
+
+    // The store reads the time at the start, after the first batch, and just before the second one.
+    private sealed class CancelBeforeSecondBatch(CancellationTokenSource stop) : TimeProvider
+    {
+        private int reads;
+        public override long GetTimestamp()
+        {
+            if (++reads == 3)
+                stop.Cancel();
+            return 0;
+        }
     }
 
     private sealed class ExpiredBudget : TimeProvider
