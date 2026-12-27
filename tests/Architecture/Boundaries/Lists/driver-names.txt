@@ -29,12 +29,12 @@ framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2
 framework/Configuration/ApplicationOptions.cs | IsDatabaseConfigured | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | sqlite
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | pgsql
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | postgresql
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | redis
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #3
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | pusher
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | reverb
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | redis
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #3
@@ -67,10 +67,6 @@ framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | po
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | redis
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | redis
-framework/Queue/QueueServiceProvider.cs | LogMissingFailedJobStore | postgresql
-framework/Telemetry/TelemetryProvider.cs | BuildMeterProvider | npgsql
-framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | azure
-framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | npgsql
 framework/Tenancy/Databases/LostDatabase.cs | IsCause | sqlite
 framework/Tenancy/Databases/TenantConnections.cs | TargetOf | sqlite
 framework/Testing/QueueFakeRecorder.cs | CreateSetup | redis
