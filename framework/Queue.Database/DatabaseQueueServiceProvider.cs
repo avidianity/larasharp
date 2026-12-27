@@ -19,7 +19,11 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
     internal static IReadOnlyList<PackageSql> Files { get; } =
     [
         .. PackageSql.FindAll(Package, typeof(DatabaseQueueServiceProvider).Assembly, "Larasharp.Framework.Queue.Sql")
-            .Select(static files => files with { IsRequired = false }),
+            .Select(static files => files with
+            {
+                IsRequired = false,
+                MissingTableMessage = "A queue table is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.",
+            }),
     ];
 
     public void Register(IServiceCollection services)

@@ -38,6 +38,9 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     /// </summary>
     public bool IsRequired { get; init; } = true;
 
+    /// <summary>Gets the safe instructions to print when a table is missing. Null preserves the original database exception.</summary>
+    public string? MissingTableMessage { get; init; }
+
     /// <summary>Finds the files of a package for every driver that it embeds, so the package does not repeat the names of its folders.</summary>
     /// <param name="package">The package whose code runs the files.</param>
     /// <param name="assembly">The assembly with the embedded files.</param>
