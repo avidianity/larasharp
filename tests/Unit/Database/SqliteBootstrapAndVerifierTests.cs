@@ -390,7 +390,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.Equal(HealthStatus.Healthy, report.Status);
     }
 
-    private static Dictionary<string, string> BaseSqliteEnv() => new(StringComparer.Ordinal)
+    internal static Dictionary<string, string> BaseSqliteEnv() => new(StringComparer.Ordinal)
     {
         ["APP_ENV"] = "local",
         ["APP_NAME"] = "SqliteApp",

@@ -219,6 +219,32 @@ public sealed class PackageSqlFilesTests
         files.Check();
     }
 
+    [Theory]
+    [InlineData("sync", false)]
+    [InlineData("database", true)]
+    public async Task OnlyTheSelectedQueueRequiresSqlForAnUnknownDialect(string connection, bool required)
+    {
+        var services = new ServiceCollection();
+        var environment = SqliteBootstrapAndVerifierTests.BaseSqliteEnv();
+        environment["QUEUE_CONNECTION"] = connection;
+        services.AddSingleton(Larasharp.Framework.Configuration.ApplicationOptions.FromEnvironment(environment));
+        new Larasharp.Framework.Queue.DatabaseQueueServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal),
+            new FakeConnectionOptions("default", Driver: "acme"));
+        await using var lifetime = manager.ConfigureAwait(true);
+        var files = new PackageSqlFiles(manager, provider.GetServices<PackageSql>());
+        await using var sqlLifetime = files.ConfigureAwait(true);
+        if (required)
+        {
+            var error = Assert.Throws<InvalidDataException>(files.Check);
+            Assert.Contains("Larasharp.Queue.Database", error.Message, StringComparison.Ordinal);
+            Assert.Contains("acme", error.Message, StringComparison.Ordinal);
+        }
+        else
+            files.Check();
+    }
+
     private static DatabaseManager Open(string file = ":memory:") => new(
         new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
         new SqliteConnectionOptions("default", file));

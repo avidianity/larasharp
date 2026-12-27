@@ -12,11 +12,11 @@ namespace Larasharp.Framework.Queue;
 internal sealed class DatabaseQueueBackend : IQueueBackend
 {
     public (string Name, StoreReach Reach)? FindConnection(IServiceProvider services) =>
-        Reach(services) is { } reach ? ("database", reach) : null;
+        Reach(services) is { } reach ? (DatabaseQueueServiceProvider.Connection, reach) : null;
 
     public QueueConnection? CreateConnection(IServiceProvider services) =>
         Reach(services) is not null
-            ? QueueConnection.FromServices("database", CreateDriver(services), services, "DB")
+            ? QueueConnection.FromServices(DatabaseQueueServiceProvider.Connection, CreateDriver(services), services, "DB")
             : null;
 
     public IFailedJobStore? CreateFailedStore(IServiceProvider services) =>

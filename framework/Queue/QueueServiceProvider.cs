@@ -64,7 +64,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "No failed-job store is configured for queue connection '{Connection}'; failed jobs will be discarded. Configure PostgreSQL or register a custom IFailedJobStore.")]
+        Message = "No failed-job store is configured for queue connection '{Connection}'; failed jobs will be discarded. Configure a database or register a custom IFailedJobStore.")]
     private static partial void LogMissingFailedJobStore(ILogger logger, string connection);
 
     internal static string DefaultConnection(IServiceProvider provider) =>

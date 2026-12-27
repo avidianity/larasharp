@@ -13,7 +13,9 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
 {
     internal const string Package = "Larasharp.Queue.Database";
 
-    /// <summary>Gets the SQL files. With another database this package offers no queue, so nothing needs them.</summary>
+    internal const string Connection = "database";
+
+    /// <summary>Gets the available dialects. Registration makes them mandatory only for the selected queue.</summary>
     internal static IReadOnlyList<PackageSql> Files { get; } =
     [
         .. PackageSql.FindAll(Package, typeof(DatabaseQueueServiceProvider).Assembly, "Larasharp.Framework.Queue.Sql")
@@ -23,8 +25,12 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddKeyedSingleton(Connection, this);
         foreach (var files in Files)
-            services.AddSingleton(files);
+            services.AddSingleton(provider => files with
+            {
+                IsRequired = provider.GetKeyedService<DatabaseQueueServiceProvider>(QueueServiceProvider.DefaultConnection(provider)) is not null,
+            });
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQueueBackend, DatabaseQueueBackend>());
         services.AddAtomicStore(new AtomicStoreCandidate(
             2,
