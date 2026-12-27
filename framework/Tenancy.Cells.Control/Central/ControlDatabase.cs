@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 using System.Net.Sockets;
@@ -16,7 +15,7 @@ internal sealed class ControlDatabase(IDatabaseManager manager, ControlSettings 
     /// <summary>Takes the lock that only one control process has, or returns null while another process has it.</summary>
     internal async Task<CentralSession?> TryLockAsync(CancellationToken cancellationToken)
     {
-        var address = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(settings.Central, readOnly: false))
+        var address = new NpgsqlConnectionStringBuilder(settings.Central.BuildConnectionString(readOnly: false))
         {
             // A pool keeps the connection, and with it the lock.
             Pooling = false,

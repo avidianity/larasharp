@@ -26,7 +26,7 @@ public sealed partial class PostgresUlidTests
             Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!,
             static database => UlidDatabaseChecks.VerifyRoundTripAsync(
                 new PostgresDatabaseDriver(),
-                DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database),
+                PostgresConnectionOptions.FromConnectionString("default", database),
                 "create table ulid_items (id text collate \"C\" primary key, parent_id text collate \"C\" null, label text not null);",
                 static (id, parent, label) => new PostgresUlidRow(id, parent, label),
                 static async (db, id) =>

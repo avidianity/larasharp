@@ -5,6 +5,9 @@ public interface IDatabaseManager : IAsyncDisposable
 {
     bool DestructiveCommandsProhibited { get; }
 
+    /// <summary>Gets the settings of the central connection, so that code can derive the settings of another database from them.</summary>
+    DatabaseConnectionOptions CentralOptions { get; }
+
     /// <summary>
     /// Gets a connection by its name. Without a name it is the connection of the current work, which is
     /// <see cref="CentralConnection"/> unless an <see cref="ICurrentConnection"/> service has another one.

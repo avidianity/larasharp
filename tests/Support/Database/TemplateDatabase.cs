@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database;
 using Npgsql;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -16,7 +15,7 @@ internal static class TemplateDatabase
     {
         var template = await DatabaseTemplates.GetAsync(admin, "starter", static async database =>
         {
-            await MigrationCommand.RunAsync(["migrate"], database, "testing", cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            await PostgresMigrations.RunAsync(["migrate"], database, "testing", cancellationToken: CancellationToken.None).ConfigureAwait(false);
             return ReadOnlyDictionary<string, string?>.Empty;
         }).ConfigureAwait(true);
         await RunCopyAsync(admin, template, test, cancellationToken).ConfigureAwait(true);

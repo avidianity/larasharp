@@ -218,12 +218,11 @@ public sealed class DestructivePreflightTests
         services.AddDatabaseDriver<TursoTestDriver>("Turso");
         await using var provider = services.BuildServiceProvider();
 
-        var defaultOpts = new DatabaseConnectionOptions("default", "SQLite", "", 0, ":memory:", "", new Larasharp.Framework.Support.Secret(""));
-        Assert.Equal("sqlite", defaultOpts.Driver);
+        var defaultOpts = new SqliteConnectionOptions("default", ":memory:") { Driver = "SQLite" };
 
         var manager = new DatabaseManager(provider, defaultOpts);
         await using var lifetime = manager.ConfigureAwait(true);
-        manager.AddConnection(DatabaseConnectionOptions.FromConnectionString("analytics", "TURSO", "Data Source=:memory:"));
+        manager.AddConnection(new SqliteConnectionOptions("analytics", ":memory:") { Driver = "TURSO" });
 
         Assert.Equal("sqlite", manager.Connection().Driver.Name);
         Assert.Equal("turso", manager.Connection("analytics").Driver.Name);
@@ -354,7 +353,7 @@ public sealed class DestructivePreflightTests
     }
 
     private static async Task<InvalidOperationException> AssertFreshFailsAndKeepsRowAsync(
-        (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver) setup,
+        (string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver) setup,
         string expectedMessageFragment)
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -396,29 +395,12 @@ public sealed class DestructivePreflightTests
         public Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private abstract class DelegatingDriver(string name, IDatabaseDriver inner) : IDatabaseDriver
-    {
-        public string Name => name;
-        public IDatabaseMigrationDialect Migrations => inner.Migrations;
-        public System.Data.Common.DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false) =>
-            inner.CreateDataSource(options, useReadReplica);
-        public string FormatParameter(int index) => inner.FormatParameter(index);
-        public void BindParameter(System.Data.Common.DbParameter parameter, int index, object? value) =>
-            inner.BindParameter(parameter, index, value);
-        public string QuoteIdentifier(string identifier) => inner.QuoteIdentifier(identifier);
-        public bool IsTransientFailure(Exception exception) => inner.IsTransientFailure(exception);
-        public Task ApplySessionContextAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, DatabaseSessionContext? context, CancellationToken cancellationToken = default) =>
-            inner.ApplySessionContextAsync(connection, transaction, context, cancellationToken);
-        public Task<DatabaseSessionContext?> ReadSessionContextAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken cancellationToken = default) =>
-            inner.ReadSessionContextAsync(connection, transaction, cancellationToken);
-    }
-
     private sealed class NamedFakeDriver(
         string name,
         Func<DatabaseConnectionOptions, bool, FakeDbDataSource> factory,
         IDatabaseMigrationDialect dialect)
-        : DelegatingDriver(name, new FakeDbDataSource.FakeDriver(factory, dialect));
+        : DelegatingDatabaseDriver(new FakeDbDataSource.FakeDriver(factory, dialect), name);
 
     private sealed class TursoTestDriver()
-        : DelegatingDriver("turso", new SqliteDatabaseDriver());
+        : DelegatingDatabaseDriver(new SqliteDatabaseDriver(), "turso");
 }

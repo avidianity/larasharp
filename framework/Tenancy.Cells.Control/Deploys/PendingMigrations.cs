@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Descriptions;
@@ -38,7 +37,7 @@ internal sealed class PendingMigrations(ControlDatabase central, ControlSettings
             runningTenant).ConfigureAwait(false);
         return problems.All;
 
-        DatabaseConnectionOptions? Open(CellRow owner, CheckedTenant tenant)
+        PostgresConnectionOptions? Open(CellRow owner, CheckedTenant tenant)
         {
             try
             {
@@ -122,5 +121,5 @@ internal sealed class PendingMigrations(ControlDatabase central, ControlSettings
     /// <param name="Options">How to open it, or null when the control tool has no login for its server.</param>
     /// <param name="IsNew">Whether its tenant is not finished, so it can be empty or missing.</param>
     /// <param name="IsChecked">Whether the cell of the check uses it.</param>
-    private sealed record Source(string Name, string Owner, DatabaseConnectionOptions? Options, bool IsNew, bool IsChecked);
+    private sealed record Source(string Name, string Owner, PostgresConnectionOptions? Options, bool IsNew, bool IsChecked);
 }

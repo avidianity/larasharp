@@ -1,13 +1,13 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Central;
 
 namespace Larasharp.Framework.Tenancy.Servers;
 
 /// <summary>What the central database expects on one PostgreSQL server.</summary>
-internal sealed class ServerContent(DatabaseConnectionOptions options)
+internal sealed class ServerContent(PostgresConnectionOptions options)
 {
     /// <summary>Gets the login of the control tool for this server.</summary>
-    internal DatabaseConnectionOptions Options => options;
+    internal PostgresConnectionOptions Options => options;
 
     /// <summary>Gets the address without the login.</summary>
     internal string Address => $"{options.Host}:{options.Port}";

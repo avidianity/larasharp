@@ -1,15 +1,15 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
-using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
 using System.Data.Common;
 
 namespace Larasharp.Tests.Unit.Database;
 
 internal static class SqliteTestFixture
 {
-    internal static (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)
+    internal static (string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver)
         CreateWorkspace(TempWorkspace workspace, string dbFileName)
     {
         var dbDir = Path.Combine(workspace.Root, "database");
@@ -20,8 +20,8 @@ internal static class SqliteTestFixture
         return (dbDir, migrationsDir, options, new SqliteDatabaseDriver());
     }
 
-    internal static DatabaseConnectionOptions CreateOptions(string dbPath, string name = "default") =>
-        new(name, "sqlite", "", 0, dbPath, "", new Secret(""));
+    internal static SqliteConnectionOptions CreateOptions(string dbPath, string name = "default") =>
+        new(name, dbPath);
 
     internal static DatabaseConnection OpenFileDb(string dbPath, string? directory = null, IDatabaseDriver? driverOverride = null)
     {
@@ -38,7 +38,7 @@ internal static class SqliteTestFixture
     internal static Task<string> RunCmdAsync(string[] args, DatabaseConnectionOptions options, SqliteDatabaseDriver driver, string dbDir, CancellationToken token) =>
         MigrationCommand.RunAsync(args, options, driver, "local", dbDir, MigrationOptions.Default, null, token);
 
-    internal static async Task<(string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)>
+    internal static async Task<(string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver)>
         InitAndMigrateAsync(TempWorkspace workspace, string dbFileName, string initSql, CancellationToken token)
     {
         var setup = CreateWorkspace(workspace, dbFileName);
@@ -54,7 +54,7 @@ internal static class SqliteTestFixture
             await File.WriteAllTextAsync(Path.Combine(directory, fileName), content, token).ConfigureAwait(false);
     }
 
-    internal static async Task<(string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)>
+    internal static async Task<(string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver)>
         InitItemsWithRowAsync(TempWorkspace workspace, string dbFileName, CancellationToken token)
     {
         var setup = CreateWorkspace(workspace, dbFileName);
@@ -75,7 +75,7 @@ internal static class SqliteTestFixture
     }
 
     internal static async Task<string?> ReadItemNameAsync(
-        (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver) setup,
+        (string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver) setup,
         CancellationToken token)
     {
         using var db = OpenFileDb(setup.Options.Database, setup.DbDir);
@@ -94,26 +94,19 @@ internal static class SqliteTestFixture
 
     internal sealed class HookedSqliteDriver(
         Func<DbConnection, DbTransaction, DatabaseSessionContext?, CancellationToken, Task>? onApply = null,
-        Func<DbConnection, DbTransaction, CancellationToken, Task<DatabaseSessionContext?>>? onRead = null) : IDatabaseDriver
+        Func<DbConnection, DbTransaction, CancellationToken, Task<DatabaseSessionContext?>>? onRead = null)
+        : DelegatingDatabaseDriver(new SqliteDatabaseDriver())
     {
-        private readonly SqliteDatabaseDriver inner = new();
-
-        Task IDatabaseDriver.ApplySessionContextAsync(DbConnection connection, DbTransaction transaction, DatabaseSessionContext? context, CancellationToken cancellationToken) =>
+        public override Task ApplySessionContextAsync(
+            DbConnection connection, DbTransaction transaction, DatabaseSessionContext? context, CancellationToken cancellationToken = default) =>
             onApply is not null
                 ? onApply(connection, transaction, context, cancellationToken)
-                : inner.ApplySessionContextAsync(connection, transaction, context, cancellationToken);
+                : base.ApplySessionContextAsync(connection, transaction, context, cancellationToken);
 
-        Task<DatabaseSessionContext?> IDatabaseDriver.ReadSessionContextAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken) =>
+        public override Task<DatabaseSessionContext?> ReadSessionContextAsync(
+            DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken = default) =>
             onRead is not null
                 ? onRead(connection, transaction, cancellationToken)
-                : inner.ReadSessionContextAsync(connection, transaction, cancellationToken);
-
-        bool IDatabaseDriver.IsTransientFailure(Exception exception) => inner.IsTransientFailure(exception);
-        string IDatabaseDriver.QuoteIdentifier(string identifier) => inner.QuoteIdentifier(identifier);
-        void IDatabaseDriver.BindParameter(DbParameter parameter, int index, object? value) => inner.BindParameter(parameter, index, value);
-        string IDatabaseDriver.FormatParameter(int index) => inner.FormatParameter(index);
-        DbDataSource IDatabaseDriver.CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica) => inner.CreateDataSource(options, useReadReplica);
-        IDatabaseMigrationDialect IDatabaseDriver.Migrations => inner.Migrations;
-        string IDatabaseDriver.Name => inner.Name;
+                : base.ReadSessionContextAsync(connection, transaction, cancellationToken);
     }
 }

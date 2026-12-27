@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Framework.Tenancy.Databases.Moves;
@@ -39,5 +39,5 @@ public sealed class MoveServersTests
     }
 
     private static TenantDatabase Open(string host, string login) =>
-        new(new DatabaseConnectionOptions("control", "pgsql", host, 5432, "shop", login, new Secret("")), "cell");
+        new(new PostgresConnectionOptions("control", host, 5432, "shop", login, new Secret("")), "cell");
 }

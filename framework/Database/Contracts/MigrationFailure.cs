@@ -1,4 +1,3 @@
-using Npgsql;
 using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Contracts;
@@ -22,27 +21,11 @@ internal static class MigrationFailure
     /// <param name="driverReason">The explanation of the driver, for errors that only the driver knows.</param>
     internal static string? Describe(Exception error, string? driverReason) => error switch
     {
-        PostgresException sql => DescribePostgres(sql),
         _ when driverReason is not null => driverReason,
+        // The server refused, and the driver keeps the reason back because it can name the server or the login. The log has it.
+        DbException { SqlState: not null } => null,
         DbException db when db.Data[FailedMigrationKey] is string file => $"Migration '{file}' failed.",
         _ when IsSafe(error) => error.Message,
         _ => null,
     };
-
-    private static string? DescribePostgres(PostgresException sql)
-    {
-        if (IsUnsafeSqlState(sql.SqlState))
-            return null;
-        var prefix = sql.Data[FailedMigrationKey] is string file
-            ? $"Migration '{file}' failed: {sql.SqlState}"
-            : $"Database command failed: {sql.SqlState}";
-        return sql.SqlState == PostgresErrorCodes.InsufficientPrivilege
-            ? prefix
-            : $"{prefix}: {sql.MessageText}";
-    }
-
-    private static bool IsUnsafeSqlState(string? sqlState) =>
-        string.IsNullOrEmpty(sqlState)
-        || sqlState == PostgresErrorCodes.ObjectNotInPrerequisiteState
-        || (sqlState.Length >= 2 && sqlState[..2] is "08" or "28" or "3D" or "53" or "57");
 }

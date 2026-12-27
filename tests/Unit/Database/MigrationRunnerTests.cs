@@ -213,14 +213,14 @@ public sealed class MigrationRunnerTests
             await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RollbackAsync(cancellationToken: Token)).ConfigureAwait(true);
 
-            await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync([], "", "local", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync(["migrate", "--bogus"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => MigrationCommand.RunAsync(["migrate:rollback", "--step=0"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["db:wipe"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:rollback"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:reset"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:refresh"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
-            var created = await MigrationCommand.RunAsync(["make:migration", "add_notes", "--down"], "", "local", temp.FullName, Token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentException>(() => PostgresMigrations.RunAsync([], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentException>(() => PostgresMigrations.RunAsync(["migrate", "--bogus"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => PostgresMigrations.RunAsync(["migrate:rollback", "--step=0"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresMigrations.RunAsync(["db:wipe"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresMigrations.RunAsync(["migrate:rollback"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresMigrations.RunAsync(["migrate:reset"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresMigrations.RunAsync(["migrate:refresh"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            var created = await PostgresMigrations.RunAsync(["make:migration", "add_notes", "--down"], "", "local", temp.FullName, Token).ConfigureAwait(true);
             Assert.EndsWith("_add_notes.sql", created, StringComparison.Ordinal);
 
             using var fixture = new Fixture();
@@ -260,7 +260,7 @@ public sealed class MigrationRunnerTests
             var driver = new FakeDbDataSource.FakeDriver((_, _) => source, dialect);
             var manager = new DatabaseManager(
                 new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
-                DatabaseConnectionOptions.FromConnectionString("default", "fake", "w"),
+                new FakeConnectionOptions("default"),
                 temp.FullName);
             await using var managerLifetime = manager.ConfigureAwait(true);
 

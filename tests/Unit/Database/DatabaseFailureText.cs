@@ -7,5 +7,5 @@ namespace Larasharp.Tests.Unit.Database;
 internal static class DatabaseFailureText
 {
     internal static string? Describe(Exception error) =>
-        MigrationFailure.Describe(error, new SqliteDatabaseDriver().DescribeFailure(error));
+        MigrationFailure.Describe(error, new SqliteDatabaseDriver().DescribeFailure(error) ?? new PostgresDatabaseDriver().DescribeFailure(error));
 }

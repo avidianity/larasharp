@@ -343,7 +343,7 @@ public sealed class SqliteRuleComparisonMatrixTests
 
         foreach (var q in planQueries)
         {
-            var built = DatabaseRuleChecker.BuildQuery(q, "sqlite");
+            var built = SqliteLookup.Build(DatabaseRuleChecker.ToLookup(q));
             var plan = await db.QueryAsync(
                 SqlQuery.From($"EXPLAIN QUERY PLAN {built}"),
                 static r => r.GetString(3),

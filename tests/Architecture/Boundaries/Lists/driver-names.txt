@@ -21,8 +21,6 @@ framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegistere
 framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | pgsql #2
 framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | sqlite
 framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | sqlite #2
-framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | pgsql
-framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | sqlite
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | pgsql
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
@@ -77,7 +75,7 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #4
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #5
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #6
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #7
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | pgsql
+framework/Configuration/DatabaseEnvironmentReader.cs | DefaultDriver | pgsql
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | sqlite
 framework/Configuration/DatabaseOptions.cs | driver | pgsql
 framework/Configuration/EnvironmentValues.cs | ReadLogging | slack
@@ -93,12 +91,12 @@ framework/Configuration/HashingEnvironmentReader.cs | Read | bcrypt #2
 framework/Configuration/HashingOptions.cs | HashingOptions | bcrypt
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql
-framework/Database/Commands/DatabaseCommand.cs | HandleAsync | sqlite
 framework/Database/DatabaseServiceProvider.cs | Register | pgsql
 framework/Database/DatabaseServiceProvider.cs | Register | pgsql #2
-framework/Database/Drivers/PostgresDatabaseDriver.cs | ApplyOptionalSettings | postgresql
-framework/Database/Drivers/PostgresDatabaseDriver.cs | Name | pgsql
-framework/Database/MigrationCommand.cs | RunAsync | pgsql
+framework/Database/PostgresConnectionOptions.cs | DriverName | pgsql
+framework/Database/PostgresConnectionOptions.cs | From | postgresql
+framework/Database/PostgresConnectionString.cs | ReadSslMode | postgresql
+framework/Database/PostgresServer.cs | MaintenanceDatabase | postgres
 framework/Filesystem/Drivers/LocalStorage.cs | SingleServerFix | azure
 framework/Filesystem/Drivers/MemoryStorage.cs | SingleServerFix | azure
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | postgresql
@@ -110,15 +108,5 @@ framework/Telemetry/TelemetryProvider.cs | BuildMeterProvider | npgsql
 framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | azure
 framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | npgsql
 framework/Tenancy/Databases/LostDatabase.cs | IsCause | sqlite
-framework/Tenancy/Databases/TenantConnections.cs | IsSqlite | sqlite
-framework/Tenancy/Databases/TenantConnections.cs | MaintenanceDatabase | postgres
-framework/Tenancy/Databases/TenantConnections.cs | Postgres | pgsql
-framework/Tenancy/Databases/TenantConnections.cs | Postgres | pgsql #2
-framework/Tenancy/Databases/TenantConnections.cs | Postgres | sqlite
-framework/Tenancy/Databases/TenantConnections.cs | Sqlite | sqlite
-framework/Testing/Leaks/DatabaseSnapshot.cs | ReadAsync | pgsql
-framework/Testing/Leaks/DatabaseSnapshot.cs | ReadAsync | sqlite
-framework/Testing/Leaks/DatabaseSnapshot.cs | ReadAsync | sqlite #2
+framework/Tenancy/Databases/TenantConnections.cs | TargetOf | sqlite
 framework/Testing/QueueFakeRecorder.cs | CreateSetup | redis
-framework/Testing/SqlSchemaVerifier.cs | EnsureSqliteMetadataAvailable | sqlite
-framework/Testing/SqlSchemaVerifier.cs | IsSqlite | sqlite

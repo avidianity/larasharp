@@ -1,11 +1,10 @@
-using Larasharp.Framework.Database;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace Larasharp.Framework.Bootstrap;
+namespace Larasharp.Framework.Database;
 
-/// <summary>Classifies a validation rule input once for SQLite per-cell-type comparison.</summary>
-internal readonly partial struct SqliteRuleInput
+/// <summary>Classifies the value of a lookup once, because SQLite compares each cell by its own type.</summary>
+internal readonly partial struct SqliteLookupInput
 {
     private static readonly string[] TimeOnlyFormats =
     [
@@ -32,7 +31,7 @@ internal readonly partial struct SqliteRuleInput
     internal bool IsClrDouble { get; private init; }
     internal bool IsAmbiguous { get; private init; }
 
-    internal static SqliteRuleInput Classify(object? value) =>
+    internal static SqliteLookupInput Classify(object? value) =>
         value switch
         {
             null => Raw(),
@@ -47,7 +46,7 @@ internal readonly partial struct SqliteRuleInput
             _ => ClassifyNumericOrRaw(value),
         };
 
-    private static SqliteRuleInput ClassifyNumericOrRaw(object value)
+    private static SqliteLookupInput ClassifyNumericOrRaw(object value)
     {
         if (value is Enum enumValue)
             value = Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
@@ -64,7 +63,7 @@ internal readonly partial struct SqliteRuleInput
         };
     }
 
-    private static SqliteRuleInput ClassifySignedLong(long value) =>
+    private static SqliteLookupInput ClassifySignedLong(long value) =>
         ForClrNumeric(
             SqlQuery.Parameter(value),
             SqlQuery.Parameter((double)value),
@@ -72,7 +71,7 @@ internal readonly partial struct SqliteRuleInput
             hasDot: false,
             isClrDouble: false);
 
-    private static SqliteRuleInput ClassifyUnsignedLong(ulong value)
+    private static SqliteLookupInput ClassifyUnsignedLong(ulong value)
     {
         var integerParam = value <= (ulong)long.MaxValue ? SqlQuery.Parameter((long)value) : (SqlQuery?)null;
         return ForClrNumeric(
@@ -83,7 +82,7 @@ internal readonly partial struct SqliteRuleInput
             isClrDouble: false);
     }
 
-    private static SqliteRuleInput ClassifyDecimal(decimal value)
+    private static SqliteLookupInput ClassifyDecimal(decimal value)
     {
         var normalized = value == 0m ? 0m : value;
         var canonical = TrimTrailingDecimalZeros(normalized.ToString(CultureInfo.InvariantCulture));
@@ -92,7 +91,7 @@ internal readonly partial struct SqliteRuleInput
         return ForClrNumeric(integerParam, SqlQuery.Parameter((double)normalized), canonical, hasDot, isClrDouble: false);
     }
 
-    private static SqliteRuleInput ClassifyDouble(double value)
+    private static SqliteLookupInput ClassifyDouble(double value)
     {
         if (double.IsNaN(value))
             return NeverMatch();
@@ -109,7 +108,7 @@ internal readonly partial struct SqliteRuleInput
         return ForClrNumeric(integerParam, realParam, canonical, canonical.Contains('.', StringComparison.Ordinal), isClrDouble: true);
     }
 
-    private static SqliteRuleInput ClassifyString(string text)
+    private static SqliteLookupInput ClassifyString(string text)
     {
         if (TryGetGuidCandidates(text) is { } guidCandidates)
             return ForGuid(guidCandidates);
@@ -247,20 +246,20 @@ internal readonly partial struct SqliteRuleInput
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?$", RegexOptions.CultureInvariant)]
     private static partial Regex IsoTimestampWithoutOffsetPattern();
 
-    private static SqliteRuleInput Raw() => new() { Kind = InputKind.Raw };
-    private static SqliteRuleInput NeverMatch() => new() { Kind = InputKind.NeverMatch };
-    private static SqliteRuleInput ForGuid(object[] candidates) => new() { Kind = InputKind.Guid, Candidates = candidates };
-    private static SqliteRuleInput ForTimeOnly(object[] candidates) => new() { Kind = InputKind.TimeOnly, Candidates = candidates };
-    private static SqliteRuleInput ForStringBool(string rawText, SqlQuery integerParam, SqlQuery realParam) =>
+    private static SqliteLookupInput Raw() => new() { Kind = InputKind.Raw };
+    private static SqliteLookupInput NeverMatch() => new() { Kind = InputKind.NeverMatch };
+    private static SqliteLookupInput ForGuid(object[] candidates) => new() { Kind = InputKind.Guid, Candidates = candidates };
+    private static SqliteLookupInput ForTimeOnly(object[] candidates) => new() { Kind = InputKind.TimeOnly, Candidates = candidates };
+    private static SqliteLookupInput ForStringBool(string rawText, SqlQuery integerParam, SqlQuery realParam) =>
         new() { Kind = InputKind.StringBool, RawText = rawText, IntegerParam = integerParam, RealParam = realParam };
-    private static SqliteRuleInput ForStringNumeric(string rawText, SqlQuery? integerParam, SqlQuery realParam) =>
+    private static SqliteLookupInput ForStringNumeric(string rawText, SqlQuery? integerParam, SqlQuery realParam) =>
         new() { Kind = InputKind.StringNumeric, RawText = rawText, IntegerParam = integerParam, RealParam = realParam };
-    private static SqliteRuleInput ForClrBool(bool value) => new() { Kind = InputKind.ClrBool, BoolValue = value };
-    private static SqliteRuleInput ForClrNumeric(SqlQuery? integerParam, SqlQuery realParam, string? canonical, bool hasDot, bool isClrDouble, string? exactText = null) =>
+    private static SqliteLookupInput ForClrBool(bool value) => new() { Kind = InputKind.ClrBool, BoolValue = value };
+    private static SqliteLookupInput ForClrNumeric(SqlQuery? integerParam, SqlQuery realParam, string? canonical, bool hasDot, bool isClrDouble, string? exactText = null) =>
         new() { Kind = InputKind.ClrNumeric, IntegerParam = integerParam, RealParam = realParam, Canonical = canonical, HasDot = hasDot, IsClrDouble = isClrDouble, RawText = exactText };
-    private static SqliteRuleInput ForUtcTimestamp(DateTime utc, string? rawText) =>
+    private static SqliteLookupInput ForUtcTimestamp(DateTime utc, string? rawText) =>
         new() { Kind = InputKind.UtcTimestamp, Timestamp = utc, RawText = rawText };
-    private static SqliteRuleInput ForLocalTimestamp(DateTime local, string? rawText, bool isAmbiguous) =>
+    private static SqliteLookupInput ForLocalTimestamp(DateTime local, string? rawText, bool isAmbiguous) =>
         new() { Kind = InputKind.LocalTimestamp, Timestamp = local, RawText = rawText, IsAmbiguous = isAmbiguous };
 
     internal enum InputKind

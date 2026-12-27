@@ -1,7 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
-using System.Collections.Frozen;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -28,11 +27,9 @@ public static class SqlSchemaVerifier
         CancellationToken cancellationToken = default)
     {
         var columns = await InspectQueryAsync(connection, query, cancellationToken).ConfigureAwait(false);
-        var isSqlite = IsSqlite(connection);
+        EnsureDescribed(connection.Driver, columns);
         if (expectedColumns is not null)
-            AssertColumnsMatch(columns, expectedColumns, isSqlite);
-        else if (isSqlite)
-            EnsureSqliteMetadataAvailable(columns);
+            AssertColumnsMatch(connection.Driver, columns, expectedColumns);
         return ToSchemas(columns);
     }
 
@@ -48,7 +45,8 @@ public static class SqlSchemaVerifier
         CancellationToken cancellationToken = default) where TRow : ISqlRow<TRow>
     {
         var columns = await InspectQueryAsync(connection, query, cancellationToken).ConfigureAwait(false);
-        AssertRowMatches<TRow>(columns, IsSqlite(connection));
+        EnsureDescribed(connection.Driver, columns);
+        AssertRowMatches<TRow>(connection.Driver, columns);
         return ToSchemas(columns);
     }
 
@@ -61,11 +59,9 @@ public static class SqlSchemaVerifier
         CancellationToken cancellationToken = default)
     {
         var columns = await InspectFileAsync(connection, name, parameters, directory, cancellationToken).ConfigureAwait(false);
-        var isSqlite = IsSqlite(connection);
+        EnsureDescribed(connection.Driver, columns);
         if (expectedColumns is not null)
-            AssertColumnsMatch(columns, expectedColumns, isSqlite);
-        else if (isSqlite)
-            EnsureSqliteMetadataAvailable(columns);
+            AssertColumnsMatch(connection.Driver, columns, expectedColumns);
         return ToSchemas(columns);
     }
 
@@ -77,11 +73,12 @@ public static class SqlSchemaVerifier
         CancellationToken cancellationToken = default) where TRow : ISqlRow<TRow>
     {
         var columns = await InspectFileAsync(connection, name, parameters, directory, cancellationToken).ConfigureAwait(false);
-        AssertRowMatches<TRow>(columns, IsSqlite(connection));
+        EnsureDescribed(connection.Driver, columns);
+        AssertRowMatches<TRow>(connection.Driver, columns);
         return ToSchemas(columns);
     }
 
-    private static Task<InspectedColumn[]> InspectQueryAsync(
+    private static Task<DbColumn[]> InspectQueryAsync(
         IDatabaseConnection connection,
         SqlQuery query,
         CancellationToken cancellationToken)
@@ -94,7 +91,7 @@ public static class SqlSchemaVerifier
         return InspectAsync(connection, sql, command => BindPositional(connection.Driver, command, parameters), cancellationToken);
     }
 
-    private static Task<InspectedColumn[]> InspectFileAsync(
+    private static Task<DbColumn[]> InspectFileAsync(
         IDatabaseConnection connection,
         string name,
         IReadOnlyList<(string Name, object? Value)>? parameters,
@@ -110,7 +107,7 @@ public static class SqlSchemaVerifier
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Test verifier inspects rendered parameterized SqlQuery statements and trusted SQL files.")]
-    private static Task<InspectedColumn[]> InspectAsync(
+    private static Task<DbColumn[]> InspectAsync(
         IDatabaseConnection connection,
         string sql,
         Action<DbCommand> bind,
@@ -125,24 +122,14 @@ public static class SqlSchemaVerifier
             await using (reader.ConfigureAwait(false))
             {
                 var metadata = await reader.GetColumnSchemaAsync(ct).ConfigureAwait(false);
-                var schema = new InspectedColumn[metadata.Count];
-                for (var i = 0; i < metadata.Count; i++)
-                {
-                    var column = metadata[i];
-                    schema[i] = new InspectedColumn(
-                        new SqlColumnSchema(
-                            column.ColumnName,
-                            column.DataType ?? typeof(object),
-                            column.AllowDBNull ?? true),
-                        column.DataTypeName,
-                        !string.IsNullOrWhiteSpace(column.BaseTableName) && !string.IsNullOrWhiteSpace(column.DataTypeName));
-                }
-                return schema;
+                return metadata.ToArray();
             }
         }, useReadReplica: true, cancellationToken);
 
-    private static SqlColumnSchema[] ToSchemas(InspectedColumn[] columns) =>
-        Array.ConvertAll(columns, static column => column.Schema);
+    private static SqlColumnSchema[] ToSchemas(DbColumn[] columns) => Array.ConvertAll(
+        columns, static column => new SqlColumnSchema(column.ColumnName, column.DataType ?? typeof(object), AllowsNull(column)));
+
+    private static bool AllowsNull(DbColumn column) => column.AllowDBNull ?? true;
 
     private static void BindPositional(IDatabaseDriver driver, DbCommand command, IReadOnlyList<object?> parameters)
     {
@@ -165,103 +152,36 @@ public static class SqlSchemaVerifier
         }
     }
 
-    private static void AssertColumnsMatch(
-        InspectedColumn[] actual,
-        IReadOnlyList<(string Name, Type Type)> expected,
-        bool isSqlite)
+    private static void EnsureDescribed(IDatabaseDriver driver, DbColumn[] columns)
     {
-        if (isSqlite)
-            EnsureSqliteMetadataAvailable(actual);
+        if (columns.Select(column => driver.ColumnProblem(column, expected: null)).FirstOrDefault(static problem => problem is not null) is { } problem)
+            throw new NotSupportedException(problem);
+    }
+
+    private static void AssertColumnsMatch(IDatabaseDriver driver, DbColumn[] actual, IReadOnlyList<(string Name, Type Type)> expected)
+    {
         if (actual.Length != expected.Count)
             throw new InvalidOperationException($"Expected {expected.Count} columns, got {actual.Length}.");
         for (var i = 0; i < expected.Count; i++)
         {
-            var column = actual[i].Schema;
-            if (!string.Equals(column.Name, expected[i].Name, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Column {i} expected '{expected[i].Name}', got '{column.Name}'.");
-            if (!CanRead(actual[i], expected[i].Type, isSqlite))
-                throw new InvalidOperationException($"Column '{column.Name}' expected {expected[i].Type.Name}, got {column.DataType.Name}.");
+            if (!string.Equals(actual[i].ColumnName, expected[i].Name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Column {i} expected '{expected[i].Name}', got '{actual[i].ColumnName}'.");
+            if (driver.ColumnProblem(actual[i], expected[i].Type) is { } problem)
+                throw new InvalidOperationException(problem);
         }
     }
 
-    /// <summary>Accepts the reported CLR type and the alternative CLR types that drivers read from the same date or time column.</summary>
-    private static bool CanRead(InspectedColumn column, Type expected, bool isSqlite)
+    private static void AssertRowMatches<TRow>(IDatabaseDriver driver, DbColumn[] actual) where TRow : ISqlRow<TRow>
     {
-        var actual = column.Schema.DataType;
-        if (actual == expected)
-            return true;
-        return isSqlite ? CanReadSqlite(actual, expected) : CanReadPostgres(column, actual, expected);
-    }
-
-    private static bool CanReadPostgres(InspectedColumn column, Type actual, Type expected)
-    {
-        if (IsPostgresUlidColumn(actual, expected))
-            return true;
-        var name = column.DataTypeName ?? "";
-        if (IsPair(actual, expected, typeof(DateTime), typeof(DateTimeOffset)))
-            return name.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
-                && (name.EndsWith("with time zone", StringComparison.OrdinalIgnoreCase) || name.StartsWith("timestamptz", StringComparison.OrdinalIgnoreCase));
-        if (IsPair(actual, expected, typeof(DateTime), typeof(DateOnly)))
-            return name.Equals("date", StringComparison.OrdinalIgnoreCase);
-        return IsPair(actual, expected, typeof(TimeSpan), typeof(TimeOnly))
-            && name.StartsWith("time", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsPostgresUlidColumn(Type actual, Type expected) =>
-        (actual == typeof(string) && expected == typeof(Ulid))
-        || (actual == typeof(string[]) && (expected == typeof(Ulid[]) || expected == typeof(Ulid?[])));
-
-    private static readonly FrozenSet<Type> SqliteIntegerTypes =
-        new[] { typeof(int), typeof(short), typeof(byte), typeof(sbyte), typeof(uint), typeof(ushort), typeof(bool) }.ToFrozenSet();
-
-    private static readonly FrozenSet<Type> SqliteTextTypes =
-        new[] { typeof(Guid), typeof(Ulid), typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(decimal), typeof(TimeSpan) }.ToFrozenSet();
-
-    private static readonly FrozenSet<Type> SqliteRealTypes =
-        new[] { typeof(float), typeof(decimal) }.ToFrozenSet();
-
-    private static bool CanReadSqlite(Type actual, Type expected)
-    {
-        if (actual == typeof(long))
-            return SqliteIntegerTypes.Contains(expected) || expected.IsEnum;
-        if (actual == typeof(string))
-            return SqliteTextTypes.Contains(expected);
-        return actual == typeof(double) && SqliteRealTypes.Contains(expected);
-    }
-
-    private static bool IsSqlite(IDatabaseConnection connection) =>
-        string.Equals(connection.Driver.Name, "sqlite", StringComparison.Ordinal);
-
-    private static void EnsureSqliteMetadataAvailable(InspectedColumn[] columns)
-    {
-        foreach (var column in columns)
-        {
-            if (!column.HasDeclaredMetadata)
-            {
-                throw new NotSupportedException(
-                    $"SQLite SchemaOnly metadata does not report a declared type or nullability for column '{column.Schema.Name}'.");
-            }
-        }
-    }
-
-    private static bool IsPair(Type actual, Type expected, Type first, Type second) =>
-        (actual == first && expected == second) || (actual == second && expected == first);
-
-    private static void AssertRowMatches<TRow>(InspectedColumn[] actual, bool isSqlite) where TRow : ISqlRow<TRow>
-    {
-        if (isSqlite)
-            EnsureSqliteMetadataAvailable(actual);
-        var byName = actual.ToDictionary(column => column.Schema.Name, StringComparer.OrdinalIgnoreCase);
+        var byName = actual.ToDictionary(static column => column.ColumnName, StringComparer.OrdinalIgnoreCase);
         foreach (var expected in TRow.Columns)
         {
             if (!byName.TryGetValue(expected.Name, out var found))
                 throw new InvalidOperationException($"Column '{expected.Name}' required by {typeof(TRow).Name} was not returned.");
-            if (!CanRead(found, expected.DataType, isSqlite))
-                throw new InvalidOperationException($"Column '{expected.Name}' expected {expected.DataType.Name}, got {found.Schema.DataType.Name}.");
-            if (found.Schema.AllowNull && !expected.AllowNull)
+            if (driver.ColumnProblem(found, expected.DataType) is { } problem)
+                throw new InvalidOperationException(problem);
+            if (AllowsNull(found) && !expected.AllowNull)
                 throw new InvalidOperationException($"Column '{expected.Name}' is nullable in the database but non-nullable on {typeof(TRow).Name}.");
         }
     }
-
-    private readonly record struct InspectedColumn(SqlColumnSchema Schema, string? DataTypeName, bool HasDeclaredMetadata);
 }

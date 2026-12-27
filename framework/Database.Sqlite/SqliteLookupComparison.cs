@@ -1,29 +1,28 @@
-using Larasharp.Framework.Database;
 using System.Globalization;
 
-namespace Larasharp.Framework.Bootstrap;
+namespace Larasharp.Framework.Database;
 
-/// <summary>Builds SQLite-aware equality and inequality predicates for <see cref="DatabaseRuleChecker"/>.</summary>
-internal static class SqliteRuleComparison
+/// <summary>Builds SQLite-aware equality and inequality conditions for <see cref="SqliteLookup"/>.</summary>
+internal static class SqliteLookupComparison
 {
     internal static SqlQuery Build(SqlQuery col, object? value, bool negate, bool allowAmbiguousTimestamp = false)
     {
-        var input = SqliteRuleInput.Classify(value);
-        if (input.Kind == SqliteRuleInput.InputKind.Raw)
+        var input = SqliteLookupInput.Classify(value);
+        if (input.Kind == SqliteLookupInput.InputKind.Raw)
             return BuildRawComparison(col, value, negate);
-        if (input.Kind is SqliteRuleInput.InputKind.Guid or SqliteRuleInput.InputKind.TimeOnly)
+        if (input.Kind is SqliteLookupInput.InputKind.Guid or SqliteLookupInput.InputKind.TimeOnly)
             return BuildInComparison(col, input.Candidates!, negate);
         return WrapNegation(col, BuildCompoundMatch(col, input, allowAmbiguousTimestamp), negate);
     }
 
-    private static SqlQuery BuildCompoundMatch(SqlQuery col, SqliteRuleInput input, bool allowAmbiguousTimestamp) =>
+    private static SqlQuery BuildCompoundMatch(SqlQuery col, SqliteLookupInput input, bool allowAmbiguousTimestamp) =>
         input.Kind switch
         {
-            SqliteRuleInput.InputKind.NeverMatch => SqlQuery.Raw("0 = 1"),
-            SqliteRuleInput.InputKind.StringBool or SqliteRuleInput.InputKind.StringNumeric => BuildStringAgainstCellTypes(col, input),
-            SqliteRuleInput.InputKind.ClrBool => BuildClrBoolComparison(col, input.BoolValue),
-            SqliteRuleInput.InputKind.ClrNumeric => BuildClrNumericComparison(col, input),
-            SqliteRuleInput.InputKind.UtcTimestamp => BuildTimestampComparison(col, input.Timestamp, isUtc: true, input.RawText),
+            SqliteLookupInput.InputKind.NeverMatch => SqlQuery.Raw("0 = 1"),
+            SqliteLookupInput.InputKind.StringBool or SqliteLookupInput.InputKind.StringNumeric => BuildStringAgainstCellTypes(col, input),
+            SqliteLookupInput.InputKind.ClrBool => BuildClrBoolComparison(col, input.BoolValue),
+            SqliteLookupInput.InputKind.ClrNumeric => BuildClrNumericComparison(col, input),
+            SqliteLookupInput.InputKind.UtcTimestamp => BuildTimestampComparison(col, input.Timestamp, isUtc: true, input.RawText),
             _ => BuildLocalOrAmbiguousTimestamp(col, input, allowAmbiguousTimestamp),
         };
 
@@ -42,7 +41,7 @@ internal static class SqliteRuleComparison
     private static SqlQuery WrapNegation(SqlQuery col, SqlQuery match, bool negate) =>
         negate ? SqlQuery.From($"({col} IS NOT NULL AND NOT ({match}))") : match;
 
-    private static SqlQuery BuildStringAgainstCellTypes(SqlQuery col, SqliteRuleInput input)
+    private static SqlQuery BuildStringAgainstCellTypes(SqlQuery col, SqliteLookupInput input)
     {
         var numericBranch = BuildNumericCellMatch(col, input.IntegerParam, input.RealParam!);
         return SqlQuery.From(
@@ -64,14 +63,14 @@ internal static class SqliteRuleComparison
             $"((typeof({col}) = 'text' AND {col} IN {SqlQuery.In(textCandidates)}) OR (typeof({col}) IN ('integer', 'real') AND {col} = {SqlQuery.Parameter(intValue)}))");
     }
 
-    private static SqlQuery BuildClrNumericComparison(SqlQuery col, SqliteRuleInput input)
+    private static SqlQuery BuildClrNumericComparison(SqlQuery col, SqliteLookupInput input)
     {
         var numericBranch = BuildNumericCellMatch(col, input.IntegerParam, input.RealParam!);
         var textBranch = BuildClrNumericTextMatch(col, input);
         return SqlQuery.From($"({textBranch} OR {numericBranch})");
     }
 
-    private static SqlQuery BuildClrNumericTextMatch(SqlQuery col, SqliteRuleInput input)
+    private static SqlQuery BuildClrNumericTextMatch(SqlQuery col, SqliteLookupInput input)
     {
         SqlQuery canonicalMatch;
         if (input.Canonical is null)
@@ -100,7 +99,7 @@ internal static class SqliteRuleComparison
             : canonicalMatch;
     }
 
-    private static SqlQuery BuildLocalOrAmbiguousTimestamp(SqlQuery col, SqliteRuleInput input, bool allowAmbiguousTimestamp)
+    private static SqlQuery BuildLocalOrAmbiguousTimestamp(SqlQuery col, SqliteLookupInput input, bool allowAmbiguousTimestamp)
     {
         if (!input.IsAmbiguous || !allowAmbiguousTimestamp)
             return BuildTimestampComparison(col, input.Timestamp, isUtc: false, input.RawText);

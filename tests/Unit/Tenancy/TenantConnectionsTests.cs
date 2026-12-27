@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Tests.Support.Core;
@@ -33,8 +34,8 @@ public sealed class TenantConnectionsTests
 
     private static Task<string?> ServerAsync(Action<TenancyOptions> change) => UseAsync(change, static connections => connections.Server);
 
-    private static Task<DatabaseConnectionOptions> SettingsAsync(Action<TenancyOptions> change) =>
-        UseAsync(change, static connections => connections.Settings(new Tenant(Guid.NewGuid(), "aa", "aa", "UTC", TenantStatus.Active, "tenant_aa")));
+    private static Task<PostgresConnectionOptions> SettingsAsync(Action<TenancyOptions> change) =>
+        UseAsync(change, static connections => (PostgresConnectionOptions)connections.Settings(new Tenant(Guid.NewGuid(), "aa", "aa", "UTC", TenantStatus.Active, "tenant_aa")));
 
     private static async Task<T> UseAsync<T>(Action<TenancyOptions> change, Func<TenantConnections, T> read)
     {
@@ -46,7 +47,7 @@ public sealed class TenantConnectionsTests
         var application = ApplicationOptions.Load(fixture.PathName);
         var options = new TenancyOptions();
         change(options);
-        var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver>(), DatabaseConnectionOptions.FromOptions(application.Database));
+        var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver> { ["pgsql"] = new PostgresDatabaseDriver() }, PostgresConnectionOptions.FromOptions(application.Database));
         await using var lifetime = manager.ConfigureAwait(true);
         return read(new TenantConnections(manager, application, options, new HostingEnvironment()));
     }

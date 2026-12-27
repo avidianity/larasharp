@@ -12,11 +12,6 @@ framework/Database.Translation/Contracts/SqlTranslationReport.cs | SqlTranslatio
 framework/Database.Translation/Contracts/SqlTranslationReport.cs | SqlTranslationReport has the property HasErrors with logic
 framework/Database.Translation/Contracts/SqlTranslationReport.cs | SqlTranslationReport has the property Succeeded with logic
 framework/Database.Translation/Contracts/SqlTranslationReport.cs | SqlTranslationReport is in no signature of a contract
-framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the field driver
-framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the method FromConnectionString
-framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the method FromOptions
-framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the property Driver with logic
-framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the property HasReadReplica with logic
 framework/Database/Contracts/DatabaseSessionContext.cs | DatabaseSessionContext has the method Validate
 framework/Database/Contracts/MigrationFailure.cs | MigrationFailure is a class or struct
 framework/Database/Contracts/MigrationOptions.cs | MigrationOptions has the method Validate

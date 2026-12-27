@@ -102,7 +102,7 @@ var (exe, argv) = OperatingSystem.IsWindows() ? ("cmd", new[] { "/c", "echo", "o
 Assert((await new ProcessFactory(new SystemProcessRunner()).RunAsync(exe, argv)) is { Successful: true, Output: var o } && o.Contains("ok", StringComparison.Ordinal), "Process failed");
 
 var sqliteDriver = new SqliteDatabaseDriver();
-var sqliteOptions = new DatabaseConnectionOptions("aot", "sqlite", "", 0, ":memory:", "", new Secret(""));
+var sqliteOptions = new SqliteConnectionOptions("aot", ":memory:");
 await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDriver.CreateDataSource(sqliteOptions)))
 {
     await sqliteDb.ExecuteAsync(SqlQuery.Raw("CREATE TABLE aot_items (id TEXT PRIMARY KEY, ulid_id TEXT NOT NULL, created_at TEXT NOT NULL, kind INTEGER NOT NULL);"));

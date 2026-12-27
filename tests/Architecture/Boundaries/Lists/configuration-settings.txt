@@ -127,7 +127,6 @@ framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_CONNECTION
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_DATABASE
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_FOREIGN_KEYS
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_HOST
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_HOST #2
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_JOURNAL_MODE
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_MAX_POOL_SIZE
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PASSWORD
@@ -140,7 +139,6 @@ framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_TIMEOUT
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME
-framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME #2
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ALGORITHM
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_AUDIENCE
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_COOKIE_NAME

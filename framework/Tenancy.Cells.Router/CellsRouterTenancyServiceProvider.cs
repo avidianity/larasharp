@@ -34,7 +34,7 @@ public sealed class CellsRouterTenancyServiceProvider : IServiceProviderModule
         services.AddSingleton(settings);
         services.AddSingleton<IDatabaseManager>(static provider => new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { [CellsSql.Driver] = new PostgresDatabaseDriver() },
-            DatabaseConnectionOptions.FromOptions(provider.GetRequiredService<RouterSettings>().Central)));
+            PostgresConnectionOptions.FromOptions(provider.GetRequiredService<RouterSettings>().Central)));
         services.AddSingleton(new CellProcess(string.Empty, CellProcess.Router));
         services.AddSingleton(static provider => new CellDirectory(
             provider.GetRequiredService<IDatabaseManager>(), provider.GetRequiredService<RouterSettings>().Central));

@@ -1,6 +1,6 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Tests.Support.Database;
 using System.Data.Common;
 using Xunit;
 
@@ -72,20 +72,16 @@ public sealed class SqlQueryTests
         Assert.Equal("\"a\"\"b\"", Postgres.QuoteIdentifier("a\"b"));
     }
 
-    private sealed class NamedDriver : IDatabaseDriver
+    private sealed class NamedDriver() : DelegatingDatabaseDriver(Postgres, "mysql-fake")
     {
-        public string Name => "mysql-fake";
-        public IDatabaseMigrationDialect Migrations => throw new NotSupportedException();
-        public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false) => throw new NotSupportedException();
-        public string FormatParameter(int index) => $"@p{index}";
-        public void BindParameter(DbParameter parameter, int index, object? value)
+        public override string FormatParameter(int index) => $"@p{index}";
+
+        public override void BindParameter(DbParameter parameter, int index, object? value)
         {
             parameter.ParameterName = FormatParameter(index);
             parameter.Value = value ?? DBNull.Value;
         }
-        public string QuoteIdentifier(string identifier) => $"`{identifier.Replace("`", "``", StringComparison.Ordinal)}`";
-        public bool IsTransientFailure(Exception exception) => false;
-        public Task ApplySessionContextAsync(DbConnection connection, DbTransaction transaction, DatabaseSessionContext? context, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<DatabaseSessionContext?> ReadSessionContextAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken = default) => Task.FromResult<DatabaseSessionContext?>(null);
+
+        public override string QuoteIdentifier(string identifier) => $"`{identifier.Replace("`", "``", StringComparison.Ordinal)}`";
     }
 }

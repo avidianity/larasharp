@@ -170,7 +170,7 @@ public sealed class SqliteHandwrittenMigrationTests
             var driver = new SqliteDatabaseDriver();
             var folder = Path.Combine(workspace.Root, "database");
             var connection = new DatabaseConnection(
-                "test", driver, driver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("test", "sqlite", $"Data Source={path}")), directory: folder);
+                "test", driver, driver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("test", $"Data Source={path}")), directory: folder);
             await using (connection.ConfigureAwait(false))
                 await new MigrationRunner(connection, folder).MigrateAsync(cancellationToken: ct).ConfigureAwait(false);
 

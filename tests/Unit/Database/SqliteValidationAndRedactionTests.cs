@@ -91,7 +91,7 @@ public sealed class SqliteValidationAndRedactionTests
         // EXPLAIN QUERY PLAN must still use index seek for doubles on TEXT columns.
         foreach (var probe in new[] { 19.99d, 1e20d })
         {
-            var built = DatabaseRuleChecker.BuildQuery(new DatabaseRuleQuery("double_probe", "v_text", probe), "sqlite");
+            var built = SqliteLookup.Build(DatabaseRuleChecker.ToLookup(new DatabaseRuleQuery("double_probe", "v_text", probe)));
             var plan = await db.QueryAsync(SqlQuery.From($"EXPLAIN QUERY PLAN {built}"), static r => r.GetString(3), Token);
             Assert.Contains(plan, static line => line.Contains("SEARCH double_probe USING", StringComparison.Ordinal));
             Assert.DoesNotContain(plan, static line => line.Contains("SCAN double_probe", StringComparison.Ordinal));
@@ -383,7 +383,7 @@ public sealed class SqliteValidationAndRedactionTests
         // Externally stored '...05.0000000+00:00' matches the same instant in Z form and uses index seek.
         Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("events", "ts", "2026-01-02T03:04:05Z"), Token));
         Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("events", "ts", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), Token));
-        var built = DatabaseRuleChecker.BuildQuery(new DatabaseRuleQuery("events", "ts", "2026-01-02T03:04:05Z"), "sqlite");
+        var built = SqliteLookup.Build(DatabaseRuleChecker.ToLookup(new DatabaseRuleQuery("events", "ts", "2026-01-02T03:04:05Z")));
         var plan = await db.QueryAsync(SqlQuery.From($"EXPLAIN QUERY PLAN {built}"), static r => r.GetString(3), Token);
         Assert.Contains(plan, static line => line.Contains("SEARCH events USING", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, static line => line.Contains("SCAN events", StringComparison.Ordinal));

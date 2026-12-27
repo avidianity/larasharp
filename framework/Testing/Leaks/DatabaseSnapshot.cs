@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using System.Data.Common;
 using System.Globalization;
@@ -13,19 +12,14 @@ internal sealed class DatabaseSnapshot
 
     public static async Task<DatabaseSnapshot> ReadAsync(IDatabaseConnection database, CancellationToken cancellationToken)
     {
-        var isPostgres = database.Driver.Name == "pgsql";
         var names = await database.QueryAsync(
-            SqlQuery.Raw(isPostgres
-                ? "select schemaname, tablename from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1, 2"
-                : "select 'main', name from sqlite_schema where type = 'table' and name not like 'sqlite!_%' escape '!' order by 2"),
+            database.Driver.ListTables,
             static row => (Schema: row.GetString(0), Name: row.GetString(1)),
             cancellationToken).ConfigureAwait(false);
         var snapshot = new DatabaseSnapshot();
         foreach (var (schema, name) in names)
         {
-            var table = SqlQuery.Qualified(schema, name);
-            var select = isPostgres ? SqlQuery.From($"select stored::text from {table} as stored") : SqlQuery.From($"select * from {table}");
-            var rows = await database.QueryAsync(select, ReadRow, cancellationToken).ConfigureAwait(false);
+            var rows = await database.QueryAsync(database.Driver.ReadAsText(schema, name), ReadRow, cancellationToken).ConfigureAwait(false);
             snapshot.tables[schema is "public" or "main" ? name : $"{schema}.{name}"] = [.. rows.Order(StringComparer.Ordinal)];
         }
 

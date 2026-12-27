@@ -24,14 +24,14 @@ public sealed class DatabaseManagerTests
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
 
-        var options = DatabaseConnectionOptions.FromConnectionString("default", "fake", "w", "r", sticky: true);
+        var options = new FakeConnectionOptions("default", HasReader: true);
         var manager = new DatabaseManager(provider, options);
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         using var analyticsSource = new FakeDbDataSource("analytics");
-        manager.AddConnection(DatabaseConnectionOptions.FromConnectionString("analytics", "fake", "a"));
+        manager.AddConnection(new FakeConnectionOptions("analytics"));
         Assert.Throws<InvalidOperationException>(() =>
-            manager.AddConnection(DatabaseConnectionOptions.FromConnectionString("analytics", "fake", "a")));
+            manager.AddConnection(new FakeConnectionOptions("analytics")));
         Assert.Throws<KeyNotFoundException>(() => manager.Connection("missing"));
 
         var observed = new List<QueryExecuted>();
@@ -239,18 +239,17 @@ public sealed class DatabaseManagerTests
     public async Task RejectsMissingDriverAndSupportsPostgresConfigurationAndTransientClassification()
     {
         var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal);
-        var manager = new DatabaseManager(drivers, DatabaseConnectionOptions.FromConnectionString("default", "missing", "cs"));
+        var manager = new DatabaseManager(drivers, new FakeConnectionOptions("default", Driver: "missing"));
         await using var managerLifetime = manager.ConfigureAwait(true);
         Assert.Throws<InvalidOperationException>(() => manager.Connection());
 
         var emptyServices = new ServiceCollection().BuildServiceProvider();
         await using var emptyLifetime = emptyServices.ConfigureAwait(true);
-        var diManager = new DatabaseManager(emptyServices, DatabaseConnectionOptions.FromConnectionString("default", "missing", "cs"));
+        var diManager = new DatabaseManager(emptyServices, new FakeConnectionOptions("default", Driver: "missing"));
         await using var diManagerLifetime = diManager.ConfigureAwait(true);
         Assert.Throws<InvalidOperationException>(() => diManager.Connection());
 
         using var fixture = new Fixture();
-        Assert.Throws<InvalidDataException>(() => DatabaseServiceProvider.ConnectionString(ApplicationOptions.Load(fixture.PathName)));
         await File.AppendAllTextAsync(fixture.PathName, """
 
             DB_CONNECTION=pgsql
@@ -273,7 +272,7 @@ public sealed class DatabaseManagerTests
         Assert.Equal(15, appOptions.Database.CommandTimeoutSeconds);
         Assert.Equal(30, appOptions.Database.MaxPoolSize);
 
-        var connString = DatabaseServiceProvider.ConnectionString(appOptions);
+        var connString = PostgresConnectionOptions.FromOptions(appOptions.Database).BuildConnectionString(readOnly: false);
         var parsed = new NpgsqlConnectionStringBuilder(connString);
         Assert.Equal("primary.local", parsed.Host);
         Assert.Equal(SslMode.Prefer, parsed.SslMode);
@@ -282,10 +281,10 @@ public sealed class DatabaseManagerTests
 
         var driver = new PostgresDatabaseDriver();
         Assert.Equal("pgsql", driver.Name);
-        var connOpts = DatabaseConnectionOptions.FromOptions(appOptions.Database);
+        var connOpts = PostgresConnectionOptions.FromOptions(appOptions.Database);
         await using var multiRead = driver.CreateDataSource(connOpts, useReadReplica: true);
         Assert.IsAssignableFrom<NpgsqlDataSource>(multiRead);
-        var singleReadOpts = DatabaseConnectionOptions.FromConnectionString("s", "pgsql", connString, connString);
+        var singleReadOpts = PostgresConnectionOptions.FromConnectionString("s", connString, connString);
         await using var singleRead = driver.CreateDataSource(singleReadOpts, useReadReplica: true);
         Assert.IsAssignableFrom<NpgsqlDataSource>(singleRead);
 
@@ -322,6 +321,7 @@ public sealed class DatabaseManagerTests
             """, Token).ConfigureAwait(true);
         var customServices = new ServiceCollection();
         new DatabaseServiceProvider(ApplicationOptions.Load(customFixture.PathName)).Register(customServices);
+        new SqliteDatabaseServiceProvider().Register(customServices);
         var customProvider = customServices.BuildServiceProvider();
         await using var customLifetime = customProvider.ConfigureAwait(true);
         Assert.Null(customProvider.GetService<NpgsqlDataSource>());
@@ -388,7 +388,7 @@ public sealed class DatabaseManagerTests
 
         var manager = new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
-            DatabaseConnectionOptions.FromConnectionString("default", "fake", "w", "r"));
+            new FakeConnectionOptions("default", HasReader: true));
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         Assert.Throws<InvalidOperationException>(() => manager.Connection());

@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Drivers;
 using System.Globalization;
 using Xunit;
@@ -88,7 +88,7 @@ public sealed class SqlTranslationNumericTests
 
     private static async Task AssertEachCaseRaisesAsync(CancellationToken ct)
     {
-        var source = SqliteDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", "Data Source=:memory:"));
+        var source = SqliteDriver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("default", "Data Source=:memory:"));
         await using var sourceLifetime = source.ConfigureAwait(false);
         var sqlite = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var sqliteLifetime = sqlite.ConfigureAwait(false);

@@ -205,7 +205,7 @@ public sealed class SqlDirectiveTests
             await File.WriteAllTextAsync(Path.Combine(migDir, "20260101000001_test.sql"), sqliteMigrationSql, TestContext.Current.CancellationToken).ConfigureAwait(false);
             var dbFile = Path.Combine(dir, "test.sqlite");
             var driver = new SqliteDatabaseDriver();
-            var opts = DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={dbFile}");
+            var opts = SqliteConnectionOptions.FromConnectionString("default", $"Data Source={dbFile}");
             var dbDir = Path.Combine(dir, "database");
             var ct = TestContext.Current.CancellationToken;
 

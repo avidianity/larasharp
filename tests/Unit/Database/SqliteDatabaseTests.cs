@@ -221,7 +221,7 @@ public sealed partial class SqliteDatabaseTests
         }
 
         var filePath = Path.Combine(workspace.Root, "concurrent.sqlite");
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, filePath, "", new Larasharp.Framework.Support.Secret(""))
+        var options = new SqliteConnectionOptions("default", filePath)
         {
             ForeignKeys = true,
             BusyTimeoutMilliseconds = 5000,
@@ -308,17 +308,15 @@ public sealed partial class SqliteDatabaseTests
         driver.BindParameter(param, 0, new SqlParameter("plain"));
         Assert.Throws<ArgumentOutOfRangeException>(() => driver.BindParameter(param, -1, "x"));
 
-        var baseOpts = new DatabaseConnectionOptions("default", "sqlite", "", 0, ":memory:", "", new Larasharp.Framework.Support.Secret(""));
+        var baseOpts = new SqliteConnectionOptions("default", ":memory:");
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts, useReadReplica: true));
-        Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { ReadHosts = ["replica"] }));
-        Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { SslMode = "Require" }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { JournalMode = "INVALID" }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { Synchronous = "INVALID" }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { BusyTimeoutMilliseconds = -1 }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { CommandTimeoutSeconds = -1 }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(baseOpts with { Database = "" }));
         Assert.Throws<InvalidDataException>(() => driver.CreateDataSource(
-            DatabaseConnectionOptions.FromConnectionString("default", "sqlite", "Mode=ReadWrite")));
+            SqliteConnectionOptions.FromConnectionString("default", "Mode=ReadWrite")));
     }
 
     [Fact]
@@ -327,7 +325,7 @@ public sealed partial class SqliteDatabaseTests
         using var workspace = new TempWorkspace();
         var driver = new SqliteDatabaseDriver();
 
-        var memOpts = DatabaseConnectionOptions.FromConnectionString("m", "sqlite", "Data Source=:memory:") with
+        var memOpts = SqliteConnectionOptions.FromConnectionString("m", "Data Source=:memory:") with
         {
             CommandTimeoutSeconds = 15,
             BusyTimeoutMilliseconds = 1000,
@@ -345,7 +343,7 @@ public sealed partial class SqliteDatabaseTests
         }
 
         var relPath = "sub/connstr.sqlite";
-        var fileOpts = DatabaseConnectionOptions.FromConnectionString("f", "sqlite", $"Data Source={relPath};Mode=ReadWrite") with
+        var fileOpts = SqliteConnectionOptions.FromConnectionString("f", $"Data Source={relPath};Mode=ReadWrite") with
         {
             BasePath = workspace.Root,
             Synchronous = "FULL",
@@ -362,7 +360,7 @@ public sealed partial class SqliteDatabaseTests
     {
         var driver = new SqliteDatabaseDriver();
         var fileSource = (SqliteDataSource)driver.CreateDataSource(
-            DatabaseConnectionOptions.FromConnectionString("m", "sqlite", "Data Source=:memory:"));
+            SqliteConnectionOptions.FromConnectionString("m", "Data Source=:memory:"));
         await fileSource.DisposeAsync();
         await fileSource.DisposeAsync();
         Assert.Throws<ObjectDisposedException>(() => fileSource.OpenConnection());
@@ -474,7 +472,7 @@ public sealed partial class SqliteDatabaseTests
         using var workspace = new TempWorkspace();
         var filePath = Path.Combine(workspace.Root, "busy.sqlite");
         var driver = new SqliteDatabaseDriver();
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, filePath, "", new Larasharp.Framework.Support.Secret(""))
+        var options = new SqliteConnectionOptions("default", filePath)
         {
             BusyTimeoutMilliseconds = 200,
         };
@@ -532,7 +530,7 @@ public sealed partial class SqliteDatabaseTests
 
         // Connection string without Mode must NOT silently create a missing file.
         var missingPath = Path.Combine(workspace.Root, "no_mode_missing.sqlite");
-        var noModeOpts = DatabaseConnectionOptions.FromConnectionString("nomode", "sqlite", $"Data Source={missingPath}");
+        var noModeOpts = SqliteConnectionOptions.FromConnectionString("nomode", $"Data Source={missingPath}");
         var noModeDb = new DatabaseConnection("nomode", driver, driver.CreateDataSource(noModeOpts));
         await using (noModeDb.ConfigureAwait(false))
         {
@@ -560,7 +558,7 @@ public sealed partial class SqliteDatabaseTests
         }
 
         // Mode=ReadOnly connection string succeeds without failing on journal_mode=WAL.
-        var roOpts = DatabaseConnectionOptions.FromConnectionString("ro", "sqlite", $"Data Source={filePath};Mode=ReadOnly");
+        var roOpts = SqliteConnectionOptions.FromConnectionString("ro", $"Data Source={filePath};Mode=ReadOnly");
         var roDb = new DatabaseConnection("ro", driver, driver.CreateDataSource(roOpts));
         await using (roDb.ConfigureAwait(false))
         {
@@ -645,14 +643,14 @@ public sealed partial class SqliteDatabaseTests
     private static DatabaseConnection CreateMemoryConnection()
     {
         var driver = new SqliteDatabaseDriver();
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, ":memory:", "", new Larasharp.Framework.Support.Secret(""));
+        var options = new SqliteConnectionOptions("default", ":memory:");
         return new DatabaseConnection("default", driver, driver.CreateDataSource(options));
     }
 
     private static DatabaseConnection CreateFileConnection(string path, bool createFile)
     {
         var driver = new SqliteDatabaseDriver();
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, path, "", new Larasharp.Framework.Support.Secret(""));
+        var options = new SqliteConnectionOptions("default", path);
         var source = (SqliteDataSource)driver.CreateDataSource(options);
         if (createFile)
             source.EnsureDatabaseFileExists();

@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -34,9 +33,9 @@ internal sealed class ServerSession : IAsyncDisposable
 
     internal static string NameOf(Guid move) => $"larasharp-move-{move:N}";
 
-    internal static async Task<ServerSession> OpenAsync(DatabaseConnectionOptions options, Guid move, CancellationToken cancellationToken)
+    internal static async Task<ServerSession> OpenAsync(PostgresConnectionOptions options, Guid move, CancellationToken cancellationToken)
     {
-        var settings = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(options, readOnly: false))
+        var settings = new NpgsqlConnectionStringBuilder(options.BuildConnectionString(readOnly: false))
         {
             Pooling = false,
             KeepAlive = 15,

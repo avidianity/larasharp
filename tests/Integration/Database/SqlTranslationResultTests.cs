@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Targets;
@@ -19,7 +20,7 @@ public sealed class SqlTranslationResultTests
     {
         var ct = TestContext.Current.CancellationToken;
         var driver = new PostgresDatabaseDriver();
-        var source = driver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "pgsql", postgresConnectionString));
+        var source = driver.CreateDataSource(PostgresConnectionOptions.FromConnectionString("default", postgresConnectionString));
         await using var sourceLifetime = source.ConfigureAwait(false);
         var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var connectionLifetime = connection.ConfigureAwait(false);
@@ -92,7 +93,7 @@ public sealed class SqlTranslationResultTests
         CancellationToken ct)
     {
         var driver = new SqliteDatabaseDriver();
-        var source = driver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", "Data Source=:memory:"));
+        var source = driver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("default", "Data Source=:memory:"));
         await using var sourceLifetime = source.ConfigureAwait(false);
         var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var connectionLifetime = connection.ConfigureAwait(false);

@@ -81,11 +81,11 @@ public sealed class MigrationTests
         await cache.PutAsync("survivor", "kept", TimeSpan.FromMinutes(5)).ConfigureAwait(true);
 
         var token = TestContext.Current.CancellationToken;
-        var result = await MigrationCommand.RunAsync(["migrate"], database, "testing",
+        var result = await PostgresMigrations.RunAsync(["migrate"], database, "testing",
             cancellationToken: token).ConfigureAwait(true);
         Assert.Contains("history.sql", result, StringComparison.Ordinal);
 
-        var reset = await MigrationCommand.RunAsync(["migrate:reset"], database, "testing",
+        var reset = await PostgresMigrations.RunAsync(["migrate:reset"], database, "testing",
             cancellationToken: token).ConfigureAwait(true);
         Assert.Contains("Rolled back: 20260101000001_jobs.sql", reset, StringComparison.Ordinal);
         Assert.Equal("kept", await cache.GetAsync("survivor").ConfigureAwait(true));
@@ -131,7 +131,7 @@ public sealed class MigrationTests
 
             // Verify schema with CommandBehavior.SchemaOnly and DatabaseQueryRecorder.
             var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
-            var manager = new DatabaseManager(drivers, DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database));
+            var manager = new DatabaseManager(drivers, PostgresConnectionOptions.FromConnectionString("default", database));
             await using (manager.ConfigureAwait(true))
             {
                 using var recorder = new DatabaseQueryRecorder(manager);
@@ -160,7 +160,7 @@ public sealed class MigrationTests
             Assert.Contains("Rolled back: 20260101000001_notes.sql", refreshed, StringComparison.Ordinal);
             Assert.Contains("20260101000002_notes_title_idx.sql 1", refreshed, StringComparison.Ordinal);
 
-            var seeded = await MigrationCommand.RunAsync(
+            var seeded = await PostgresMigrations.RunAsync(
                 ["db:seed", "--class=NotesSeeder"],
                 database,
                 "testing",
@@ -257,7 +257,7 @@ public sealed class MigrationTests
     }
 
     private static Task<string> RunCommand(string[] args, string database, DirectoryInfo directory, CancellationToken token) =>
-        MigrationCommand.RunAsync(args, database, "testing", directory.FullName, token);
+        PostgresMigrations.RunAsync(args, database, "testing", directory.FullName, token);
 
     private static DirectoryInfo CreateMigrationsDir(DirectoryInfo directory) =>
         directory.CreateSubdirectory(Path.Combine("migrations", "pgsql"));

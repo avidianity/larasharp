@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Npgsql;
@@ -66,6 +66,6 @@ internal sealed class CopyServer(string administrator, string suffix)
     internal TenantDatabase Open(string database, string cell)
     {
         var address = new NpgsqlConnectionStringBuilder(administrator);
-        return new TenantDatabase(new DatabaseConnectionOptions("control", "pgsql", address.Host!, address.Port, database, Control, new Secret(Password)), cell);
+        return new TenantDatabase(new PostgresConnectionOptions("control", address.Host!, address.Port, database, Control, new Secret(Password)), cell);
     }
 }

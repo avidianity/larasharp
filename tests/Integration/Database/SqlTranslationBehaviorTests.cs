@@ -28,14 +28,14 @@ public sealed class SqlTranslationBehaviorTests
 
                     var pgResults = await RunScenarioAsync(
                         new PostgresDatabaseDriver(),
-                        DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString),
+                        PostgresConnectionOptions.FromConnectionString("default", pgConnString),
                         dir,
                         ct).ConfigureAwait(false);
 
                     var sqliteDbPath = Path.Combine(dir, "parity.sqlite");
                     var sqliteResults = await RunScenarioAsync(
                         new SqliteDatabaseDriver(),
-                        DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={sqliteDbPath}"),
+                        SqliteConnectionOptions.FromConnectionString("default", $"Data Source={sqliteDbPath}"),
                         dir,
                         ct).ConfigureAwait(false);
 

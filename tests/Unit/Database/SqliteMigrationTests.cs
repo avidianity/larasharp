@@ -46,7 +46,7 @@ public sealed class SqliteMigrationTests
             """, Token);
 
         var dbPath = Path.Combine(workspace.Root, "nested", "app.sqlite");
-        var connOptions = new DatabaseConnectionOptions("default", "sqlite", "", 0, dbPath, "", new Larasharp.Framework.Support.Secret(""));
+        var connOptions = new SqliteConnectionOptions("default", dbPath);
         var driver = new SqliteDatabaseDriver();
         var seeders = new Dictionary<string, ISeeder>(StringComparer.Ordinal)
         {
@@ -308,7 +308,7 @@ public sealed class SqliteMigrationTests
         var dbPath = Path.Combine(workspace.Root, "timeout.sqlite");
         var driver = new SqliteDatabaseDriver();
         var source = (SqliteDataSource)driver.CreateDataSource(
-            new DatabaseConnectionOptions("default", "sqlite", "", 0, dbPath, "", new Larasharp.Framework.Support.Secret("")));
+            new SqliteConnectionOptions("default", dbPath));
         source.EnsureDatabaseFileExists();
         await using var sourceLifetime = source.ConfigureAwait(false);
 
@@ -327,14 +327,14 @@ public sealed class SqliteMigrationTests
     private static Task<string> RunCmdAsync(string[] args, DatabaseConnectionOptions options, SqliteDatabaseDriver driver, string dbDir) =>
         MigrationCommand.RunAsync(args, options, driver, "local", dbDir, MigrationOptions.Default, null, Token);
 
-    private static (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)
+    private static (string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver)
         CreateSqliteWorkspace(TempWorkspace workspace, string dbFileName)
     {
         var dbDir = Path.Combine(workspace.Root, "database");
         var migrationsDir = Path.Combine(dbDir, "migrations", "sqlite");
         Directory.CreateDirectory(migrationsDir);
         var dbPath = Path.Combine(workspace.Root, dbFileName);
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, dbPath, "", new Larasharp.Framework.Support.Secret(""));
+        var options = new SqliteConnectionOptions("default", dbPath);
         return (dbDir, migrationsDir, options, new SqliteDatabaseDriver());
     }
 
@@ -360,11 +360,9 @@ public sealed class SqliteMigrationTests
     }
 
     [Fact]
-    public async Task BlankPostgresConnectionStringThrowsArgumentExceptionNotArgumentOutOfRange()
+    public void BlankPostgresConnectionStringThrowsArgumentExceptionNotArgumentOutOfRange()
     {
-        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
-            MigrationCommand.RunAsync(["migrate:status"], "", "local", cancellationToken: Token));
-        Assert.IsNotType<ArgumentOutOfRangeException>(error);
+        Assert.Throws<ArgumentException>(() => PostgresConnectionOptions.FromConnectionString("default", ""));
     }
 
     [Fact]
@@ -408,7 +406,7 @@ public sealed class SqliteMigrationTests
             """, Token);
 
         var driver = new SqliteDatabaseDriver();
-        var opts = new DatabaseConnectionOptions("mem", "sqlite", "", 0, ":memory:", "", new Larasharp.Framework.Support.Secret(""));
+        var opts = new SqliteConnectionOptions("mem", ":memory:");
         var db = new DatabaseConnection("mem", driver, driver.CreateDataSource(opts), directory: dbDir);
         await using var lifetime = db.ConfigureAwait(false);
 

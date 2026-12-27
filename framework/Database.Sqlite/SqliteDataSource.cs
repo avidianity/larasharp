@@ -29,7 +29,7 @@ public sealed class SqliteDataSource : DbDataSource
     internal bool DatabaseFileExists => settings.FilePath is null || File.Exists(settings.FilePath);
     internal SemaphoreSlim MigrationGate { get; } = new(1, 1);
 
-    internal static SqliteDataSource Create(DatabaseConnectionOptions options)
+    internal static SqliteDataSource Create(SqliteConnectionOptions options)
     {
         var resolved = SqliteConnectionSettings.Resolve(options);
         if (resolved.FilePath is not null)

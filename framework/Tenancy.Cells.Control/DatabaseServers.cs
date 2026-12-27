@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -12,12 +12,12 @@ internal sealed class DatabaseServers
 {
     private const string Prefix = "CONTROL_SERVER_";
     private const string Example = "postgresql://user:password@host:5432";
-    private readonly DatabaseConnectionOptions central;
-    private readonly Dictionary<string, DatabaseConnectionOptions> servers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly PostgresConnectionOptions central;
+    private readonly Dictionary<string, PostgresConnectionOptions> servers = new(StringComparer.OrdinalIgnoreCase);
 
-    private DatabaseServers(DatabaseConnectionOptions central) => this.central = central;
+    private DatabaseServers(PostgresConnectionOptions central) => this.central = central;
 
-    internal static DatabaseServers Read(IReadOnlyDictionary<string, string> values, DatabaseConnectionOptions central)
+    internal static DatabaseServers Read(IReadOnlyDictionary<string, string> values, PostgresConnectionOptions central)
     {
         var result = new DatabaseServers(central);
         foreach (var (name, value) in values.Where(static pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal)))
@@ -34,7 +34,7 @@ internal sealed class DatabaseServers
     /// <param name="server">The host and port, as in <c>framework.cells.database_server</c>. Null means the server of the central database.</param>
     /// <param name="database">The database to open.</param>
     /// <exception cref="TenancyException">The control tool has no login for the server.</exception>
-    internal DatabaseConnectionOptions Open(string? server, string database = "postgres")
+    internal PostgresConnectionOptions Open(string? server, string database = "postgres")
     {
         if (server is null)
             return central with { Database = database };
@@ -45,10 +45,10 @@ internal sealed class DatabaseServers
             : throw new TenancyException($"The control tool has no login for the PostgreSQL server '{server}'. Set {Prefix}<NAME>={Example} for it.");
     }
 
-    private static string AddressOf(DatabaseConnectionOptions server) => $"{server.Host}:{server.Port}";
+    private static string AddressOf(PostgresConnectionOptions server) => $"{server.Host}:{server.Port}";
 
     /// <summary>Reads one address. A failure names only the setting, because its value contains a password.</summary>
-    private static DatabaseConnectionOptions Parse(string name, string value, DatabaseConnectionOptions central)
+    private static PostgresConnectionOptions Parse(string name, string value, PostgresConnectionOptions central)
     {
         var isAddress = Uri.TryCreate(value, UriKind.Absolute, out var address)
             && address is { Scheme: "postgresql" or "postgres", Port: > 0, AbsolutePath: "" or "/", Query: "", Fragment: "" };

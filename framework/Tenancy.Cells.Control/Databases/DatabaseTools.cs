@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Process.Contracts;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
@@ -61,7 +61,7 @@ internal sealed partial class DatabaseTools(IProcessFactory processes, ControlSe
             : throw new TenancyException($"{tool} does not tell its version. Set {ToolFolderSetting} to the folder of the PostgreSQL tools.");
     }
 
-    private async Task RunAsync(string tool, string[] arguments, DatabaseConnectionOptions server, Guid move, CancellationToken cancellationToken)
+    private async Task RunAsync(string tool, string[] arguments, PostgresConnectionOptions server, Guid move, CancellationToken cancellationToken)
     {
         var password = server.Password.Reveal();
         Dictionary<string, string?> environment = new(StringComparer.Ordinal)

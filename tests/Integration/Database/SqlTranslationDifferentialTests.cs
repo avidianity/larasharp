@@ -38,7 +38,7 @@ public sealed class SqlTranslationDifferentialTests
                 var cases = BuildCases();
                 var pgDriver = new PostgresDatabaseDriver();
                 var sqliteDriver = new SqliteDatabaseDriver();
-                var pgOpts = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString);
+                var pgOpts = PostgresConnectionOptions.FromConnectionString("default", pgConnString);
 
                 for (var i = 0; i < cases.Length; i++)
                     await RunCaseAsync(cases[i], i, pgDriver, pgOpts, sqliteDriver, ct).ConfigureAwait(false);
@@ -83,7 +83,7 @@ public sealed class SqlTranslationDifferentialTests
                 pgDriver, pgOpts, pgScripts,
                 diffCase.Query is not null, diffCase.VerifySql, diffCase.Parameters, isPostgres: true, ct).ConfigureAwait(false);
 
-            var sqliteOpts = DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={sqlitePath}");
+            var sqliteOpts = SqliteConnectionOptions.FromConnectionString("default", $"Data Source={sqlitePath}");
             var sqliteBodies = outputs.Select(static o => o.RenderedBody!).ToArray();
             var sqliteResult = await ExecuteOnDriverAsync(
                 sqliteDriver, sqliteOpts, sqliteBodies,

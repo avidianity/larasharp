@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Tests.Support.Database;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -10,17 +11,17 @@ public sealed class MigrationCommandTests
     [InlineData("make:migration")]
     public Task RejectsUnknownOrIncompleteCommandsBeforeConnecting(string command) =>
         Assert.ThrowsAsync<ArgumentException>("args", () =>
-            MigrationCommand.RunAsync([command], "", "testing", cancellationToken: TestContext.Current.CancellationToken));
+            PostgresMigrations.RunAsync([command], "", "testing", cancellationToken: TestContext.Current.CancellationToken));
 
     [Fact]
     public Task RejectsExtraArgumentsBeforeConnecting() =>
         Assert.ThrowsAsync<ArgumentException>("args", () =>
-            MigrationCommand.RunAsync(["migrate", "extra"], "", "testing", cancellationToken: TestContext.Current.CancellationToken));
+            PostgresMigrations.RunAsync(["migrate", "extra"], "", "testing", cancellationToken: TestContext.Current.CancellationToken));
 
     [Fact]
     public Task RejectsPathSeparatorsInMigrationNames() =>
         Assert.ThrowsAsync<ArgumentException>("name", () =>
-            MigrationCommand.RunAsync(["make:migration", "create_users/extra"], "", "local", cancellationToken: TestContext.Current.CancellationToken));
+            PostgresMigrations.RunAsync(["make:migration", "create_users/extra"], "", "local", cancellationToken: TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task SqlSessionFallsBackToEmbeddedQueriesAndHonorsDiskOverrides()

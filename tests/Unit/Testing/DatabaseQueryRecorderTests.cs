@@ -18,7 +18,7 @@ public sealed class DatabaseQueryRecorderTests
         {
             ["fake"] = new FakeDbDataSource.FakeDriver((_, _) => source),
         };
-        var manager = new DatabaseManager(drivers, DatabaseConnectionOptions.FromConnectionString("default", "fake", "cs"));
+        var manager = new DatabaseManager(drivers, new FakeConnectionOptions("default"));
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         using var recorder = new DatabaseQueryRecorder(manager);

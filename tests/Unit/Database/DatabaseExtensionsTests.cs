@@ -180,7 +180,7 @@ public sealed partial class DatabaseExtensionsTests
     public async Task ProhibitsDestructiveCommandsHandlesMissingMigrationsFolderAndForwardsCliFlags()
     {
         var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
-        var manager = new DatabaseManager(drivers, DatabaseConnectionOptions.FromConnectionString("default", "pgsql", "Host=localhost"));
+        var manager = new DatabaseManager(drivers, PostgresConnectionOptions.FromConnectionString("default", "Host=localhost"));
         await using var managerLifetime = manager.ConfigureAwait(true);
         Assert.False(manager.DestructiveCommandsProhibited);
         manager.ProhibitDestructiveCommands();
@@ -189,8 +189,8 @@ public sealed partial class DatabaseExtensionsTests
         Assert.False(manager.DestructiveCommandsProhibited);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            MigrationCommand.RunAsync(["migrate:fresh", "--force"], "Host=localhost", "local", null,
-                new MigrationOptions(ProhibitDestructive: true), null, null, Token));
+            PostgresMigrations.RunAsync(["migrate:fresh", "--force"], "Host=localhost", "local", null,
+                new MigrationOptions(ProhibitDestructive: true), null, Token));
 
         var temp = Directory.CreateTempSubdirectory("missing mig ");
         try

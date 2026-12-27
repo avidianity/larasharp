@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Parsing;
@@ -127,8 +128,8 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         var schemaOut = target.Translate(schemaFile);
         Assert.True(schemaOut.Succeeded, string.Join('\n', schemaOut.Diagnostics.Select(static d => d.Format())));
 
-        var pgSource = pgDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString));
-        var sqSource = sqliteDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={sqlitePath}"));
+        var pgSource = pgDriver.CreateDataSource(PostgresConnectionOptions.FromConnectionString("default", pgConnString));
+        var sqSource = sqliteDriver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("default", $"Data Source={sqlitePath}"));
         await using (pgSource.ConfigureAwait(false))
         await using (sqSource.ConfigureAwait(false))
         {
@@ -243,8 +244,8 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         var schemaOut = target.Translate(schemaFile);
         Assert.True(schemaOut.Succeeded);
 
-        var pgSource = pgDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString));
-        var sqSource = sqliteDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={sqlitePath}"));
+        var pgSource = pgDriver.CreateDataSource(PostgresConnectionOptions.FromConnectionString("default", pgConnString));
+        var sqSource = sqliteDriver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("default", $"Data Source={sqlitePath}"));
         await using (pgSource.ConfigureAwait(false))
         await using (sqSource.ConfigureAwait(false))
         {

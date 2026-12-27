@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
-using Npgsql;
 using System.Collections.Frozen;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -24,47 +23,6 @@ internal static class SqlCommandExecutor
         bind(command);
         return command;
     }
-
-    internal static void ApplyParameterValue(DbParameter parameter, object? value)
-    {
-        if (value is SqlParameter typed)
-        {
-            parameter.Value = KeepsOffset(typed.DataTypeName) ? typed.Value ?? DBNull.Value : NormalizeParameterValue(typed.Value);
-            if (typed.DbType is { } dbType)
-                parameter.DbType = dbType;
-            if (!string.IsNullOrWhiteSpace(typed.DataTypeName) && parameter is NpgsqlParameter npgsql)
-            {
-                if (typed.DataTypeName.Equals("unknown", StringComparison.OrdinalIgnoreCase))
-                    npgsql.NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Unknown;
-                else
-                    npgsql.DataTypeName = typed.DataTypeName;
-            }
-            return;
-        }
-        parameter.Value = NormalizeParameterValue(value);
-    }
-
-    /// <summary>PostgreSQL stores the offset of a <c>timetz</c> value, while <c>timestamptz</c> accepts only UTC.</summary>
-    private static bool KeepsOffset(string? dataTypeName) =>
-        dataTypeName is not null
-        && (dataTypeName.StartsWith("timetz", StringComparison.OrdinalIgnoreCase)
-            || (dataTypeName.StartsWith("time", StringComparison.OrdinalIgnoreCase)
-                && !dataTypeName.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
-                && dataTypeName.Contains("with time zone", StringComparison.OrdinalIgnoreCase)));
-
-    private static object NormalizeParameterValue(object? value) => value switch
-    {
-        null => DBNull.Value,
-        Ulid ulid => ulid.ToString(),
-        Ulid[] array => Array.ConvertAll(array, static u => u.ToString()),
-        Ulid?[] nullableArray => Array.ConvertAll(nullableArray, static u => u?.ToString()),
-        IEnumerable<Ulid> sequence => sequence.Select(static u => u.ToString()).ToArray(),
-        IEnumerable<Ulid?> nullableSequence => nullableSequence.Select(static u => u?.ToString()).ToArray(),
-        DateTimeOffset time => time.ToUniversalTime(),
-        IEnumerable<DateTimeOffset> times => times.Select(static t => t.ToUniversalTime()).ToArray(),
-        IEnumerable<DateTimeOffset?> nullableTimes => nullableTimes.Select(static t => t?.ToUniversalTime()).ToArray(),
-        _ => value,
-    };
 
     internal static void BindPositional(IDatabaseDriver driver, DbCommand command, IReadOnlyList<object?> parameters)
     {

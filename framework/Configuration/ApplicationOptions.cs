@@ -86,10 +86,13 @@ public sealed class ApplicationOptions
         Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static bool IsDatabaseConfigured(DatabaseOptions database) =>
-        string.Equals(database.Driver, "sqlite", StringComparison.Ordinal)
-            ? !string.IsNullOrWhiteSpace(database.Database)
-            : database.Password.Reveal() is not ("" or "change-me");
+    /// <summary>Only the driver of a third party knows which settings it needs, so choosing it is enough.</summary>
+    private static bool IsDatabaseConfigured(DatabaseOptions database) => database.Driver switch
+    {
+        "sqlite" => !string.IsNullOrWhiteSpace(database.Database),
+        DatabaseEnvironmentReader.DefaultDriver => database.Password.Reveal() is not ("" or "change-me"),
+        _ => true,
+    };
 
     private void ValidateDatabase()
     {

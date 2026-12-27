@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Databases.Moves;
@@ -18,7 +18,7 @@ internal static class RestoreLogin
     internal static string NameOf(Guid move) => $"larasharp_restore_{move:N}";
 
     /// <summary>Creates the login for the unfinished copy, and returns the connection that uses it.</summary>
-    internal static async Task<DatabaseConnectionOptions> CreateAsync(ServerSession server, TenantDatabaseMove move, CancellationToken cancellationToken)
+    internal static async Task<PostgresConnectionOptions> CreateAsync(ServerSession server, TenantDatabaseMove move, CancellationToken cancellationToken)
     {
         var password = RandomNumberGenerator.GetHexString(PasswordLength, lowercase: true);
         var (login, database) = (ServerSession.Quote(NameOf(move.Id)), ServerSession.Quote(move.WorkName));

@@ -62,7 +62,7 @@ internal static class MigrationSteps
     internal static Task<string> MigrateAsync(string folder, string database, params (string Name, string Sql)[] files)
     {
         Write(folder, files);
-        return MigrationCommand.RunAsync(["migrate"], database, "testing", folder, options: null, Token);
+        return PostgresMigrations.RunAsync(["migrate"], database, "testing", folder, Token);
     }
 
     /// <summary>An index needs a migration without a transaction.</summary>

@@ -46,7 +46,7 @@ public sealed class DatabaseRuleCheckerUnitTests
                 new DatabaseRuleClause(DatabaseRuleClauseKind.Equals, "label", new CustomLabel("alpha")),
             ]);
 
-        var (sql, parameters) = DatabaseRuleChecker.BuildQuery(query).Render(new PostgresDatabaseDriver());
+        var (sql, parameters) = PostgresLookup.Build(DatabaseRuleChecker.ToLookup(query)).Render(new PostgresDatabaseDriver());
         Assert.Contains("\"id\" <> $2", sql, StringComparison.Ordinal);
         Assert.Contains("\"deleted_at\" IS NULL", sql, StringComparison.Ordinal);
         Assert.Contains("\"verified_at\" IS NOT NULL", sql, StringComparison.Ordinal);
@@ -66,7 +66,7 @@ public sealed class DatabaseRuleCheckerUnitTests
             "id",
             1,
             Clauses: [new DatabaseRuleClause((DatabaseRuleClauseKind)999, "col", 1)]);
-        Assert.Throws<ArgumentOutOfRangeException>(() => DatabaseRuleChecker.BuildQuery(badClause));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DatabaseRuleChecker.ToLookup(badClause));
     }
 
     [Fact]
@@ -116,6 +116,7 @@ public sealed class DatabaseRuleCheckerUnitTests
     private sealed class StubManager(IDatabaseConnection target) : IDatabaseManager
     {
         public bool DestructiveCommandsProhibited => false;
+        public DatabaseConnectionOptions CentralOptions => throw new NotSupportedException();
         public IDatabaseConnection Connection(string? name = null) => target;
         public IDatabaseConnection CentralConnection() => target;
         public DatabaseConnection CreateConnection(DatabaseConnectionOptions options, string? directory = null) => throw new NotSupportedException();

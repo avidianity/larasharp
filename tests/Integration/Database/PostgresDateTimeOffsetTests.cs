@@ -43,7 +43,7 @@ public sealed class PostgresDateTimeOffsetTests
         {
             var manager = new DatabaseManager(
                 new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() },
-                DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database),
+                PostgresConnectionOptions.FromConnectionString("default", database),
                 AppContext.BaseDirectory);
             await using var lifetime = manager.ConfigureAwait(false);
             var db = manager.Connection();

@@ -20,7 +20,7 @@ public sealed partial class SqliteUlidTests
     public Task SqliteRoundTripsUlidParametersScalarsSqlRowReaderAndVerifier() =>
         UlidDatabaseChecks.VerifyRoundTripAsync(
             new SqliteDatabaseDriver(),
-            new DatabaseConnectionOptions("default", "sqlite", "", 0, ":memory:", "", new Secret("")),
+            new SqliteConnectionOptions("default", ":memory:"),
             "create table ulid_items (id text primary key not null, parent_id text null, label text not null);",
             static (id, parent, label) => new SqliteUlidRow(id, parent, label),
             static async (db, id) =>

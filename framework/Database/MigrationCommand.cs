@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
 using System.Collections.Frozen;
 using System.Globalization;
@@ -28,33 +27,6 @@ public static class MigrationCommand
     private static readonly FrozenSet<string> Prohibitable =
         new[] { "migrate:fresh", "db:wipe", "migrate:reset", "migrate:refresh" }
             .ToFrozenSet(StringComparer.Ordinal);
-
-    public static Task<string> RunAsync(
-        string[] args,
-        string connectionString,
-        string? environment,
-        string? directory = null,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(args, connectionString, environment, directory, options: null, seeders: null, cancellationToken);
-
-    public static Task<string> RunAsync(
-        string[] args,
-        string connectionString,
-        string? environment,
-        string? directory,
-        MigrationOptions? options,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(args, connectionString, environment, directory, options, seeders: null, cancellationToken);
-
-    public static Task<string> RunAsync(
-        string[] args,
-        string connectionString,
-        string? environment,
-        string? directory,
-        MigrationOptions? options,
-        IReadOnlyDictionary<string, ISeeder>? seeders,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(args, connectionString, environment, directory, options, seeders, driver: null, cancellationToken);
 
     public static async Task<string> RunAsync(
         string[] args,
@@ -102,34 +74,6 @@ public static class MigrationCommand
             options,
             () => connection.Driver.Name,
             (handler, parsed, resolvedDir) => handler(new MigrationRunner(connection, resolvedDir, seeders), parsed, cancellationToken));
-    }
-
-    public static Task<string> RunAsync(
-        string[] args,
-        string connectionString,
-        string? environment,
-        string? directory,
-        MigrationOptions? options,
-        IReadOnlyDictionary<string, ISeeder>? seeders,
-        IDatabaseDriver? driver,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(args);
-        return ExecuteAsync(
-            args,
-            environment,
-            directory,
-            options,
-            () => driver?.Name ?? "pgsql",
-            async (handler, parsed, resolvedDir) =>
-            {
-                var resolvedDriver = driver ?? new PostgresDatabaseDriver();
-                var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", resolvedDriver.Name, connectionString);
-                var source = resolvedDriver.CreateDataSource(connOptions, useReadReplica: false);
-                var connection = new DatabaseConnection("migration", resolvedDriver, source, directory: resolvedDir);
-                await using (connection.ConfigureAwait(false))
-                    return await handler(new MigrationRunner(connection, resolvedDir, seeders), parsed, cancellationToken).ConfigureAwait(false);
-            });
     }
 
     public static async Task<string> RunAsync(

@@ -1,12 +1,40 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Contracts;
 
-/// <summary>Minimal driver contract encapsulating SQL dialect, connection pooling, and transient failure semantics.</summary>
+/// <summary>
+/// Everything that the framework has to know about one kind of database. Code asks for an answer here, and never compares the name of a driver.
+/// A driver that can open other databases beside the central one also implements <see cref="IDatabaseServer"/>.
+/// </summary>
 public interface IDatabaseDriver
 {
     string Name { get; }
     IDatabaseMigrationDialect Migrations { get; }
+
+    /// <summary>Gets a value indicating whether a failed statement makes the whole transaction unusable.</summary>
+    bool FailedStatementAbortsTransaction { get; }
+
+    /// <summary>Gets a query with the schema and the name of each table, without the tables of the database itself.</summary>
+    SqlQuery ListTables { get; }
+
+    /// <summary>Reads the settings of the driver. An error names the setting, and never shows a secret.</summary>
+    /// <param name="env">The settings, such as <c>DB_DATABASE</c>.</param>
+    /// <param name="connection">The name of the new connection.</param>
+    /// <param name="basePath">The folder of the application, for a path that is not absolute.</param>
+    DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath);
+
+    /// <summary>Tells which processes can open the database.</summary>
+    StoreReach ReachOf(DatabaseConnectionOptions options);
+
+    /// <summary>
+    /// Gives the settings for writes that must not wait for a transaction of the caller. A database with one writer at a time needs a second
+    /// database for them.
+    /// </summary>
+    /// <param name="options">The settings of the connection.</param>
+    /// <param name="purpose">A word for the second database, such as <c>cache</c>.</param>
+    DatabaseConnectionOptions OutsideTransactions(DatabaseConnectionOptions options, string purpose) => options;
 
     DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false);
 
@@ -28,6 +56,18 @@ public interface IDatabaseDriver
     /// every other error.
     /// </summary>
     string? DescribeConnectionFailure(Exception exception) => null;
+
+    /// <summary>Answers a lookup with the comparison rules of this database. A value that the column cannot hold has no row.</summary>
+    /// <remarks><see cref="DatabaseLookupQuery"/> has the parts that every driver needs.</remarks>
+    Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken);
+
+    /// <summary>Gives a query that reads every row of a table with values that can be compared as text.</summary>
+    SqlQuery ReadAsText(string schema, string table);
+
+    /// <summary>Tells why the type cannot hold the values of a result column, or returns null when it can.</summary>
+    /// <param name="column">The column, as the database describes it.</param>
+    /// <param name="expected">The type to check, or null to check only whether the database describes the column.</param>
+    string? ColumnProblem(DbColumn column, Type? expected);
 
     Task ApplySessionContextAsync(
         DbConnection connection,

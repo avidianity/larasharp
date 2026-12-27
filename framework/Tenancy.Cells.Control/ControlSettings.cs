@@ -1,5 +1,5 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -11,7 +11,7 @@ internal sealed class ControlSettings
 {
     private readonly IReadOnlyDictionary<string, string> values;
 
-    private ControlSettings(IReadOnlyDictionary<string, string> values, DatabaseConnectionOptions central)
+    private ControlSettings(IReadOnlyDictionary<string, string> values, PostgresConnectionOptions central)
     {
         this.values = values;
         Central = central;
@@ -20,7 +20,7 @@ internal sealed class ControlSettings
     }
 
     /// <summary>Gets the login for the central database. It may create logins and databases. SQL on it must name every schema except <c>pg_catalog</c>.</summary>
-    internal DatabaseConnectionOptions Central { get; }
+    internal PostgresConnectionOptions Central { get; }
 
     /// <summary>Gets the logins for the PostgreSQL servers of the tenant databases.</summary>
     internal DatabaseServers Servers { get; }
@@ -74,7 +74,7 @@ internal sealed class ControlSettings
         }
     }
 
-    private static DatabaseConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
+    private static PostgresConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
     {
         DatabaseOptions database;
         try
@@ -93,7 +93,7 @@ internal sealed class ControlSettings
 
         // Every connection of the control tool comes from these options, also those of DatabaseServers. A login that may create in 'public' could
         // plant a function there that PostgreSQL prefers to its own one, and the control login would run it. So only the schema of the system counts.
-        return DatabaseConnectionOptions.FromOptions(database, "control") with
+        return PostgresConnectionOptions.FromOptions(database, "control") with
         {
             ReadHosts = [],
             SearchPath = "pg_catalog",

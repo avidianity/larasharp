@@ -200,7 +200,7 @@ public sealed class FrameworkConcurrencyTests
             });
             var manager = new DatabaseManager(
                 new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
-                DatabaseConnectionOptions.FromConnectionString("default", "fake", "w", "r"));
+                new FakeConnectionOptions("default", HasReader: true));
             await using var managerLifetime = manager.ConfigureAwait(false);
 
             var outcomes = await ConcurrencyHarness.RunContendedAsync(Contention, async index =>

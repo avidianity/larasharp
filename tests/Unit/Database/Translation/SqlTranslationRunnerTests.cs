@@ -193,7 +193,7 @@ public sealed class SqlTranslationRunnerTests
 
         var dbFile = Path.Combine(dir.Path, "app.sqlite");
         var driver = new SqliteDatabaseDriver();
-        var connOptions = DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={dbFile}");
+        var connOptions = SqliteConnectionOptions.FromConnectionString("default", $"Data Source={dbFile}");
 
         var dbDir = Path.Combine(dir.Path, "database");
         var migrateOutput = await MigrationCommand.RunAsync(

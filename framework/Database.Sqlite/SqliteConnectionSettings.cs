@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;
 
@@ -16,13 +15,13 @@ internal sealed record SqliteConnectionSettings(
     int? BusyTimeoutMilliseconds,
     string? Synchronous)
 {
-    private static readonly string[] ValidJournalModes = ["DELETE", "TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF"];
-    private static readonly string[] ValidSynchronousModes = ["OFF", "NORMAL", "FULL", "EXTRA"];
+    internal static readonly string[] JournalModes = ["DELETE", "TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF"];
+    internal static readonly string[] SynchronousModes = ["OFF", "NORMAL", "FULL", "EXTRA"];
 
-    internal static SqliteConnectionSettings Resolve(DatabaseConnectionOptions options)
+    internal static SqliteConnectionSettings Resolve(SqliteConnectionOptions options)
     {
-        var journalMode = NormalizeMode(options.JournalMode, ValidJournalModes, "DB_JOURNAL_MODE");
-        var synchronous = NormalizeMode(options.Synchronous, ValidSynchronousModes, "DB_SYNCHRONOUS");
+        var journalMode = NormalizeMode(options.JournalMode, JournalModes, "DB_JOURNAL_MODE");
+        var synchronous = NormalizeMode(options.Synchronous, SynchronousModes, "DB_SYNCHRONOUS");
         if (options.BusyTimeoutMilliseconds is < 0)
             throw new InvalidDataException("DB_BUSY_TIMEOUT");
         if (options.CommandTimeoutSeconds is < 0)
@@ -34,7 +33,7 @@ internal sealed record SqliteConnectionSettings(
     }
 
     private static SqliteConnectionSettings FromDatabasePath(
-        DatabaseConnectionOptions options,
+        SqliteConnectionOptions options,
         string? journalMode,
         string? synchronous)
     {
@@ -56,7 +55,7 @@ internal sealed record SqliteConnectionSettings(
     }
 
     private static SqliteConnectionSettings FromConnectionString(
-        DatabaseConnectionOptions options,
+        SqliteConnectionOptions options,
         string? journalMode,
         string? synchronous)
     {
@@ -81,7 +80,7 @@ internal sealed record SqliteConnectionSettings(
         SqliteConnectionStringBuilder builder,
         string resolvedPath,
         string rawDisplay,
-        DatabaseConnectionOptions options,
+        SqliteConnectionOptions options,
         string? journalMode,
         string? synchronous)
     {
@@ -104,7 +103,7 @@ internal sealed record SqliteConnectionSettings(
     }
 
     private static SqliteConnectionSettings ForMemory(
-        DatabaseConnectionOptions options,
+        SqliteConnectionOptions options,
         string? journalMode,
         string? synchronous,
         SqliteConnectionStringBuilder? template)
@@ -138,7 +137,7 @@ internal sealed record SqliteConnectionSettings(
     private static bool HasExplicitMode(string connectionString) =>
         new DbConnectionStringBuilder { ConnectionString = connectionString }.ContainsKey("Mode");
 
-    private static int? ResolveEffectiveBusyTimeout(DatabaseConnectionOptions options)
+    private static int? ResolveEffectiveBusyTimeout(SqliteConnectionOptions options)
     {
         if (options.BusyTimeoutMilliseconds is not { } busyMs)
             return null;
@@ -150,7 +149,7 @@ internal sealed record SqliteConnectionSettings(
         return busyMs;
     }
 
-    private static void ApplyDefaultTimeout(SqliteConnectionStringBuilder builder, DatabaseConnectionOptions options)
+    private static void ApplyDefaultTimeout(SqliteConnectionStringBuilder builder, SqliteConnectionOptions options)
     {
         if (options.BusyTimeoutMilliseconds is not null)
         {

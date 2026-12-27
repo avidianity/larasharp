@@ -12,7 +12,7 @@ internal sealed class MigrationReader(IDatabaseManager manager)
 {
     /// <summary>Reads the applied migrations, in the order in which they ran. A new database has none.</summary>
     /// <exception cref="TenancyException">The table is not the one of the migration runner.</exception>
-    internal Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(DatabaseConnectionOptions options, CancellationToken cancellationToken) =>
+    internal Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(PostgresConnectionOptions options, CancellationToken cancellationToken) =>
         UseAsync<IReadOnlyList<AppliedMigration>>(options, async sql => await FindTableAsync(sql, cancellationToken).ConfigureAwait(false) switch
         {
             null => [],
@@ -27,7 +27,7 @@ internal sealed class MigrationReader(IDatabaseManager manager)
     /// <param name="login">The login of the runner, or null for the one that owns the table of the applied migrations.</param>
     /// <param name="cancellationToken">Stops the work.</param>
     /// <exception cref="TenancyException">The login or the database has a search path of its own.</exception>
-    internal Task<Migrations.DatabaseFacts> ReadFactsAsync(DatabaseConnectionOptions options, string? login, CancellationToken cancellationToken) =>
+    internal Task<Migrations.DatabaseFacts> ReadFactsAsync(PostgresConnectionOptions options, string? login, CancellationToken cancellationToken) =>
         UseAsync(options, async sql =>
         {
             var runner = login ?? (await FindTableAsync(sql, cancellationToken).ConfigureAwait(false))?.Owner ?? options.Username;
@@ -40,7 +40,7 @@ internal sealed class MigrationReader(IDatabaseManager manager)
             return RunnerPath.Apply(await new CatalogReader(sql).ReadAsync(cancellationToken).ConfigureAwait(false), runner);
         }, cancellationToken);
 
-    private async Task<T> UseAsync<T>(DatabaseConnectionOptions options, Func<EmbeddedSql, Task<T>> read, CancellationToken cancellationToken)
+    private async Task<T> UseAsync<T>(PostgresConnectionOptions options, Func<EmbeddedSql, Task<T>> read, CancellationToken cancellationToken)
     {
         var database = SafeDatabaseReader.Open(manager, options);
         await using var lifetime = database.ConfigureAwait(false);

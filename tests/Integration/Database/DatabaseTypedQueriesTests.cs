@@ -45,7 +45,7 @@ public sealed partial class DatabaseTypedQueriesTests
             "select id, display_name, meta::text as meta, priority from widgets where id >= @min order by id;", Token).ConfigureAwait(true);
 
         var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
-        var options = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database);
+        var options = PostgresConnectionOptions.FromConnectionString("default", database);
         var manager = new DatabaseManager(drivers, options, temp.FullName);
         await using var managerLifetime = manager.ConfigureAwait(true);
         var db = manager.Connection();
@@ -147,12 +147,12 @@ public sealed partial class DatabaseTypedQueriesTests
             drop table seed_items;
             """, Token).ConfigureAwait(true);
         var seeders = new Dictionary<string, ISeeder>(StringComparer.Ordinal) { ["ItemSeeder"] = new ItemSeeder() };
-        var fresh = await MigrationCommand.RunAsync(
+        var fresh = await PostgresMigrations.RunAsync(
             ["migrate:fresh", "--no-history-check", "--seed", "--class=ItemSeeder"],
             database, "testing", temp.FullName, options: null, seeders, Token).ConfigureAwait(true);
         Assert.Contains("Seeded: ItemSeeder", fresh, StringComparison.Ordinal);
 
-        var refreshed = await MigrationCommand.RunAsync(
+        var refreshed = await PostgresMigrations.RunAsync(
             ["migrate:refresh", "--no-history-check", "--seed", "--class=ItemSeeder"],
             database, "testing", temp.FullName, options: null, seeders, Token).ConfigureAwait(true);
         Assert.Contains("Rolled back: 20260101000001_seed_items.sql", refreshed, StringComparison.Ordinal);

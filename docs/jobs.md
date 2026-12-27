@@ -137,7 +137,7 @@ The database changes stay committed.
 On `redis`, a crash between the commit and the push loses that one job.
 That is Laravel's accepted cost, and there is no outbox.
 
-Use `SqlSession.RunAsync` to share the transaction with application writes and their audit context.
+Use `SqlSession.RunAsync` with the driver of the connection to share the transaction with application writes and their audit context.
 
 ## Workers
 

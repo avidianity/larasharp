@@ -1,9 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Npgsql;
-using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
@@ -21,8 +18,7 @@ internal sealed class TenantDatabases(
     /// <summary>Creates the database when it is missing, and marks it as the property of the tenant.</summary>
     internal async Task CreateAsync(Tenant tenant, CancellationToken cancellationToken)
     {
-        if (!connections.IsSqlite)
-            await CreatePostgresAsync(tenant, cancellationToken).ConfigureAwait(false);
+        await connections.CreateIfMissingAsync(tenant, cancellationToken).ConfigureAwait(false);
         await tenancy.RunAsync(tenant, async services =>
         {
             var connection = ConnectionOf(services);
@@ -100,25 +96,6 @@ internal sealed class TenantDatabases(
             MigrationOptions.Default with { RequireHistoryTriggers = application.Database.RequireHistoryTriggers },
             seeders.All,
             cancellationToken);
-
-    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "A database name cannot be a parameter. It is validated against a fixed pattern and quoted.")]
-    private async Task CreatePostgresAsync(Tenant tenant, CancellationToken cancellationToken)
-    {
-        var name = TenantDatabaseName.Validate(tenant.DatabaseName);
-        var server = connections.OpenServer();
-        await using var lifetime = server.ConfigureAwait(false);
-        if (await server.OnWrite().ExistsAsync($"select 1 from pg_database where datname = {name}", cancellationToken).ConfigureAwait(false))
-            return;
-        try
-        {
-            await server.ExecuteAsync(SqlQuery.Raw($"create database {server.Driver.QuoteIdentifier(name)}"), cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbException error) when (error.SqlState is PostgresErrorCodes.DuplicateDatabase or PostgresErrorCodes.UniqueViolation)
-        {
-            // Another server created it at the same moment. The owner check decides whether it is usable.
-        }
-    }
 
     private sealed record DatabaseOwner(Guid TenantId, bool Seeded);
 }

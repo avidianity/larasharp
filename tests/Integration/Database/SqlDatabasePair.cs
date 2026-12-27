@@ -31,9 +31,9 @@ internal sealed class SqlDatabasePair
             async connectionString =>
             {
                 var ct = TestContext.Current.CancellationToken;
-                var postgresSource = PostgresDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "pgsql", connectionString));
+                var postgresSource = PostgresDriver.CreateDataSource(PostgresConnectionOptions.FromConnectionString("default", connectionString));
                 await using var postgresSourceLifetime = postgresSource.ConfigureAwait(false);
-                var sqliteSource = SqliteDriver.CreateDataSource(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", "Data Source=:memory:"));
+                var sqliteSource = SqliteDriver.CreateDataSource(SqliteConnectionOptions.FromConnectionString("default", "Data Source=:memory:"));
                 await using var sqliteSourceLifetime = sqliteSource.ConfigureAwait(false);
                 var postgres = await postgresSource.OpenConnectionAsync(ct).ConfigureAwait(false);
                 await using var postgresLifetime = postgres.ConfigureAwait(false);

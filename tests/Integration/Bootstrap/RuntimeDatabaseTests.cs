@@ -3,6 +3,7 @@ using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
@@ -138,7 +139,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         var notify = services.GetRequiredService<Notifier>();
         var recipient = new Recipient("example") { Email = "example@example.test" };
         var transport = Assert.IsType<ArrayTransport>(services.GetRequiredService<INotificationTransport>());
-        async Task<bool> Send(bool rollback) => await SqlSession.RunAsync<bool>(source, "test", "request", async _ =>
+        async Task<bool> Send(bool rollback) => await SqlSession.RunAsync<bool>(source, new PostgresDatabaseDriver(), "test", "request", async _ =>
         {
             await notify.SendAsync(recipient, new InvoiceReady { DueAt = DateTimeOffset.UnixEpoch }, token).ConfigureAwait(true);
             return rollback ? throw new InvalidOperationException("Rollback") : true;

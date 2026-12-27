@@ -206,7 +206,7 @@ public sealed class SqliteMigrationSafetyTests
             "pg",
             pgDriver,
             pgDriver.CreateDataSource(
-                DatabaseConnectionOptions.FromConnectionString("pg", "pgsql", "Host=127.0.0.1;Database=test;Username=test")));
+                PostgresConnectionOptions.FromConnectionString("pg", "Host=127.0.0.1;Database=test;Username=test")));
         await using var pgLifetime = pgConn.ConfigureAwait(false);
         var notSupportedUp = await Assert.ThrowsAsync<NotSupportedException>(() =>
             pgDialect.ApplyWithoutForeignKeysAsync(pgConn, pgFile, 1, Token));
@@ -594,7 +594,7 @@ public sealed class SqliteMigrationSafetyTests
         Assert.Equal("cannot open <path>: busy", SqliteDatabaseDriver.RedactPaths(unquotedKnown, knownPath));
         Assert.Equal("cannot open <path>: busy", SqliteDatabaseDriver.RedactPaths("cannot open C:/My App/db.sqlite: busy", @"C:\My App\db.sqlite"));
         Assert.Null(SqliteDatabaseDriver.ResolveKnownFilePath(
-            new DatabaseConnectionOptions("default", "sqlite", "", 0, "", "", new Larasharp.Framework.Support.Secret(""))));
+            new SqliteConnectionOptions("default", "")));
     }
 
     [Fact]
@@ -712,7 +712,7 @@ public sealed class SqliteMigrationSafetyTests
     private static Task<string> RunCmdAsync(string[] args, DatabaseConnectionOptions options, SqliteDatabaseDriver driver, string dbDir) =>
         SqliteTestFixture.RunCmdAsync(args, options, driver, dbDir, Token);
 
-    private static (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)
+    private static (string DbDir, string MigrationsDir, SqliteConnectionOptions Options, SqliteDatabaseDriver Driver)
         CreateSqliteWorkspace(TempWorkspace workspace, string dbFileName) =>
         SqliteTestFixture.CreateWorkspace(workspace, dbFileName);
 }

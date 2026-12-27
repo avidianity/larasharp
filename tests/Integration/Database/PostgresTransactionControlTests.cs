@@ -241,7 +241,7 @@ public sealed class PostgresTransactionControlTests
         // - after a normal migration (left at 0), the next step (C# seeder in same tx) sees the restored '3s'
         // - after a migration that sets '5s', the next step (C# seeder in same tx) sees '5s' kept!
         var driver = new Larasharp.Framework.Database.Drivers.PostgresDatabaseDriver();
-        var connOpts = DatabaseConnectionOptions.FromConnectionString("timeout_test", "pgsql", database);
+        var connOpts = PostgresConnectionOptions.FromConnectionString("timeout_test", database);
         var source = driver.CreateDataSource(connOpts, useReadReplica: false);
         var db = new DatabaseConnection("timeout_test", driver, source, directory: Path.Combine(workspace.Root, "database"));
         await using (db.ConfigureAwait(true))
@@ -301,8 +301,8 @@ public sealed class PostgresTransactionControlTests
             "insert into items(id, name) values (2, 'seeded');",
             Token).ConfigureAwait(true);
 
-        Assert.Equal("Wiped", await MigrationCommand.RunAsync(["db:wipe"], database, "testing", Path.Combine(workspace.Root, "database"), Token).ConfigureAwait(true));
-        await MigrationCommand.RunAsync(["migrate", "--no-history-check"], database, "testing", Path.Combine(workspace.Root, "database"), Token).ConfigureAwait(true);
+        Assert.Equal("Wiped", await PostgresMigrations.RunAsync(["db:wipe"], database, "testing", Path.Combine(workspace.Root, "database"), Token).ConfigureAwait(true));
+        await PostgresMigrations.RunAsync(["migrate", "--no-history-check"], database, "testing", Path.Combine(workspace.Root, "database"), Token).ConfigureAwait(true);
 
         var source = NpgsqlDataSource.Create(database);
         await using (source.ConfigureAwait(true))

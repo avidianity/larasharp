@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using System.Net;
 using System.Net.Sockets;
 
@@ -12,10 +12,10 @@ internal sealed class FakePooler : IAsyncDisposable
 
     private readonly CancellationTokenSource stop = new();
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
-    private readonly DatabaseConnectionOptions server;
+    private readonly PostgresConnectionOptions server;
     private readonly Task work;
 
-    internal FakePooler(DatabaseConnectionOptions server)
+    internal FakePooler(PostgresConnectionOptions server)
     {
         this.server = server;
         listener.Start();

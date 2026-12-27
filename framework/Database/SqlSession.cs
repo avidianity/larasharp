@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using System.Data.Common;
 
 namespace Larasharp.Framework.Database;
@@ -7,7 +6,6 @@ namespace Larasharp.Framework.Database;
 /// <summary>Transactional SQL session carrying an actor and request identity for audit and history triggers.</summary>
 public sealed class SqlSession
 {
-    private static readonly PostgresDatabaseDriver DefaultDriver = new();
     private readonly DatabaseConnection connection;
     private readonly CancellationToken cancellation;
 
@@ -16,15 +14,6 @@ public sealed class SqlSession
         this.connection = connection;
         this.cancellation = cancellation;
     }
-
-    public static Task<T> RunAsync<T>(
-        DbDataSource source,
-        string actor,
-        string requestId,
-        Func<SqlSession, Task<T>> work,
-        string? directory = null,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(source, DefaultDriver, actor, requestId, work, directory, cancellationToken);
 
     public static async Task<T> RunAsync<T>(
         DbDataSource source,

@@ -33,7 +33,7 @@ public sealed class DatabaseRuleCheckerTests
                 new DatabaseRuleClause(DatabaseRuleClauseKind.NotEquals, "verified_at", null),
             ]);
 
-        var (sql, parameters) = DatabaseRuleChecker.BuildQuery(query).Render(new PostgresDatabaseDriver());
+        var (sql, parameters) = Build(query).Render(new PostgresDatabaseDriver());
         Assert.Equal(
             "SELECT EXISTS (SELECT 1 FROM \"public\".\"users\" WHERE \"email\" = $1 and \"id\" <> $2 and \"tenant_id\" = $3 and \"role\" <> $4 and \"deleted_at\" IS NULL and \"verified_at\" IS NOT NULL)",
             sql);
@@ -46,9 +46,11 @@ public sealed class DatabaseRuleCheckerTests
             ],
             parameters);
 
-        Assert.Throws<ArgumentException>(() => DatabaseRuleChecker.BuildQuery(new DatabaseRuleQuery("users; DROP TABLE users", "email", "a")));
-        Assert.Throws<ArgumentException>(() => DatabaseRuleChecker.BuildQuery(new DatabaseRuleQuery("users", "email; --", "a")));
+        Assert.Throws<ArgumentException>(() => Build(new DatabaseRuleQuery("users; DROP TABLE users", "email", "a")));
+        Assert.Throws<ArgumentException>(() => Build(new DatabaseRuleQuery("users", "email; --", "a")));
     }
+
+    private static SqlQuery Build(DatabaseRuleQuery query) => PostgresLookup.Build(DatabaseRuleChecker.ToLookup(query));
 
     [Trait("Category", "Integration")]
     [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]

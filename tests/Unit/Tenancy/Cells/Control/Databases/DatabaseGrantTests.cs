@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Framework.Tenancy.Databases.Moves;
@@ -8,7 +8,7 @@ namespace Larasharp.Tests.Unit.Tenancy.Cells.Control.Databases;
 
 public sealed class DatabaseGrantTests
 {
-    private static readonly TenantDatabase Copy = new(new DatabaseConnectionOptions("control", "pgsql", "east", 5432, "copy", "control", new Secret("")), "cell \"b\"");
+    private static readonly TenantDatabase Copy = new(new PostgresConnectionOptions("control", "east", 5432, "copy", "control", new Secret("")), "cell \"b\"");
 
     [Theory]
     [InlineData("cell", "\"cell \"\"b\"\"\"", null)]

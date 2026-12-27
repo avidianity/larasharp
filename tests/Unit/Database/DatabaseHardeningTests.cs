@@ -98,7 +98,7 @@ public sealed class DatabaseHardeningTests
 
         var manager = new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
-            DatabaseConnectionOptions.FromConnectionString("default", "fake", "w", "r"));
+            new FakeConnectionOptions("default", HasReader: true));
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         var connectTask = Task.Run(() => manager.Connection(), Token);
@@ -110,7 +110,7 @@ public sealed class DatabaseHardeningTests
         {
             try
             {
-                manager.AddConnection(DatabaseConnectionOptions.FromConnectionString("probe-" + Guid.NewGuid().ToString("N"), "fake", "w"));
+                manager.AddConnection(new FakeConnectionOptions("probe-" + Guid.NewGuid().ToString("N")));
             }
             catch (ObjectDisposedException)
             {
@@ -133,7 +133,7 @@ public sealed class DatabaseHardeningTests
         var driver = new FakeDbDataSource.FakeDriver((_, _) => source);
         var manager = new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
-            DatabaseConnectionOptions.FromConnectionString("default", "fake", "w"));
+            new FakeConnectionOptions("default"));
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         var observed = new List<QueryExecuted>();
@@ -237,18 +237,16 @@ public sealed class DatabaseHardeningTests
     {
         var driver = new PostgresDatabaseDriver();
 
-        var multiReadConnOpts = DatabaseConnectionOptions.FromConnectionString(
+        var multiReadConnOpts = PostgresConnectionOptions.FromConnectionString(
             "multi-read-cs",
-            "pgsql",
             "Host=primary.local;Database=app;Username=app;Password=secret",
             "Host=replica1.local,replica2.local;Database=app;Username=app;Password=secret");
         await using var multiRead = driver.CreateDataSource(multiReadConnOpts, useReadReplica: true);
         var multiReadSource = Assert.IsType<NpgsqlMultiHostDataSource>(multiRead);
         Assert.Equal("prefer-standby", new NpgsqlConnectionStringBuilder(multiReadSource.ConnectionString).TargetSessionAttributes);
 
-        var multiWriteOpts = DatabaseConnectionOptions.FromConnectionString(
+        var multiWriteOpts = PostgresConnectionOptions.FromConnectionString(
             "multi-write-cs",
-            "pgsql",
             "Host=primary1.local,primary2.local;Database=app;Username=app;Password=secret");
         await using var multiWrite = driver.CreateDataSource(multiWriteOpts, useReadReplica: false);
         var multiWriteSource = Assert.IsType<NpgsqlMultiHostDataSource>(multiWrite);

@@ -27,6 +27,8 @@ internal sealed class ClosedOpenings(int count, bool isCentral) : IServiceProvid
     {
         public bool DestructiveCommandsProhibited => known.DestructiveCommandsProhibited;
 
+        public DatabaseConnectionOptions CentralOptions => known.CentralOptions;
+
         public IDatabaseConnection Connection(string? name = null) => known.Connection(name);
 
         public IDatabaseConnection CentralConnection() => openings.IsCentral ? Wrap(known.CentralConnection()) : known.CentralConnection();

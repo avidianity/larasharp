@@ -95,8 +95,8 @@ public sealed class SqlTranslationShopCorpusTests
     {
         var pgDriver = new PostgresDatabaseDriver();
         var sqliteDriver = new SqliteDatabaseDriver();
-        var pgOpts = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString);
-        var sqOpts = DatabaseConnectionOptions.FromConnectionString("default", "sqlite", "Data Source=:memory:");
+        var pgOpts = PostgresConnectionOptions.FromConnectionString("default", pgConnString);
+        var sqOpts = SqliteConnectionOptions.FromConnectionString("default", "Data Source=:memory:");
 
         var pgDs = pgDriver.CreateDataSource(pgOpts);
         await using (pgDs.ConfigureAwait(false))

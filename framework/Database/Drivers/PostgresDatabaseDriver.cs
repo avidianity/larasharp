@@ -1,24 +1,37 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
-using System.Data.Common;
-using System.Net.Sockets;
-using System.Security.Authentication;
+using Larasharp.Framework.Foundation.Contracts;
 using Npgsql;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Drivers;
 
 /// <summary>PostgreSQL database driver backed by Npgsql.</summary>
-public sealed class PostgresDatabaseDriver : IDatabaseDriver
+public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
 {
     private static readonly PostgresMigrationDialect MigrationDialect = new();
 
-    public string Name => "pgsql";
+    public string Name => PostgresConnectionOptions.DriverName;
     public IDatabaseMigrationDialect Migrations => MigrationDialect;
+
+    /// <inheritdoc />
+    public bool FailedStatementAbortsTransaction => true;
+
+    /// <inheritdoc />
+    public SqlQuery ListTables => SqlQuery.Raw(
+        "select schemaname, tablename from pg_tables where schemaname not in ('pg_catalog', 'information_schema') order by 1, 2");
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => PostgresSettings.Read(env, connection);
+
+    /// <inheritdoc />
+    public StoreReach ReachOf(DatabaseConnectionOptions options) => StoreReach.Everywhere;
 
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var connectionString = BuildConnectionString(options, useReadReplica);
+        var connectionString = PostgresConnectionOptions.From(options).BuildConnectionString(useReadReplica);
         var builder = new NpgsqlDataSourceBuilder(connectionString);
         if (builder.ConnectionStringBuilder.Host?.Contains(',', StringComparison.Ordinal) == true)
         {
@@ -41,7 +54,7 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
         ArgumentNullException.ThrowIfNull(parameter);
         if (index < 0)
             throw new ArgumentOutOfRangeException(nameof(index), "Parameter index cannot be negative.");
-        SqlCommandExecutor.ApplyParameterValue(parameter, value);
+        PostgresParameters.Apply(parameter, value);
     }
 
     public string QuoteIdentifier(string identifier) => SqlQuery.QuoteDoubleQuotedIdentifier(identifier);
@@ -58,29 +71,32 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
     }
 
     /// <inheritdoc />
-    public string? DescribeConnectionFailure(Exception exception) => exception switch
-    {
-        PostgresException refusal => DescribeRefusal(refusal.SqlState),
-        // With several hosts, the driver puts the error of each host inside its own.
-        DbException { InnerException: DbException host } => DescribeConnectionFailure(host),
-        DbException { InnerException: AggregateException hosts } => hosts.InnerExceptions.Select(DescribeConnectionFailure).FirstOrDefault(static reason => reason is not null),
-        DbException { InnerException: AuthenticationException } => "The secure connection to the server failed. Check DB_SSLMODE and the certificate of the server.",
-        DbException { InnerException: null } => "The server refused the connection. Check DB_PASSWORD and DB_SSLMODE.",
-        // On macOS, the driver reports a connection that the server closed while it opened as a plain socket error.
-        DbException or SocketException or TimeoutException => "The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.",
-        _ => null,
-    };
+    public string? DescribeFailure(Exception exception, DatabaseConnectionOptions? connection = null) => PostgresErrors.DescribeFailure(exception);
 
-    private static string? DescribeRefusal(string state) => state switch
-    {
-        PostgresErrorCodes.InvalidPassword => $"The server refused the login ({state}). Check DB_USERNAME and DB_PASSWORD.",
-        PostgresErrorCodes.InvalidAuthorizationSpecification => $"The server refused the login ({state}). Check DB_USERNAME, DB_SSLMODE and the access rules of the server.",
-        PostgresErrorCodes.InvalidCatalogName => $"The database does not exist ({state}). Check DB_DATABASE.",
-        PostgresErrorCodes.InsufficientPrivilege => $"The login has no right to use the database ({state}). Grant it, or check DB_USERNAME and DB_DATABASE.",
-        PostgresErrorCodes.TooManyConnections => $"The server has no free connection ({state}). Close some, or raise its limit.",
-        PostgresErrorCodes.CannotConnectNow or PostgresErrorCodes.AdminShutdown or PostgresErrorCodes.CrashShutdown => $"The server starts or stops ({state}). Try again.",
-        _ => null,
-    };
+    /// <inheritdoc />
+    public string? DescribeConnectionFailure(Exception exception) => PostgresErrors.DescribeConnectionFailure(exception);
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken) =>
+        PostgresLookup.ExistsAsync(connection, lookup, cancellationToken);
+
+    /// <inheritdoc />
+    public SqlQuery ReadAsText(string schema, string table) =>
+        SqlQuery.From($"select stored::text from {SqlQuery.Qualified(schema, table)} as stored");
+
+    /// <inheritdoc />
+    public string? ColumnProblem(DbColumn column, Type? expected) => PostgresColumns.Problem(column, expected);
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions ForDatabase(DatabaseConnectionOptions central, DatabaseTarget target) =>
+        PostgresServer.ForDatabase(PostgresConnectionOptions.From(central), target);
+
+    /// <inheritdoc />
+    public Task CreateIfMissingAsync(DatabaseConnectionOptions central, DatabaseTarget target, CancellationToken cancellationToken) =>
+        PostgresServer.CreateIfMissingAsync(this, PostgresConnectionOptions.From(central), target, cancellationToken);
+
+    /// <inheritdoc />
+    public bool IsMissingDatabase(Exception exception, string database) => PostgresServer.IsMissingDatabase(exception, database);
 
     public async Task ApplySessionContextAsync(
         DbConnection connection,
@@ -120,45 +136,6 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
                 ? null
                 : new DatabaseSessionContext(actor, requestId);
         }
-    }
-
-    internal static string BuildConnectionString(DatabaseConnectionOptions options, bool readOnly)
-    {
-        if (readOnly && !string.IsNullOrWhiteSpace(options.ReadConnectionString))
-            return options.ReadConnectionString;
-        if (!string.IsNullOrWhiteSpace(options.ConnectionString))
-            return options.ConnectionString;
-        var host = readOnly && options.ReadHosts.Count > 0
-            ? string.Join(",", options.ReadHosts)
-            : options.Host;
-        var builder = new NpgsqlConnectionStringBuilder
-        {
-            Host = host,
-            Port = options.Port,
-            Database = options.Database,
-            Username = options.Username,
-            Password = options.Password.Reveal(),
-        };
-        ApplyOptionalSettings(builder, options);
-        return builder.ConnectionString;
-    }
-
-    private static void ApplyOptionalSettings(NpgsqlConnectionStringBuilder builder, DatabaseConnectionOptions options)
-    {
-        if (!string.IsNullOrWhiteSpace(options.SslMode))
-        {
-            if (!Enum.TryParse<SslMode>(options.SslMode, ignoreCase: true, out var sslMode))
-                throw new InvalidDataException($"Unsupported PostgreSQL SslMode '{options.SslMode}'.");
-            builder.SslMode = sslMode;
-        }
-        if (options.CommandTimeoutSeconds is { } timeout)
-            builder.CommandTimeout = timeout;
-        if (options.MaxPoolSize is { } poolSize)
-            builder.MaxPoolSize = poolSize;
-        if (options.SearchPath is { } searchPath)
-            builder.SearchPath = searchPath;
-        if (options.ApplicationName is { } applicationName)
-            builder.ApplicationName = applicationName;
     }
 
     private static void AddPositional(DbCommand command, object? value)

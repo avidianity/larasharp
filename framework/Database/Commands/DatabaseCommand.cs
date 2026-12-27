@@ -19,15 +19,10 @@ internal abstract class DatabaseCommand(IServiceProvider services) : ICommand
     public async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = services.GetRequiredService<ApplicationOptions>();
-        if (!options.DatabaseConfigured)
-            throw new InvalidDataException(string.Equals(options.Database.Driver, "sqlite", StringComparison.Ordinal) ? "DB_DATABASE" : "DB_PASSWORD");
-        var driver = services.GetKeyedService<IDatabaseDriver>(options.Database.Driver)
-            ?? throw new InvalidOperationException($"Database driver '{options.Database.Driver}' is not supported by database commands.");
+        services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", options.Database.Driver);
+        var driver = services.GetRequiredKeyedService<IDatabaseDriver>(options.Database.Driver);
         var root = services.GetRequiredService<IHostEnvironment>().ContentRootPath;
-        var connection = DatabaseConnectionOptions.FromOptions(options.Database, "migration") with
-        {
-            BasePath = options.Database.BasePath ?? root,
-        };
+        var connection = DatabaseSettings.Read(options, driver, "migration", root);
         string result;
         try
         {

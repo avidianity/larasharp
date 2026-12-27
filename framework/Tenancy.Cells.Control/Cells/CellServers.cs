@@ -48,7 +48,7 @@ internal sealed class CellServers(IDatabaseManager manager, ControlSettings sett
     /// <summary>Does something in one database of a server.</summary>
     internal Task UseDatabaseAsync(string? server, string name, Func<EmbeddedSql, Task> work) => UseAsync(settings.Servers.Open(server, name), work);
 
-    private async Task UseAsync(DatabaseConnectionOptions options, Func<EmbeddedSql, Task> work)
+    private async Task UseAsync(PostgresConnectionOptions options, Func<EmbeddedSql, Task> work)
     {
         var connection = manager.CreateConnection(options with { MaxPoolSize = 1 });
         await using var lifetime = connection.ConfigureAwait(false);

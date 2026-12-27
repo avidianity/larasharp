@@ -31,7 +31,7 @@ public sealed class DatabaseTests
     public async Task ProductionRejectsDestructiveCommands()
     {
         foreach (var command in new[] { "migrate:rollback", "migrate:reset", "migrate:refresh", "migrate:fresh", "db:wipe", "db:seed" })
-            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync([command], "", "production", cancellationToken: Token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresMigrations.RunAsync([command], "", "production", cancellationToken: Token));
     }
 
     [Trait("Category", "Integration")]
@@ -59,12 +59,12 @@ public sealed class DatabaseTests
                 insert into sample select * from jsonb_populate_record(null::sample,
                     (select before_row from history.changes where action = 'DELETE' and record_id = cast(@id as text)));
                 """, Token).ConfigureAwait(true);
-            await SqlSession.RunAsync(source, "tester", "request", async session =>
+            await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "tester", "request", async session =>
             {
                 await session.ExecuteAsync("write", ("id", 7)).ConfigureAwait(true);
                 return await session.ExecuteAsync("audit", ("event", "access"), ("succeeded", true)).ConfigureAwait(true);
             }, directory.FullName, Token).ConfigureAwait(true);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => SqlSession.RunAsync<int>(source, "other", "rollback", async session =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() => SqlSession.RunAsync<int>(source, new PostgresDatabaseDriver(), "other", "rollback", async session =>
             {
                 await session.ExecuteAsync("write", ("id", 8)).ConfigureAwait(true);
                 throw new InvalidOperationException();
@@ -128,13 +128,13 @@ public sealed class DatabaseTests
         var source = NpgsqlDataSource.Create(database);
         await using var sourceLifetime = source.ConfigureAwait(true);
         var callbacks = new List<string>();
-        await SqlSession.RunAsync(source, "a", "outer", async session =>
+        await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "a", "outer", async session =>
         {
             await WriteAsync(session, "first").ConfigureAwait(true);
-            await SqlSession.RunAsync(source, "b", "inner", inner => WriteAsync(inner, "second"), cancellationToken: Token).ConfigureAwait(true);
+            await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "b", "inner", inner => WriteAsync(inner, "second"), cancellationToken: Token).ConfigureAwait(true);
             await WriteAsync(session, "third").ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                SqlSession.RunAsync<int>(source, "c", "failed", async inner =>
+                SqlSession.RunAsync<int>(source, new PostgresDatabaseDriver(), "c", "failed", async inner =>
                 {
                     DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("discard"));
                     DatabaseTransaction.Current.AfterRollback(_ => RecordAsync("rollback"));
@@ -224,7 +224,7 @@ public sealed class DatabaseTests
     public Task DatabaseConnectionSupportsInterpolatedQueriesStreamingBatchingAndListeners() => TemplateDatabase.RunAsync(Admin!, async database =>
     {
         var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
-        var options = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database);
+        var options = PostgresConnectionOptions.FromConnectionString("default", database);
         var manager = new DatabaseManager(drivers, options);
         await using var managerLifetime = manager.ConfigureAwait(true);
         var observed = new List<QueryExecuted>();

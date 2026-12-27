@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases;
 using Npgsql;
@@ -22,21 +21,21 @@ internal static class SafeDatabaseReader
         + " -c constraint_exclusion=off -c lock_timeout=2000 -c statement_timeout=8000";
 
     /// <summary>Opens a connection for the catalog. Each transaction gets a session of its own, and gives up soon when the server does not answer.</summary>
-    internal static DatabaseConnection Open(IDatabaseManager manager, DatabaseConnectionOptions options)
+    internal static DatabaseConnection Open(IDatabaseManager manager, PostgresConnectionOptions options)
     {
-        var address = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(options, readOnly: false))
+        var address = new NpgsqlConnectionStringBuilder(options.BuildConnectionString(readOnly: false))
         {
             Pooling = false,
             Timeout = 5,
             CommandTimeout = 10,
             Options = Session,
         };
-        return manager.CreateConnection(DatabaseConnectionOptions.FromConnectionString(options.Name, options.Driver, address.ConnectionString));
+        return manager.CreateConnection(PostgresConnectionOptions.FromConnectionString(options.Name, address.ConnectionString));
     }
 
     /// <summary>Finds out whether a database belongs to a tenant.</summary>
     internal static async Task<TenantMark> FindMarkAsync(
-        IDatabaseManager manager, DatabaseConnectionOptions options, Guid tenant, CancellationToken cancellationToken)
+        IDatabaseManager manager, PostgresConnectionOptions options, Guid tenant, CancellationToken cancellationToken)
     {
         var database = Open(manager, options);
         await using var lifetime = database.ConfigureAwait(false);

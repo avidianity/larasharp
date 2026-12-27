@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -26,5 +25,5 @@ public sealed class SqliteConnectionSettingsTests
     }
 
     private static SqliteConnectionSettings Resolve(string connectionString) =>
-        SqliteConnectionSettings.Resolve(DatabaseConnectionOptions.FromConnectionString("default", "sqlite", connectionString));
+        SqliteConnectionSettings.Resolve(SqliteConnectionOptions.FromConnectionString("default", connectionString));
 }

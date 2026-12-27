@@ -11,7 +11,6 @@ public sealed class DatabaseManager : IDatabaseManager
 {
     private readonly IServiceProvider? services;
     private readonly Dictionary<string, IDatabaseDriver>? drivers;
-    private readonly string defaultConnection;
     private readonly string? directory;
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, Action<QueryExecuted>> listeners = new();
@@ -26,7 +25,7 @@ public sealed class DatabaseManager : IDatabaseManager
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(defaultOptions);
         this.services = services;
-        defaultConnection = defaultOptions.Name;
+        CentralOptions = defaultOptions;
         this.directory = directory;
         entries[defaultOptions.Name] = new Entry(defaultOptions);
     }
@@ -42,10 +41,13 @@ public sealed class DatabaseManager : IDatabaseManager
             pair => DatabaseOptions.NormalizeDriver(pair.Key),
             pair => pair.Value,
             StringComparer.Ordinal);
-        defaultConnection = defaultOptions.Name;
+        CentralOptions = defaultOptions;
         this.directory = directory;
         entries[defaultOptions.Name] = new Entry(defaultOptions);
     }
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions CentralOptions { get; }
 
     public bool DestructiveCommandsProhibited => Volatile.Read(ref destructiveProhibited) != 0;
 
@@ -68,7 +70,7 @@ public sealed class DatabaseManager : IDatabaseManager
             : Named(name);
     }
 
-    public IDatabaseConnection CentralConnection() => Named(defaultConnection);
+    public IDatabaseConnection CentralConnection() => Named(CentralOptions.Name);
 
     public DatabaseConnection CreateConnection(DatabaseConnectionOptions options, string? directory = null)
     {

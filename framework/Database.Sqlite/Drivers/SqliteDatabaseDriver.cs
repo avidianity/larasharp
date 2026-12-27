@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 using Larasharp.Framework.Foundation.Contracts;
@@ -11,7 +12,7 @@ using System.Text.RegularExpressions;
 namespace Larasharp.Framework.Database.Drivers;
 
 /// <summary>SQLite database driver backed by Microsoft.Data.Sqlite.</summary>
-public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServerOnly
+public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseServer, ISingleServerOnly
 {
     private const int SqliteError = 1;
     private const int SqliteBusy = 5;
@@ -29,19 +30,61 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     private static readonly SqliteMigrationDialect MigrationDialect = new();
     private static readonly ConditionalWeakTable<DbTransaction, SessionContextBox> SessionContexts = new();
 
-    public string Name => "sqlite";
+    public string Name => SqliteConnectionOptions.DriverName;
     public IDatabaseMigrationDialect Migrations => MigrationDialect;
+
+    /// <inheritdoc />
+    public bool FailedStatementAbortsTransaction => false;
+
+    /// <inheritdoc />
+    public SqlQuery ListTables => SqlQuery.Raw(
+        "select 'main', name from sqlite_schema where type = 'table' and name not like 'sqlite!_%' escape '!' order by 2");
+
     public string SingleServerReason => "SqliteDatabaseDriver stores the database on one machine or in process memory.";
     public string SingleServerFix => "Set DB_CONNECTION=pgsql with a shared PostgreSQL server, or register a shared IDatabaseDriver.";
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => SqliteSettings.Read(env, connection, basePath);
+
+    /// <inheritdoc />
+    public StoreReach ReachOf(DatabaseConnectionOptions options) =>
+        SqliteConnectionSettings.Resolve(SqliteConnectionOptions.From(options)).FilePath is null ? StoreReach.Process : StoreReach.Machine;
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions OutsideTransactions(DatabaseConnectionOptions options, string purpose) =>
+        SqliteServer.OutsideTransactions(SqliteConnectionOptions.From(options), purpose);
+
+    /// <inheritdoc />
+    public DatabaseConnectionOptions ForDatabase(DatabaseConnectionOptions central, DatabaseTarget target) =>
+        SqliteServer.ForDatabase(SqliteConnectionOptions.From(central), target);
+
+    /// <inheritdoc />
+    public Task CreateIfMissingAsync(DatabaseConnectionOptions central, DatabaseTarget target, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        SqliteServer.CreateIfMissing(SqliteConnectionOptions.From(central), target);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public bool IsMissingDatabase(Exception exception, string database) => SqliteServer.IsMissingDatabase(exception, database);
+
+    /// <inheritdoc />
+    public string? ColumnProblem(DbColumn column, Type? expected) => SqliteColumns.Problem(column, expected);
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken) =>
+        SqliteLookup.ExistsAsync(connection, lookup, cancellationToken);
+
+    /// <inheritdoc />
+    public SqlQuery ReadAsText(string schema, string table) => SqlQuery.From($"select * from {SqlQuery.Qualified(schema, table)}");
 
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (useReadReplica || options.HasReadReplica)
-            throw new InvalidDataException("DB_READ_HOSTS is not supported by the sqlite database driver.");
-        if (!string.IsNullOrWhiteSpace(options.SslMode))
-            throw new InvalidDataException("DB_SSLMODE is not supported by the sqlite database driver.");
-        return SqliteDataSource.Create(options);
+        return useReadReplica
+            ? throw new InvalidDataException("DB_READ_HOSTS is not supported by the sqlite database driver.")
+            : SqliteDataSource.Create(SqliteConnectionOptions.From(options));
     }
 
     public string FormatParameter(int index)
@@ -143,7 +186,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     {
         try
         {
-            return SqliteConnectionSettings.Resolve(options).FilePath;
+            return SqliteConnectionSettings.Resolve(SqliteConnectionOptions.From(options)).FilePath;
         }
         catch (InvalidDataException)
         {

@@ -1,4 +1,7 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Collections;
 using System.Data;
 using System.Data.Common;
@@ -50,6 +53,16 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
     {
         public string Name => "fake";
         public IDatabaseMigrationDialect Migrations => migrations ?? throw new NotSupportedException();
+        public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) =>
+            new FakeConnectionOptions(connection, HasReader: env.OptionalString("DB_READ_HOSTS") is not null);
+
+        public bool FailedStatementAbortsTransaction => false;
+        public SqlQuery ListTables => throw new NotSupportedException();
+        public StoreReach ReachOf(DatabaseConnectionOptions options) => StoreReach.Process;
+        public Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public SqlQuery ReadAsText(string schema, string table) => throw new NotSupportedException();
+        public string? ColumnProblem(DbColumn column, Type? expected) =>
+            expected is null || column.DataType == expected ? null : $"Column '{column.ColumnName}' expected {expected.Name}.";
         public List<DatabaseSessionContext?> ContextHistory { get; } = [];
         public DatabaseSessionContext? CurrentContext { get; set; }
         public Func<Exception, bool>? TransientPredicate { get; set; }

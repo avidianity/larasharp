@@ -295,7 +295,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     private static DatabaseConnection CreateFileDb(string path)
     {
         var driver = new SqliteDatabaseDriver();
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, path, "", new Larasharp.Framework.Support.Secret(""));
+        var options = new SqliteConnectionOptions("default", path);
         var source = (SqliteDataSource)driver.CreateDataSource(options);
         source.EnsureDatabaseFileExists();
         return new DatabaseConnection("default", driver, source);
@@ -348,7 +348,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     private static DatabaseConnection CreateInMemoryDb()
     {
         var driver = new SqliteDatabaseDriver();
-        var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, ":memory:", "", new Larasharp.Framework.Support.Secret(""));
+        var options = new SqliteConnectionOptions("default", ":memory:");
         return new DatabaseConnection("default", driver, driver.CreateDataSource(options));
     }
 

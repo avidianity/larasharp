@@ -1,3 +1,4 @@
+using Larasharp.Tests.Support.Database;
 using System.Security.Cryptography;
 using System.Text;
 using Larasharp.App.Bootstrap;
@@ -280,19 +281,19 @@ public sealed class BootstrapWiringUnitTests
         Assert.Null(DatabaseFailureText.Describe(new KeyNotFoundException("application seeder detail")));
 
         var envError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            MigrationCommand.RunAsync(["db:wipe"], "", "production", cancellationToken: Token));
+            PostgresMigrations.RunAsync(["db:wipe"], "", "production", cancellationToken: Token));
         Assert.Equal("Requires local or testing environment.", DatabaseFailureText.Describe(envError));
 
         var stepZeroError = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            MigrationCommand.RunAsync(["migrate:rollback", "--step=0"], "", "local", cancellationToken: Token));
+            PostgresMigrations.RunAsync(["migrate:rollback", "--step=0"], "", "local", cancellationToken: Token));
         Assert.Contains("Step must be a positive integer.", DatabaseFailureText.Describe(stepZeroError), StringComparison.Ordinal);
 
         var stepTextError = await Assert.ThrowsAsync<ArgumentException>(() =>
-            MigrationCommand.RunAsync(["migrate:rollback", "--step=abc"], "", "local", cancellationToken: Token));
+            PostgresMigrations.RunAsync(["migrate:rollback", "--step=abc"], "", "local", cancellationToken: Token));
         Assert.Contains("Step must be a positive integer.", DatabaseFailureText.Describe(stepTextError), StringComparison.Ordinal);
 
         var badNameError = await Assert.ThrowsAsync<ArgumentException>(() =>
-            MigrationCommand.RunAsync(["make:migration", "bad/name"], "", "local", cancellationToken: Token));
+            PostgresMigrations.RunAsync(["make:migration", "bad/name"], "", "local", cancellationToken: Token));
         Assert.Contains("Use letters, digits and underscores.", DatabaseFailureText.Describe(badNameError), StringComparison.Ordinal);
 
         using var workspace = new TempWorkspace("describe-mig-");

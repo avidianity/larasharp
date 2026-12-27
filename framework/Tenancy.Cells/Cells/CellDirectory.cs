@@ -1,7 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 
@@ -91,13 +90,13 @@ internal sealed class CellDirectory(IDatabaseManager manager, DatabaseOptions ce
             cancellationToken,
             ("id", id));
 
-    private static DatabaseConnectionOptions SettingsOf(DatabaseOptions central)
+    private static PostgresConnectionOptions SettingsOf(DatabaseOptions central)
     {
-        var settings = DatabaseConnectionOptions.FromOptions(central, "cells");
+        var settings = PostgresConnectionOptions.FromOptions(central, "cells");
         return settings with
         {
             ReadHosts = [],
-            ConnectionString = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(settings, readOnly: false))
+            ConnectionString = new NpgsqlConnectionStringBuilder(settings.BuildConnectionString(readOnly: false))
             {
                 MaxPoolSize = 1,
                 Timeout = TimeLimit,
