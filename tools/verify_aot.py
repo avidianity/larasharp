@@ -237,7 +237,7 @@ def verify_starter(scratch, timeout=PUBLISH_TIMEOUT):
     with tempfile.TemporaryDirectory(prefix="larasharp-starter-", ignore_cleanup_errors=True) as directory:
         out_dir = Path(directory).resolve()
         _, publish_seconds = publish_smoke_app(
-            ROOT / "app" / "Larasharp.App.csproj", out_dir, scratch, timeout=timeout,
+            ROOT / aot_starter.PROJECT, out_dir, scratch, timeout=timeout,
             properties=aot_starter.publish_properties(ROOT, scratch))
         run_seconds = aot_starter.run_commands(out_dir)
     return f"Trimmed starter: publish {publish_seconds:.2f}s, {len(aot_starter.COMMANDS)} commands {run_seconds:.2f}s."

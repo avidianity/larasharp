@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 
+PROJECT = "app/Larasharp.App.csproj"
 RUN_TIMEOUT = 30
 MIGRATION = "20260101000000_smoke.sql"
 
