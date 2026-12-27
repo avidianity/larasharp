@@ -254,8 +254,8 @@ public sealed class DatabaseTransaction : ITransactionContext
 
     private async Task RollbackOuterAsync(Exception failure)
     {
-        if (!hooks.IsCompleted())
-            await SuppressAsync(() => hooks.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
+        // A transaction whose connection died throws already on the question whether it is completed.
+        await SuppressAsync(() => hooks.IsCompleted() ? Task.CompletedTask : hooks.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
         await SuppressAsync(hooks.CloseAsync).ConfigureAwait(false);
         var errors = await CollectAsync(OrderRollbacks(rolledBack), CancellationToken.None).ConfigureAwait(false);
         ThrowWithFailure(failure, errors);
