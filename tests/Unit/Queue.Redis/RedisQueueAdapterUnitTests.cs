@@ -6,7 +6,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using StackExchange.Redis;
@@ -60,7 +60,7 @@ public sealed class RedisQueueAdapterUnitTests
             Assert.Equal(TimeSpan.FromSeconds(75), connection.RetryAfter);
             Assert.True(connection.AfterCommit);
             Assert.IsType<RedisQueueDriver>(connection.Driver);
-            Assert.IsType<RedisAtomicStore>(provider.GetRequiredService<IAtomicStore>());
+            Assert.All(provider.GetServices<Framework.Foundation.AtomicStoreCandidate>(), candidate => Assert.Null(candidate.Reach(provider)));
             Assert.Equal(0, multiplexerRequested);
         }
 
@@ -94,9 +94,6 @@ public sealed class RedisQueueAdapterUnitTests
             ("pop.lua", "\"attempts\":"),
             ("release.lua", "zrem"),
             ("size.lua", "llen"),
-            ("get_count.lua", "pttl"),
-            ("increment.lua", "pexpire"),
-            ("unlock.lua", "del"),
         ];
 
         foreach (var (file, expected) in checks)
@@ -158,12 +155,11 @@ public sealed class RedisQueueAdapterUnitTests
     public async Task AtomicStoreAppliesCustomPrefixHandlesUnlockForgetNullGetAndNegativeReadCountTtl()
     {
         var (now, clock, db, stub) = CreateFrozenDatabase();
-        var store = new RedisAtomicStore(db, clock, "tenant:atomics:");
+        var store = new RedisScriptStore(() => db, clock, "tenant");
 
         await store.UnlockAsync("mutex-1", "owner-a", Token);
         await store.ForgetAsync("counter-1", Token);
 
-        stub.StringGetResult = RedisValue.Null;
         Assert.Null(await store.GetAsync("missing-key", Token));
 
         stub.ReadCountResult = RedisResult.Create([RedisResult.Create(4L), RedisResult.Create(-1L)]);
@@ -172,11 +168,11 @@ public sealed class RedisQueueAdapterUnitTests
         Assert.Equal(4L, count.Value);
         Assert.Equal(now, count.ResetAt);
 
-        Assert.Equal("tenant:atomics:mutex-1", stub.LastUnlockKey);
+        Assert.Equal("framework:20:locks::atomic:tenant:mutex-1", stub.LastUnlockKey);
         Assert.Equal("owner-a", stub.LastUnlockOwner);
-        Assert.Equal("tenant:atomics:counter-1", stub.LastDeletedKey);
-        Assert.Equal("tenant:atomics:missing-key", stub.LastStringGetKey);
-        Assert.Equal("tenant:atomics:rate-1", stub.LastReadCountKey);
+        Assert.Equal("framework:20:locks::atomic:tenant:counter-1", stub.LastDeletedKey);
+        Assert.Equal("framework:20:locks::atomic:tenant:missing-key", stub.LastStringGetKey);
+        Assert.Equal("framework:20:locks::atomic:tenant:rate-1", stub.LastReadCountKey);
 
 #pragma warning disable CS0618
         stub.ScriptError = new RedisServerException("NOSCRIPT Missing lua");
@@ -202,7 +198,6 @@ public sealed class RedisQueueAdapterUnitTests
         public double SortedSetAddedScore { get; private set; }
         public List<string> MigratedReadyKeys { get; } = [];
         public Queue<RedisResult> PopResults { get; } = new();
-        public RedisValue StringGetResult { get; set; } = RedisValue.Null;
         public RedisResult ReadCountResult { get; set; } = RedisResult.Create(RedisValue.Null);
         public string? LastUnlockKey { get; private set; }
         public string? LastUnlockOwner { get; private set; }
@@ -220,8 +215,6 @@ public sealed class RedisQueueAdapterUnitTests
             {
                 nameof(IDatabase.ListRightPushAsync) => HandleListPush(args),
                 nameof(IDatabase.SortedSetAddAsync) => HandleSortedSetAdd(args),
-                nameof(IDatabase.KeyDeleteAsync) => HandleKeyDelete(args),
-                nameof(IDatabase.StringGetAsync) => HandleStringGet(args),
                 nameof(IDatabase.ScriptEvaluateAsync) => HandleScript(args),
                 _ => throw new NotSupportedException($"Unexpected IDatabase call: {targetMethod.Name}"),
             };
@@ -240,24 +233,12 @@ public sealed class RedisQueueAdapterUnitTests
             return Task.FromResult(true);
         }
 
-        private Task<bool> HandleKeyDelete(object?[] args)
-        {
-            LastDeletedKey = ((RedisKey)args[0]!).ToString();
-            return Task.FromResult(true);
-        }
-
-        private Task<RedisValue> HandleStringGet(object?[] args)
-        {
-            LastStringGetKey = ((RedisKey)args[0]!).ToString();
-            return Task.FromResult(StringGetResult);
-        }
-
         private Task<RedisResult> HandleScript(object?[] args)
         {
             if (ScriptError is not null)
                 return Task.FromException<RedisResult>(ScriptError);
 
-            var script = (string)args[0]!;
+            var script = args[0] as string ?? "";
             var keys = args.OfType<RedisKey[]>().First();
             var values = args.OfType<RedisValue[]>().FirstOrDefault() ?? [];
 
@@ -268,16 +249,27 @@ public sealed class RedisQueueAdapterUnitTests
             }
             if (script.Contains("lpop", StringComparison.Ordinal))
                 return Task.FromResult(PopResults.Count > 0 ? PopResults.Dequeue() : RedisResult.Create(RedisValue.Null));
-            if (script.Contains("del", StringComparison.Ordinal))
+            return values.Length == 6
+                ? HandleAtomic(keys[0].ToString(), values)
+                : Task.FromResult(RedisResult.Create(RedisValue.Null));
+        }
+
+        private Task<RedisResult> HandleAtomic(string key, RedisValue[] values)
+        {
+            switch (values[1].ToString())
             {
-                LastUnlockKey = keys[0].ToString();
-                LastUnlockOwner = values[0].ToString();
-                return Task.FromResult(RedisResult.Create(1L));
-            }
-            if (script.Contains("pttl", StringComparison.Ordinal))
-            {
-                LastReadCountKey = keys[0].ToString();
-                return Task.FromResult(ReadCountResult);
+                case "release":
+                    LastUnlockKey = key;
+                    LastUnlockOwner = values[4].ToString();
+                    break;
+                case "forget":
+                    LastDeletedKey = key;
+                    break;
+                case "get":
+                    if (ReadCountResult.IsNull)
+                        LastStringGetKey = key;
+                    LastReadCountKey = key;
+                    return Task.FromResult(ReadCountResult);
             }
             return Task.FromResult(RedisResult.Create(RedisValue.Null));
         }

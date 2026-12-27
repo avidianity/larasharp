@@ -191,8 +191,9 @@ public sealed class PostgresQueueHardeningTests
         Harness.QueueAsync(Harness.Redis, async (harness, _) =>
         {
             var redis = harness.RedisDatabase!;
-            var store = new RedisAtomicStore(redis, harness.Time, $"{harness.Schema}:atomics:");
-            var fullKey = $"{harness.Schema}:atomics:persistent";
+            var store = harness.CreateAtomics();
+            var scope = $"locks::atomic:{harness.Schema}";
+            var fullKey = $"framework:{scope.Length}:{scope}:persistent";
             await redis.StringSetAsync(fullKey, 5).ConfigureAwait(true);
             Assert.Null(await redis.KeyTimeToLiveAsync(fullKey).ConfigureAwait(true));
 

@@ -27,7 +27,10 @@ public static class RedisOperations
         if (verb == 'release' or verb == 'replace') and current ~= expected then return false end
         if verb == 'increment' and current then
             if hash then redis.call('HINCRBY', data, key, value)
-            else redis.call('INCRBY', data, value) end
+            else
+                redis.call('INCRBY', data, value)
+                if remaining() < 0 then redis.call('PEXPIRE', data, ttl) end
+            end
             return {read(), remaining()}
         end
         if verb == 'get' or verb == 'forget' or verb == 'release' then

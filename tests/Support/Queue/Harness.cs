@@ -166,7 +166,7 @@ internal sealed class Harness : IAsyncDisposable
     public IAtomicStore CreateAtomics() => Driver switch
     {
         Database => new DatabaseAtomicStore(Central!.Files, Central.Databases, Time),
-        Redis => new RedisAtomicStore(RedisDatabase!, Time, $"{Schema}:atomics:"),
+        Redis => new Framework.Redis.RedisScriptStore(() => RedisDatabase!, Time, Schema),
         _ => new MemoryAtomicStore(Time),
     };
 
@@ -193,7 +193,7 @@ internal sealed class Harness : IAsyncDisposable
         if (multiplexer is not null)
         {
             var server = multiplexer.GetServers()[0];
-            await foreach (var key in server.KeysAsync(pattern: $"{Schema}:*").ConfigureAwait(true))
+            await foreach (var key in server.KeysAsync(pattern: $"*{Schema}:*").ConfigureAwait(true))
                 await RedisDatabase!.KeyDeleteAsync(key).ConfigureAwait(true);
             await multiplexer.DisposeAsync().ConfigureAwait(true);
         }

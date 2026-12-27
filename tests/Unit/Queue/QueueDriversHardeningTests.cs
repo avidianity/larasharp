@@ -78,7 +78,7 @@ public sealed class QueueDriversHardeningTests
     public async Task RedisQueueOffersLazyAtomicStoreWithoutDialingAtStartup()
     {
         var services = new ServiceCollection();
-        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
+        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=redis\nREDIS_CONNECTION=localhost"));
         services.AddSingleton<TimeProvider>(new Clock());
         var dialCount = 0;
         services.AddSingleton<ConnectionMultiplexer>(_ =>
@@ -91,7 +91,7 @@ public sealed class QueueDriversHardeningTests
         await using var provider = services.BuildServiceProvider();
         var atomics = provider.GetRequiredService<IAtomicStore>();
 
-        Assert.IsType<RedisAtomicStore>(atomics);
+        Assert.IsType<Framework.Redis.RedisScriptStore>(atomics);
         Assert.Equal(0, dialCount);
         await Assert.ThrowsAsync<IOException>(() => atomics.GetAsync("ping", Token));
         Assert.Equal(1, dialCount);

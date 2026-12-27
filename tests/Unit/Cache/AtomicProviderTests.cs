@@ -90,7 +90,7 @@ public sealed class AtomicProviderTests
         CacheAtomicStore { Driver: ArrayCache } => "memory",
         CacheAtomicStore { Driver: DatabaseCache, Reach: StoreReach.Machine } => "file",
         CacheAtomicStore { Driver: DatabaseCache } => "database",
-        CacheAtomicStore { Driver: RedisCache } or RedisScriptStore or Framework.Queue.Locks.RedisAtomicStore => "redis",
+        CacheAtomicStore { Driver: RedisCache } or RedisScriptStore => "redis",
         _ => throw new InvalidOperationException(store.GetType().Name),
     };
 

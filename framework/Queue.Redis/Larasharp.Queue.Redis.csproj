@@ -9,6 +9,7 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
     <PackageReference Include="StackExchange.Redis" />
     <EmbeddedResource Include="Lua/*.lua" LogicalName="Larasharp.Framework.Queue.%(Filename).lua" />
   </ItemGroup>

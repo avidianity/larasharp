@@ -1,5 +1,7 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Queue;
@@ -50,15 +52,39 @@ public sealed class InstanceSettingTests
         Assert.True(await harness.RedisDatabase!.KeyExistsAsync($"{harness.Schema}:{scope}:queues:{{default}}").ConfigureAwait(true));
     });
 
+    [Fact]
+    public Task RedisLocksSurviveChangingInstanceAndDefaultQueue() => Harness.RunAsync(Harness.Redis, async harness =>
+    {
+        var first = Build(new ServiceCollection(), harness, "blue", "redis");
+        await using var firstLifetime = first.ConfigureAwait(true);
+        var second = Build(new ServiceCollection(), harness, "green", "sync");
+        await using var secondLifetime = second.ConfigureAwait(true);
+        var left = Assert.IsType<RedisScriptStore>(first.GetRequiredService<IAtomicStore>());
+        var right = Assert.IsType<RedisScriptStore>(second.GetRequiredService<IAtomicStore>());
+        var ttl = TimeSpan.FromMinutes(1);
+        Assert.True(await left.LockAsync("shared", "owner", ttl, Token).ConfigureAwait(true));
+        Assert.False(await right.LockAsync("shared", "other", ttl, Token).ConfigureAwait(true));
+        await right.UnlockAsync("shared", "owner", Token).ConfigureAwait(true);
+        Assert.True(await left.LockAsync("shared", "next", ttl, Token).ConfigureAwait(true));
+    });
+
     private static Task PushAsync(IQueueBackend backend, IServiceProvider services) =>
         backend.CreateConnection(services)!.Driver.PushAsync(Payload, TimeSpan.Zero, Token);
 
-    private static ServiceProvider Build(IServiceCollection services, Harness harness, string instance)
+    private static ServiceProvider Build(IServiceCollection services, Harness harness, string instance, string? queue = null)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\nAPP_NAME={harness.Schema}\nAPP_INSTANCE={instance}\n");
+        if (queue is not null)
+            File.AppendAllText(fixture.PathName, $"\nQUEUE_CONNECTION={queue}\nREDIS_CONNECTION={Harness.Setting("DRIVER_REDIS")}\n");
+        var options = ApplicationOptions.Load(fixture.PathName);
+        if (queue is not null)
+        {
+            new RedisServiceProvider(options).Register(services);
+            new RedisQueueServiceProvider().Register(services);
+        }
         return services
-            .AddSingleton(ApplicationOptions.Load(fixture.PathName))
+            .AddSingleton(options)
             .AddSingleton<TimeProvider>(harness.Time)
             .BuildServiceProvider();
     }

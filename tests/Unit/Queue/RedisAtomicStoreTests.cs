@@ -1,5 +1,4 @@
-using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Support;
 using StackExchange.Redis;
 using System.Reflection;
@@ -11,7 +10,7 @@ public class RedisAtomicStoreTests : DispatchProxy
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private readonly List<Expiration?> stringSetExpiries = [];
+    private readonly List<long> stringSetExpiries = [];
     private readonly List<long> incrementWindowsMs = [];
     private int calls;
     private long? forcedTtlMs;
@@ -24,14 +23,14 @@ public class RedisAtomicStoreTests : DispatchProxy
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var recorder = (RedisAtomicStoreTests)(object)database;
-        var store = new RedisAtomicStore(database, clock);
+        var store = new RedisScriptStore(() => database, clock, "test");
 
         Assert.True(await store.LockAsync("lock-key", "owner-1", TimeSpan.FromTicks(1), Token));
         await store.SetAsync("set-key", 42, TimeSpan.FromTicks(500), Token);
         var count1 = await store.IncrementAsync("inc-sub", TimeSpan.FromTicks(1), Token);
         var count2 = await store.IncrementAsync("inc-frac", TimeSpan.FromMilliseconds(1.2), Token);
 
-        Expiration oneMs = TimeSpan.FromMilliseconds(1);
+        const long oneMs = 1;
         Assert.Equal([oneMs, oneMs], recorder.stringSetExpiries);
         Assert.Equal([1L, 2L], recorder.incrementWindowsMs);
         Assert.Equal(1, count1.Value);
@@ -46,7 +45,7 @@ public class RedisAtomicStoreTests : DispatchProxy
         var clock = new Clock();
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var recorder = (RedisAtomicStoreTests)(object)database;
-        var store = new RedisAtomicStore(database, clock);
+        var store = new RedisScriptStore(() => database, clock, "test");
         var duration = TimeSpan.FromSeconds(seconds);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.LockAsync("lock-key", "owner-1", duration, Token));
@@ -59,19 +58,18 @@ public class RedisAtomicStoreTests : DispatchProxy
     [Fact]
     public async Task LazyFactoryDefersResolutionAndValidatesNulls()
     {
-        Assert.Throws<ArgumentNullException>(() => new RedisAtomicStore((IDatabase)null!));
-        Assert.Throws<ArgumentNullException>(() => new RedisAtomicStore((Func<IDatabase>)null!));
+        Assert.Throws<ArgumentNullException>(() => new RedisScriptStore(null!, TimeProvider.System, "test"));
 
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var factoryCalls = 0;
-        var store = new RedisAtomicStore(() =>
+        var store = new RedisScriptStore(() =>
         {
             factoryCalls++;
             return database;
-        });
+        }, TimeProvider.System, "test");
 
         Assert.Equal(0, factoryCalls);
-        Assert.Equal(7L, await store.GetAsync("counter", Token));
+        Assert.Equal(1L, await store.GetAsync("counter", Token));
         Assert.Equal(1, factoryCalls);
     }
 
@@ -86,13 +84,12 @@ public class RedisAtomicStoreTests : DispatchProxy
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var recorder = (RedisAtomicStoreTests)(object)database;
         recorder.forcedTtlMs = returnedTtl;
-        var store = new RedisAtomicStore(database, clock);
+        var store = new RedisScriptStore(() => database, clock, "test");
 
         var count = await store.IncrementAsync("key", TimeSpan.FromSeconds(10), Token);
 
         Assert.Equal(1L, count.Value);
         Assert.Equal(now, count.ResetAt);
-        Assert.Contains("ttl < 0", QueueLua.Text("increment.lua"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -101,7 +98,7 @@ public class RedisAtomicStoreTests : DispatchProxy
         var clock = new Clock();
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var recorder = (RedisAtomicStoreTests)(object)database;
-        var store = new RedisAtomicStore(database, clock);
+        var store = new RedisScriptStore(() => database, clock, "test");
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -123,7 +120,7 @@ public class RedisAtomicStoreTests : DispatchProxy
         clock.Freeze(now);
         var database = Create<IDatabase, RedisAtomicStoreTests>();
         var recorder = (RedisAtomicStoreTests)(object)database;
-        var store = new RedisAtomicStore(database, clock);
+        var store = new RedisScriptStore(() => database, clock, "test");
 
         recorder.forcedTtlMs = 2500;
         var present = await store.ReadCountAsync("throttle:k", Token);
@@ -138,27 +135,16 @@ public class RedisAtomicStoreTests : DispatchProxy
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         calls++;
-        if (targetMethod?.Name == nameof(IDatabase.StringSetAsync) && args is not null)
-        {
-            var expiry = args.Select(arg => arg switch
-            {
-                TimeSpan span => (Expiration?)span,
-                Expiration exp => exp,
-                _ => null,
-            }).FirstOrDefault(exp => exp is not null);
-            stringSetExpiries.Add(expiry);
-            return Task.FromResult(true);
-        }
-        if (targetMethod?.Name == nameof(IDatabase.StringGetAsync))
-            return Task.FromResult((RedisValue)7L);
         if (targetMethod?.Name == nameof(IDatabase.ScriptEvaluateAsync) && args is not null)
         {
             if (returnNullScript)
                 return Task.FromResult(RedisResult.Create(RedisValue.Null));
-            var values = args.OfType<RedisValue[]>().FirstOrDefault();
-            var ttl = forcedTtlMs ?? (values is { Length: > 0 } ? (long)values[0] : 0L);
-            if (values is { Length: > 0 })
-                incrementWindowsMs.Add((long)values[0]);
+            var values = args.OfType<RedisValue[]>().Single();
+            var ttl = forcedTtlMs ?? (values[3].ToString().Length > 0 ? (long)values[3] : 0L);
+            if (values[1] == "increment")
+                incrementWindowsMs.Add(ttl);
+            else
+                stringSetExpiries.Add(ttl);
             RedisResult[] result = [RedisResult.Create(1L), RedisResult.Create(ttl)];
             return Task.FromResult(RedisResult.Create(result));
         }

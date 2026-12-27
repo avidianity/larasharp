@@ -7,6 +7,7 @@ namespace Larasharp.Framework.Redis;
 /// <summary>Runs queue locks and counters on the Redis server clock.</summary>
 public sealed class RedisScriptStore(Func<IDatabase> database, TimeProvider time, string application) : IAtomicStore
 {
+    private readonly Func<IDatabase> database = database ?? throw new ArgumentNullException(nameof(database));
     private readonly string scope = "locks::atomic:" + application;
 
     public StoreReach Reach => StoreReach.Everywhere;
@@ -18,7 +19,8 @@ public sealed class RedisScriptStore(Func<IDatabase> database, TimeProvider time
         ExecuteAsync(key, "release", cancellationToken, expected: owner);
 
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
-        Count((await ExecuteAsync(key, "increment", cancellationToken, "1", window).ConfigureAwait(false))!);
+        Count((await ExecuteAsync(key, "increment", cancellationToken, "1",
+            window > TimeSpan.Zero ? window : throw new ArgumentOutOfRangeException(nameof(window))).ConfigureAwait(false))!);
 
     public Task ForgetAsync(string key, CancellationToken cancellationToken) =>
         ExecuteAsync(key, "forget", cancellationToken);
@@ -42,7 +44,7 @@ public sealed class RedisScriptStore(Func<IDatabase> database, TimeProvider time
     }
 
     private AtomicCount Count(RedisEntry entry) =>
-        new(long.Parse(entry.Value, CultureInfo.InvariantCulture), time.GetUtcNow() + entry.Remaining);
+        new(long.Parse(entry.Value, CultureInfo.InvariantCulture), time.GetUtcNow() + (entry.Remaining < TimeSpan.Zero ? TimeSpan.Zero : entry.Remaining));
 
     private Task<RedisEntry?> ExecuteAsync(string key, string verb, CancellationToken cancellationToken,
         string value = "", TimeSpan? ttl = null, string? expected = null)
@@ -50,7 +52,7 @@ public sealed class RedisScriptStore(Func<IDatabase> database, TimeProvider time
         cancellationToken.ThrowIfCancellationRequested();
         if (ttl is { } duration)
         {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero, nameof(ttl));
             ttl = TimeSpan.FromMilliseconds(Math.Ceiling(duration.TotalMilliseconds));
         }
         return RedisOperations.ExecuteAsync(database(), scope, key, verb, value, ttl, expected);

@@ -2,7 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Redis;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StackExchange.Redis;
 
@@ -19,7 +19,6 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
         // The locks of a Redis queue belong next to its jobs. For any other queue, a store that joins the push is better.
         services.AddAtomicStore(new AtomicStoreCandidate(
             1, provider => IsDefault(provider) ? FindReach(provider) : null, CreateAtomics));
-        services.AddAtomicStore(new AtomicStoreCandidate(4, FindReach, CreateAtomics));
     }
 
     private static bool IsDefault(IServiceProvider services) =>
@@ -28,11 +27,10 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
     private static StoreReach? FindReach(IServiceProvider services) =>
         RedisQueueBackend.HasRedis(services) ? StoreReach.Everywhere : null;
 
-    private static RedisAtomicStore CreateAtomics(IServiceProvider services) => new(
-        () => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
-        services.GetRequiredService<TimeProvider>(),
-        AtomicsPrefix(services.GetRequiredService<ApplicationOptions>().App));
-
-    /// <summary>All instances share the locks and counters, so a unique job or a rate limit means the same in each of them.</summary>
-    private static string AtomicsPrefix(AppOptions app) => $"{app.Name}:{app.Environment}:atomics:";
+    private static RedisScriptStore CreateAtomics(IServiceProvider services)
+    {
+        var app = services.GetRequiredService<ApplicationOptions>().App;
+        return new RedisScriptStore(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
+            services.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}");
+    }
 }
