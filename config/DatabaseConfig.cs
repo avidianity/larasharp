@@ -24,6 +24,7 @@ internal static class DatabaseConfig
             BusyTimeoutMilliseconds = env.OptionalInt("DB_BUSY_TIMEOUT") ?? config.Database.BusyTimeoutMilliseconds,
             JournalMode = env.OptionalString("DB_JOURNAL_MODE") ?? config.Database.JournalMode,
             Synchronous = env.OptionalString("DB_SYNCHRONOUS") ?? config.Database.Synchronous,
+            DatabaseDirectory = env.OptionalString("DB_SQLITE_DIR") ?? config.Database.DatabaseDirectory,
             BasePath = config.Database.BasePath,
         };
     }

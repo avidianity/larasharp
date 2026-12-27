@@ -99,7 +99,7 @@ Plan the connection limit of the PostgreSQL server for the number of servers and
 - `database/tenant/queries/<driver>` holds the SQL files that `ExecuteFileAsync` and `QueryFileAsync` find inside a tenant.
 - `database/tenant/seeders` holds the classes that implement `ITenantSeeder`.
   `tenant:create --seed` and `tenant:db:seed` run the class named `DatabaseSeeder`, so call your other seeders from it.
-- `database/tenants` holds the SQLite tenant files.
+- `database/tenants` holds the SQLite tenant files, unless `DB_SQLITE_DIR` names another folder.
   Keep it out of version control.
 
 To translate the PostgreSQL files of both databases into SQLite files, read [SQL translation](sql-translation.md#tenant-databases).

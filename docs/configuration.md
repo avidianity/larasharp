@@ -17,7 +17,7 @@ Run `env:init` to create an owner-only `.env` file from `.env.example` with a fr
 Set `APP_INSTANCE` only when several installations of one application share a database or a Redis server; see [scaling.md](scaling.md#several-installations-of-one-application).
 Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
 `CookieDefaultsOptions` (`ApplicationOptions.Cookies`) parses `COOKIE_PATH`, `COOKIE_DOMAIN`, `COOKIE_SECURE`, `COOKIE_HTTP_ONLY`, and `COOKIE_SAME_SITE` (see [cookies.md](cookies.md)).
-For SQLite, set `DB_CONNECTION=sqlite` and `DB_DATABASE` (a path relative to the application root or `:memory:`), with optional `DB_FOREIGN_KEYS`, `DB_BUSY_TIMEOUT`, `DB_JOURNAL_MODE`, and `DB_SYNCHRONOUS`; `DB_HOST`, `DB_PORT`, `DB_USERNAME`, and `DB_PASSWORD` are not required, and `DB_READ_HOSTS` and `DB_SSLMODE` are rejected.
+For SQLite, set `DB_CONNECTION=sqlite` and `DB_DATABASE` (a path relative to the application root or `:memory:`), with optional `DB_FOREIGN_KEYS`, `DB_BUSY_TIMEOUT`, `DB_JOURNAL_MODE`, `DB_SYNCHRONOUS`, and `DB_SQLITE_DIR`; `DB_HOST`, `DB_PORT`, `DB_USERNAME`, and `DB_PASSWORD` are not required, and `DB_READ_HOSTS` and `DB_SSLMODE` are rejected.
 
 ## Typed configuration repository and nested configs
 
