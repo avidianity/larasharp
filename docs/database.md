@@ -14,8 +14,7 @@ Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a
 `make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
 [Tenancy](tenancy.md) works with every driver that implements `IDatabaseServer` and supplies its SQL files for `Larasharp.Tenancy`.
 The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
-There it also finds the values that code sets in `config.Database`, under names such as `DB_HOST`.
-Implement `FromOptions` as well to take these values without the limits that `ReadSettings` has for the environment.
+A driver package can also register its own `ISettings<T>` record and override `IsConfigured` and `ReadCentralSettings` on `IDatabaseDriver`.
 It also answers questions about its database, such as `ExistsAsync` for the validation rules `exists` and `unique`.
 `ListTables`, `DefaultSchema`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.
@@ -56,6 +55,8 @@ Set `IsRequired = false` when the application has the package but selected somet
 
 ## Configuration
 
+`DatabaseOptions` owns the driver-independent settings (`DB_CONNECTION` and `DB_REQUIRE_HISTORY_TRIGGERS`), `PostgresSettings` (`Larasharp.Database.Postgres`) owns the PostgreSQL settings, and `SqliteSettings` (`Larasharp.Database.Sqlite`) owns the SQLite settings.
+Change them in `config/DatabaseConfig.cs` through `SettingsStore.Change<T>`, or inject them from the container.
 Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `.env`.
 Optional settings:
 
