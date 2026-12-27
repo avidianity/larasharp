@@ -103,7 +103,7 @@ public sealed class MigrationPublisherTests
         using var workspace = new TempWorkspace();
         workspace.WriteFile(blocked, "");
         var error = await Assert.ThrowsAsync<CommandFailedException>(() => PublishAsync(workspace.Root)).ConfigureAwait(true);
-        Assert.Equal($"Cannot write to '{Path.Combine(workspace.Root, named)}'. Check the rights and the free space.", error.Message);
+        Assert.Equal($"Cannot write to '{Path.GetFullPath(named, workspace.Root)}'. Check the rights and the free space.", error.Message);
     }
 
     /// <summary>A server can have the files of the application read-only, and the command changes nothing there.</summary>
