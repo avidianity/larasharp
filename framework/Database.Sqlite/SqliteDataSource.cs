@@ -182,15 +182,14 @@ public sealed class SqliteDataSource : DbDataSource
         var mode = File.Exists(source) ? File.GetUnixFileMode(source) : UnixFileMode.UserRead | UnixFileMode.UserWrite;
         // Create the file before SQLite opens it so even the first journal inherits the intended permissions.
         // Leave an existing file closed, because closing it would also drop the locks that SQLite holds on it in this process.
-        if (!File.Exists(path))
+        try
         {
-            new FileStream(path, new FileStreamOptions
-            {
-                Mode = FileMode.OpenOrCreate,
-                Access = FileAccess.Write,
-                Share = FileShare.ReadWrite,
-                UnixCreateMode = mode,
-            }).Dispose();
+            if (!File.Exists(path))
+                new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode }).Dispose();
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            // Another process created the file at the same time, and its SQLite can hold a lock on it already.
         }
         foreach (var suffix in new[] { "", "-wal", "-shm" })
         {
