@@ -263,9 +263,9 @@ public sealed class CacheTests
         Assert.NotNull(owner);
         Assert.Null(await cache.AcquireAsync("key", ttl).ConfigureAwait(true));
         Assert.True(await cache.ReleaseAsync("key", owner).ConfigureAwait(true));
-        owner = await cache.AcquireAsync("key", TimeSpan.FromMilliseconds(1)).ConfigureAwait(true);
+        owner = await cache.AcquireAsync("key", TimeSpan.FromMilliseconds(500)).ConfigureAwait(true);
         Assert.NotNull(owner);
-        await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await Task.Delay(TimeSpan.FromMilliseconds(600), TestContext.Current.CancellationToken).ConfigureAwait(true);
         now += ttl;
         var replacement = await cache.AcquireAsync("key", ttl).ConfigureAwait(true);
         Assert.NotNull(replacement);
