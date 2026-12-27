@@ -20,4 +20,3 @@ framework/Configuration/HashingEnvironmentReader.cs | HashingEnvironmentReader
 framework/Configuration/HashingOptions.cs | HashingOptions
 framework/Configuration/QueueOptions.cs | QueueOptions
 framework/Configuration/RateLimitOptions.cs | RateLimitOptions
-framework/Configuration/StorageOptions.cs | StorageOptions

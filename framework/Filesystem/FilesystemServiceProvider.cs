@@ -12,6 +12,12 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<StorageOptions>(static storage =>
+        {
+            // Never print a malformed file origin, which may contain credentials.
+            if (storage.Origin is not null)
+                _ = storage.FileOrigin;
+        });
         services.AddTelemetrySource(FilesystemTelemetry.SourceName);
         services.AddTransient(provider => new DriverHealthCheck<IFilesystemDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<IFilesystemDriver>>("filesystem", timeout: TimeSpan.FromSeconds(5));
@@ -22,12 +28,12 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IFilesystemDriver>("local", (provider, _) =>
             new LocalStorage(
                 Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "app"),
-                provider.GetService<ApplicationOptions>()?.Storage.Shared ?? false));
+                provider.GetService<StorageOptions>()?.Shared ?? false));
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         DriverLifecycle.InitializeAsync(DefaultDriver(services), cancellationToken);
 
     private static IFilesystemDriver DefaultDriver(IServiceProvider services) =>
-        services.GetRequiredKeyedService<IFilesystemDriver>(services.GetRequiredService<ApplicationOptions>().Storage.Disk);
+        services.GetRequiredKeyedService<IFilesystemDriver>(services.GetRequiredService<StorageOptions>().Disk);
 }

@@ -3,6 +3,7 @@ using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.IO;
@@ -133,7 +134,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("database", options.DatabaseConfigured ? options.Database.Driver : "unconfigured"),
         new("cache", options.Cache.Store),
         new("queue", options.Queue.Connection),
-        new("filesystem", options.Storage.Disk),
+        new("filesystem", options.Settings.Get<StorageOptions>().Disk),
         new("mail", options.Settings.Get<MailSettings>().Mailer),
         new("notifications", options.Settings.Get<NotificationSettings>().Transport),
         new("broadcasting", options.Settings.Get<BroadcastOptions>().Default),

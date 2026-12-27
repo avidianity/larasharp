@@ -40,7 +40,10 @@ public sealed class AzureFilesystemAdapterUnitTests
         Assert.Contains("Azure storage is not configured", error.Message, StringComparison.Ordinal);
 
         await File.AppendAllTextAsync(fixture.PathName, "\nFILESYSTEM_DISK=azure\n", Token);
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
+        var settings = ApplicationOptions.Load(fixture.PathName).Settings;
+        using var selected = new ServiceCollection().AddSingleton(settings.Get<StorageOptions>()).BuildServiceProvider();
+        Assert.Equal("AZURE_STORAGE_CONNECTION is required.", Assert.Throws<InvalidDataException>(() =>
+            settings.Get<AzureStorageOptions>().Check(selected)).Message);
     }
 
     [Theory]

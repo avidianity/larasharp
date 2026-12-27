@@ -23,7 +23,7 @@ For SQLite, set `DB_CONNECTION=sqlite` and `DB_DATABASE` (a path relative to the
 
 Use `WithConfig((config, env) => ...)` in `bootstrap/Application.cs` to configure typed subsystem options and nested `ConfigMap` sections with the typed `Env` reader (`String`, `Int`, `Bool`, `Secret`, `Uri`, `List`, `Enum`).
 Register arbitrary nested app or third-party sections with `config.Section("services", new() { ["stripe"] = new ConfigMap { ["secret"] = env.OptionalSecret("STRIPE_SECRET") } })`.
-`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `database.connections.pgsql.host`, `filesystems.disks.azure.container`, `services.stripe.secret`) and all non-blank `.env` keys.
+`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `database.connections.pgsql.host`, `services.stripe.secret`) and all non-blank `.env` keys.
 Read values with strict getters that throw on missing values or type mismatches: `String`, `Integer`, `Float`, `Boolean`, `Array`, `Enum<T>`, and `Secret`.
 Update values at runtime with `Set` or `SetSection`, read subtrees with `Section`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
 
@@ -81,8 +81,15 @@ An application changes the settings in a file under `config/`, before the provid
 config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
-Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, and Tenancy use package settings.
+Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, and Tenancy use package settings.
 Inject `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, or `TenancyOptions` to read the settings of an installed package.
+Inject `StorageOptions` from `Larasharp.Framework.Filesystem` for the disk, shared directory flag, file URL and signing key.
+Use `config.Settings.Change<StorageOptions>` to override these settings before startup.
+Use `AzureStorageOptions` for the connection and container when you install `Larasharp.Filesystem.Azure`.
+Only the selected Azure disk requires both values.
+Run `config:show filesystem` for both sections or `config:show filesystem.azure` for Azure alone.
+The repository keeps the original environment keys and no longer adds `filesystem.*`, `filesystems.*` or `services.azure.storage_container` aliases.
+
 Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
 Run `config:show auth` to see the guard and JWT settings together.
 A section filter skips other package settings.

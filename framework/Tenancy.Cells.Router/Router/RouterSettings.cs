@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Exceptions;
 using System.Net;
@@ -61,14 +62,7 @@ internal sealed record RouterSettings(
     }
 
     /// <summary>Accepts only what the application accepts, because both compare a link with it.</summary>
-    private static Uri ReadFileOrigin(Env env)
-    {
-        var origin = env.OptionalUri("FILESYSTEM_URL") ?? throw SettingsError.Missing("FILESYSTEM_URL");
-        return origin.Scheme == Uri.UriSchemeHttps && origin.UserInfo.Length == 0 && origin.Query.Length == 0
-            && origin.Fragment.Length == 0 && origin.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
-            ? origin
-            : throw new InvalidDataException("FILESYSTEM_URL");
-    }
+    private static Uri ReadFileOrigin(Env env) => StorageOptions.RequireOrigin(env.OptionalUri("FILESYSTEM_URL"));
 
     /// <summary>Reads a network such as <c>10.0.0.0/24</c>, or one address.</summary>
     private static IPNetwork ReadNetwork(string value)

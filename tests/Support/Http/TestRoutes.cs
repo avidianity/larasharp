@@ -1,7 +1,6 @@
 using Larasharp.Framework.OpenApi;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Filesystem;
-using Larasharp.Framework.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using System.Reflection;
@@ -16,7 +15,7 @@ internal static class TestRoutes
     internal static Action<IServiceCollection> Controllers(params Type[] controllers) => services =>
     {
         services.AddTransient(provider => new HealthController(provider.GetRequiredService<IOptions<HttpOptions>>()));
-        services.AddTransient(provider => new DownloadController(provider.GetRequiredService<FilesystemManager>(), provider.GetRequiredService<ApplicationOptions>()));
+        services.AddTransient(provider => new DownloadController(provider.GetRequiredService<FilesystemManager>(), provider.GetRequiredService<StorageOptions>()));
         services.AddTransient(provider => new WidgetsController(provider.GetRequiredService<WidgetStore>()));
         services.AddTransient(provider => new DocumentController(provider.GetRequiredService<Lazy<Task<string>>>()));
         services.AddTransient(provider => new SlowController(provider.GetRequiredService<Func<Task>>()));

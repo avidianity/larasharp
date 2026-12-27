@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 
@@ -6,7 +5,7 @@ namespace Larasharp.Framework.Filesystem;
 
 /// <summary>Finds the owner of a file link, and checks its signature before anything of that owner is read.</summary>
 /// <remarks>A link without a signature names its owner too, but a disk opens only public files for it.</remarks>
-internal sealed class FileLinkScopes(ApplicationOptions options, Clock clock) : ILinkScopes
+internal sealed class FileLinkScopes(StorageOptions options, Clock clock) : ILinkScopes
 {
     public bool TryFind(HttpRequest request, out string? scope)
     {

@@ -106,6 +106,14 @@
           "Larasharp.Queue": "[0.4.0, )"
         }
       },
+      "larasharp.filesystem": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {

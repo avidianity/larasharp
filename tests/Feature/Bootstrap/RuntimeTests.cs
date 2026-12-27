@@ -19,6 +19,28 @@ public sealed class RuntimeTests : IDisposable
     private string Root => directory.FullName;
     private string PathName => Path.Combine(Root, ".env");
 
+    [Fact]
+    public async Task UnselectedStorageDoesNotRequireContainer()
+    {
+        EnvironmentFile.Initialize(Root);
+        await File.AppendAllTextAsync(PathName, "\nAZURE_STORAGE_CONNECTION=private-blob\n", TestContext.Current.CancellationToken);
+        var line = CommandRegistry.Create(Root);
+        RuntimeCommands.Register(line, Application.Configure(), Root);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await line.RunAsync(["about"], output, TextWriter.Null));
+        Assert.Equal(0, await line.RunAsync(["config:show", "filesystem.azure"], output, TextWriter.Null));
+        Assert.Contains("AZURE_STORAGE_CONNECTION=***", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("FILESYSTEM_KEY", output.ToString(), StringComparison.Ordinal);
+        output.GetStringBuilder().Clear();
+        Assert.Equal(0, await line.RunAsync(["config:show", "filesystem"], output, TextWriter.Null));
+        Assert.Contains("FILESYSTEM_KEY=***", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("AZURE_STORAGE_CONNECTION=***", output.ToString(), StringComparison.Ordinal);
+        TestEnvFile.Write(Root, new Dictionary<string, string> { ["FILESYSTEM_DISK"] = "azure" });
+        Assert.Equal(1, await line.RunAsync(["about"], TextWriter.Null, output));
+        Assert.Contains("AZURE_STORAGE_CONTAINER is required.", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("private-blob", output.ToString(), StringComparison.Ordinal);
+    }
+
     public void Dispose() => directory.Delete(true);
 
     [Fact]
@@ -31,9 +53,9 @@ public sealed class RuntimeTests : IDisposable
         Assert.Throws<FileNotFoundException>(() => EnvironmentFile.Load(Root));
         Assert.Equal(0, await line.RunAsync(["about"], output, error));
         Assert.Equal(0, await line.RunAsync(["env:init"], output, error));
-        var key = ApplicationOptions.Load(PathName).FileKey.Reveal();
+        var key = ApplicationOptions.Load(PathName).Settings.Get<StorageOptions>().FileKey.Reveal();
         Assert.Equal(1, await line.RunAsync(["env:init"], output, error));
-        Assert.Equal(key, ApplicationOptions.Load(PathName).FileKey.Reveal());
+        Assert.Equal(key, ApplicationOptions.Load(PathName).Settings.Get<StorageOptions>().FileKey.Reveal());
         Assert.Equal(0, await line.RunAsync(["cache:clear"], output, error));
         Assert.Equal(0, await line.RunAsync(["cache:prune"], output, error));
         Assert.Contains("0 expired cache entries deleted.", output.ToString(), StringComparison.Ordinal);

@@ -18,7 +18,7 @@ public sealed class FilesystemReadinessTests
         services.AddSingleton(fixture.Config);
         services.AddLogging();
         new FilesystemServiceProvider().Register(services);
-        services.AddKeyedSingleton<IFilesystemDriver>(fixture.Config.Storage.Disk, new LocalStorage(path));
+        services.AddKeyedSingleton<IFilesystemDriver>(fixture.Config.Settings.Get<StorageOptions>().Disk, new LocalStorage(path));
         services.AddKeyedSingleton<IFilesystemDriver>("unused", (_, _) => throw new InvalidOperationException());
         using var provider = services.BuildServiceProvider();
         var checks = provider.GetRequiredService<HealthCheckService>();

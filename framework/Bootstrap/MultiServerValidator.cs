@@ -2,6 +2,7 @@ using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem.Contracts;
@@ -53,8 +54,9 @@ internal static class MultiServerValidator
                 "APP_KEY is not configured, so each server generates a different random encryption key.",
                 "Run 'key:generate' or set APP_KEY to the same base64 key across all servers."));
         }
-        CheckInstance(issues, "FILESYSTEM_DISK", services.GetKeyedService<IFilesystemDriver>(options.Storage.Disk));
-        if (options.FileKeyGenerated)
+        var storage = services.GetRequiredService<StorageOptions>();
+        CheckInstance(issues, "FILESYSTEM_DISK", services.GetKeyedService<IFilesystemDriver>(storage.Disk));
+        if (storage.FileKeyGenerated)
         {
             issues.Add(new(
                 "FILESYSTEM_KEY",

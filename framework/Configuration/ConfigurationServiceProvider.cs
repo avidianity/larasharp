@@ -18,7 +18,6 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(options.Database);
         services.AddSingleton(options.Queue);
         services.AddSingleton(options.Cache);
-        services.AddSingleton(options.Storage);
         services.AddSingleton(options.RateLimits);
         if (string.Equals(options.App.MaintenanceDriver, "file", StringComparison.Ordinal))
         {

@@ -6,7 +6,7 @@ internal static class ConfigMasking
 
     private static readonly string[] ExactSensitiveKeys =
     [
-        "DB_PASSWORD", "REDIS_CONNECTION", "AZURE_STORAGE_CONNECTION", "FILESYSTEM_KEY",
+        "DB_PASSWORD", "REDIS_CONNECTION",
         "MAIL_PASSWORD", "SENDGRID_API_KEY", "APP_KEY", "APP_PREVIOUS_KEYS",
         "app.previous_keys",
     ];
@@ -18,6 +18,7 @@ internal static class ConfigMasking
 
     internal static bool IsSensitiveKey(string key) =>
         ExactSensitiveKeys.Contains(key, StringComparer.OrdinalIgnoreCase)
+        || key.EndsWith("_STORAGE_CONNECTION", StringComparison.OrdinalIgnoreCase)
         || key.EndsWith("_KEY", StringComparison.OrdinalIgnoreCase)
         || key.EndsWith("_KEYS", StringComparison.OrdinalIgnoreCase)
         || key.EndsWith(".key", StringComparison.OrdinalIgnoreCase)

@@ -14,13 +14,14 @@ public sealed class AzureFilesystemServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<AzureStorageOptions>();
         services.AddTelemetrySource("Azure.Core.Http");
         services.AddTelemetrySource("Azure.Storage.Blobs.*");
         services.TryAddKeyedSingleton<IFilesystemDriver>("azure", (provider, _) =>
         {
-            var options = provider.GetRequiredService<ApplicationOptions>();
-            var connection = options.AzureConnection ?? throw new InvalidOperationException("Azure storage is not configured.");
-            return new AzureStorage(new BlobContainerClient(connection.Reveal(), options.AzureContainer));
+            var options = provider.GetRequiredService<AzureStorageOptions>();
+            var connection = options.Connection ?? throw new InvalidOperationException("Azure storage is not configured.");
+            return new AzureStorage(new BlobContainerClient(connection.Reveal(), options.Container));
         });
     }
 }

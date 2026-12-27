@@ -25,7 +25,7 @@ public sealed class LocalStorage : IFilesystemDriver, ISingleServerOnly, IHealth
 
     public bool IsSingleServerOnly => !shared;
     public string SingleServerReason => "LocalStorage writes files to one machine's local filesystem.";
-    public string SingleServerFix => "Set FILESYSTEM_DISK=azure, register a shared IFilesystemDriver, or set FILESYSTEM_SHARED=true if the storage directory is shared across servers.";
+    public string SingleServerFix => "Register a shared IFilesystemDriver, or set FILESYSTEM_SHARED=true if the storage directory is shared across servers.";
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {

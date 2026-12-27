@@ -9,7 +9,7 @@ public sealed class MemoryStorage : IFilesystemDriver, ISingleServerOnly
     private readonly ConcurrentDictionary<string, (byte[] Content, Visibility Access)> files = new(StringComparer.Ordinal);
 
     public string SingleServerReason => "MemoryStorage keeps uploaded files in process memory.";
-    public string SingleServerFix => "Set FILESYSTEM_DISK=azure, register a shared IFilesystemDriver, or set FILESYSTEM_DISK=local with FILESYSTEM_SHARED=true on a shared filesystem.";
+    public string SingleServerFix => "Register a shared IFilesystemDriver, or set FILESYSTEM_DISK=local with FILESYSTEM_SHARED=true on a shared filesystem.";
 
     public async Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken)
     {

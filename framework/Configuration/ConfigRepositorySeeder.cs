@@ -30,8 +30,6 @@ internal static class ConfigRepositorySeeder
             ("database.name", options.Database.Database),
             ("cache.store", options.Cache.Store),
             ("queue.connection", options.Queue.Connection),
-            ("filesystem.disk", options.Storage.Disk),
-            ("filesystem.shared", options.Storage.Shared),
             ("hashing.driver", options.Hashing.Driver),
             ("hashing.bcrypt.rounds", options.Hashing.Bcrypt.Rounds),
             ("hashing.bcrypt.verify", options.Hashing.Bcrypt.Verify),
@@ -51,10 +49,6 @@ internal static class ConfigRepositorySeeder
             ("database.connections.pgsql.require_history_triggers", options.Database.RequireHistoryTriggers),
             ("cache.default", options.Cache.Store),
             ("queue.default", options.Queue.Connection),
-            ("filesystems.default", options.Storage.Disk),
-            ("filesystems.shared", options.Storage.Shared),
-            ("filesystems.disks.local.url", options.FileOrigin.AbsoluteUri),
-            ("filesystems.disks.azure.container", options.AzureContainer),
         ]);
 
         foreach (var (key, value) in options.Services)

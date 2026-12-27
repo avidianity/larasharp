@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Exceptions;
 using System.Security.Cryptography;
@@ -17,12 +18,13 @@ internal static class KeyFingerprints
     /// <summary>Lists the keys of each setting that has any, with the current key first.</summary>
     internal static IEnumerable<(string Setting, IReadOnlyList<string> Fingerprints)> Of(ApplicationOptions options, JwtOptions? jwt = null, CellSettings? cell = null)
     {
+        var storage = options.Settings.Get<StorageOptions>();
         (string Setting, IEnumerable<byte[]> Keys)[] all =
         [
             ("APP_KEY", Texts([options.Encryption.Key, .. options.Encryption.PreviousKeys])),
             .. JwtKeys(options, jwt),
             ("OAUTH_PRIVATE_KEY", OAuthKeys(cell ?? options.Settings.Get<CellSettings>())),
-            ("FILESYSTEM_KEY", options.FileKeyGenerated ? [] : Texts([options.FileKey])),
+            ("FILESYSTEM_KEY", storage.FileKeyGenerated ? [] : Texts([storage.FileKey])),
             ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Settings.Get<BroadcastOptions>().WebSocket.Secret])),
         ];
         return all

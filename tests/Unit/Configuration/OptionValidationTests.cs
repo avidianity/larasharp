@@ -44,9 +44,6 @@ public sealed class OptionValidationTests
 
     [Theory]
     [InlineData("APP_ENV=preview")]
-    [InlineData("FILESYSTEM_URL=http://example.test/files/")]
-    [InlineData("FILESYSTEM_URL=https://example.test/files")]
-    [InlineData("FILESYSTEM_KEY=short")]
     [InlineData("DB_PORT=65536")]
     [InlineData("DB_PORT=invalid")]
     public void RejectsInvalidConfigurationAtLoad(string setting)

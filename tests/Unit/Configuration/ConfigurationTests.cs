@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
 using Xunit;
@@ -13,7 +14,7 @@ public sealed class ConfigurationTests
         using var fixture = new Fixture();
         var content = File.ReadAllText(fixture.PathName);
         File.WriteAllText(fixture.PathName, content.Replace("/files/", "/private/downloads/", StringComparison.Ordinal));
-        Assert.Equal("/private/downloads/", ApplicationOptions.Load(fixture.PathName).FileOrigin.AbsolutePath);
+        Assert.Equal("/private/downloads/", ApplicationOptions.Load(fixture.PathName).Settings.Get<StorageOptions>().FileOrigin.AbsolutePath);
     }
 
     [Theory]
@@ -50,12 +51,11 @@ public sealed class ConfigurationTests
 
     [Theory]
     [InlineData("FILESYSTEM_KEY=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "FILESYSTEM_KEY")]
-    public void RejectsInvalidFilesystemKey(string setting, string expectedKey)
-    {
-        using var fixture = new Fixture();
-        File.AppendAllText(fixture.PathName, $"\n{setting}\n");
-        Assert.Equal(expectedKey, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
-    }
+    [InlineData("FILESYSTEM_URL=http://example.test/files/", "FILESYSTEM_URL")]
+    [InlineData("FILESYSTEM_URL=https://example.test/files", "FILESYSTEM_URL")]
+    [InlineData("FILESYSTEM_KEY=short", "FILESYSTEM_KEY")]
+    public void RejectsInvalidFilesystemSettings(string setting, string expectedKey) =>
+        OptionValidationTests.AssertSettingsError<StorageOptions>(setting, expectedKey);
 
     [Theory]
     [InlineData("LOG_STACK=daily,daily", "LOG_STACK must be a list of distinct channel names without 'stack'.")]

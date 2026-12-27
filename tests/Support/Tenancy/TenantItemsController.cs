@@ -1,6 +1,5 @@
 using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Cache;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -198,7 +197,7 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
 
     [HttpGet("/files/{**path}")]
     public Task Download() => SignedDownload.DownloadAsync(
-        HttpContext, services.GetRequiredService<FilesystemManager>().Disk(), services.GetRequiredService<ApplicationOptions>());
+        HttpContext, services.GetRequiredService<FilesystemManager>().Disk(), services.GetRequiredService<StorageOptions>());
 
     /// <summary>Reads the tenant many times across awaits, parallel tasks, and work that outlives none of them.</summary>
     [HttpGet("/busy")]

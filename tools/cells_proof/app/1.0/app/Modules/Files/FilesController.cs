@@ -1,12 +1,11 @@
 using Larasharp.Framework.Authentication.Http;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Microsoft.AspNetCore.Mvc;
 using Controller = Larasharp.Framework.Http.Controllers.Controller;
 
 namespace Shop.App.Modules.Files;
 
-internal sealed class FilesController(StorageDisk disk, ApplicationOptions options) : Controller
+internal sealed class FilesController(StorageDisk disk, StorageOptions options) : Controller
 {
     [Auth]
     [HttpPut("uploads/{name}")]

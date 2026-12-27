@@ -1,10 +1,8 @@
-using Larasharp.Framework.Configuration;
-
 namespace Larasharp.Framework.Filesystem;
 
 public static class SignedDownload
 {
-    public static async Task DownloadAsync(HttpContext context, StorageDisk disk, ApplicationOptions options)
+    public static async Task DownloadAsync(HttpContext context, StorageDisk disk, StorageOptions options)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(disk);

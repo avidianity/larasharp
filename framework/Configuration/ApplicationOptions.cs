@@ -1,6 +1,5 @@
 using Larasharp.Framework.Support;
 using System.Collections.Frozen;
-using System.Security.Cryptography;
 using dotenv.net;
 
 namespace Larasharp.Framework.Configuration;
@@ -19,23 +18,10 @@ public sealed class ApplicationOptions
         DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = new(values.Get("QUEUE_CONNECTION"));
         Cache = new(values.Get("CACHE_STORE"));
-        Storage = new(values.Get("FILESYSTEM_DISK"))
-        {
-            Shared = values.OptionalBool("FILESYSTEM_SHARED", fallback: false),
-        };
         Hashing = values.ReadHashing();
         ValidateDatabase();
         if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
-        if (Storage.Disk == "azure" || values.Has("AZURE_STORAGE_CONNECTION"))
-        {
-            AzureConnection = new(values.Get("AZURE_STORAGE_CONNECTION"));
-            AzureContainer = values.Get("AZURE_STORAGE_CONTAINER");
-        }
-        FileOrigin = values.Endpoint("FILESYSTEM_URL");
-        if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
-            throw new InvalidDataException("FILESYSTEM_URL");
-        (FileKey, FileKeyGenerated) = ReadFileKey(values, App.Environment);
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
@@ -55,17 +41,9 @@ public sealed class ApplicationOptions
         DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = builder.Queue;
         Cache = builder.Cache;
-        Storage = builder.Storage;
         Hashing = builder.Hashing;
         ValidateDatabase();
         RedisConnection = builder.RedisConnection;
-        AzureConnection = builder.AzureConnection;
-        AzureContainer = builder.AzureContainer;
-        FileOrigin = builder.FileOrigin;
-        if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
-            throw new InvalidDataException("FILESYSTEM_URL");
-        FileKey = builder.FileKey;
-        FileKeyGenerated = source.FileKeyGenerated && ReferenceEquals(builder.FileKey, source.FileKey);
         RateLimits = builder.RateLimits;
         Raw = source.Raw;
         display = source.display;
@@ -123,35 +101,15 @@ public sealed class ApplicationOptions
         return error;
     }
 
-    private static (Secret Key, bool Generated) ReadFileKey(EnvironmentValues values, string environment)
-    {
-        var key = values.Get("FILESYSTEM_KEY");
-        var generated = false;
-        if (key == "change-me" && environment is "local" or "testing")
-        {
-            key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            generated = true;
-        }
-        if (key.Length != 64 || !key.All(char.IsAsciiHexDigit))
-            throw new InvalidDataException("FILESYSTEM_KEY");
-        return (new(key), generated);
-    }
-
     public string FileName { get; }
     public bool DatabaseConfigured { get; }
     public Secret? RedisConnection { get; }
-    public Secret? AzureConnection { get; }
-    public string? AzureContainer { get; }
-    public Uri FileOrigin { get; }
-    public Secret FileKey { get; }
-    public bool FileKeyGenerated { get; }
     public AppOptions App { get; }
     public CookieDefaultsOptions Cookies { get; }
     public EncryptionOptions Encryption { get; }
     public DatabaseOptions Database { get; }
     public QueueOptions Queue { get; }
     public CacheOptions Cache { get; }
-    public StorageOptions Storage { get; }
     public HashingOptions Hashing { get; }
     public RateLimitOptions RateLimits { get; }
 

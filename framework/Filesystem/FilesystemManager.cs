@@ -1,5 +1,4 @@
 using Larasharp.Framework.Filesystem.Contracts;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
@@ -8,15 +7,15 @@ namespace Larasharp.Framework.Filesystem;
 
 public sealed class FilesystemManager(
     IServiceProvider services,
-    ApplicationOptions options,
+    StorageOptions options,
     Clock clock,
     IIsolationScope? isolationScope = null)
 {
     public StorageDisk Disk(string? name = null)
     {
-        name ??= options.Storage.Disk;
+        name ??= options.Disk;
         var driver = services.GetRequiredKeyedService<IFilesystemDriver>(name);
-        var otherDisk = name == options.Storage.Disk ? null : name;
+        var otherDisk = name == options.Disk ? null : name;
         var origin = otherDisk is null ? options.FileOrigin : new Uri(options.FileOrigin, "~" + Uri.EscapeDataString(otherDisk) + "/");
         var isolation = isolationScope ?? NullIsolationScope.Instance;
         var current = isolation.Current;

@@ -12,10 +12,6 @@ internal static class ServicesConfig
             {
                 ["api_key"] = env.OptionalSecret("SENDGRID_API_KEY"),
             },
-            ["azure"] = new ConfigMap
-            {
-                ["storage_container"] = env.OptionalString("AZURE_STORAGE_CONTAINER", config.AzureContainer),
-            },
         });
     }
 }

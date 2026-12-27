@@ -3,28 +3,19 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONNECTION
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONNECTION #2
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONTAINER
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | CACHE_STORE
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_DISK
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_SHARED
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #2
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #3
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | QUEUE_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | RATE_LIMIT_PER_MINUTE
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION #2
-framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY
-framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY #2
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_DATABASE
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_PASSWORD
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION #2
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
@@ -47,12 +38,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.driver
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.host
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.name
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.port
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.disk
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.shared
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.azure.container
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.local.url
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.shared
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.memory
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.threads
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.time

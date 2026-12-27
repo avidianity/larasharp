@@ -1,5 +1,6 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
@@ -30,15 +31,14 @@ public sealed class ApplicationOptionsBuilderTests
             config.Settings.Change<AuthOptions>((_, _) => new("jwt"));
             config.Cache = new CacheOptions("array");
             config.Queue = new QueueOptions("sync");
-            config.Storage = new StorageOptions("local");
+            config.Settings.Change<StorageOptions>((storage, _) => storage with { Disk = "local" });
             config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
             config.Settings.Change<LogOptions>((log, _) => log with { Channel = "single", DailyDays = 7 });
             config.RateLimits = new RateLimitOptions(120);
             config.Settings.Change<TelemetryOptions>((_, _) => new TelemetryOptions(true, new Uri("http://localhost:4318")));
             config.Settings.Change<NotificationSettings>((_, _) => new NotificationSettings("array"));
             config.RedisConnection = null;
-            config.AzureConnection = null;
-            config.AzureContainer = "uploads";
+            config.Settings.Change<AzureStorageOptions>((_, _) => new(null, "uploads"));
             config.SetService("stripe.public", "pk_test_123");
             config.SetService("stripe.secret", new Secret("sk_test_secret"));
             config.SetService("temp.key", "remove-me");
@@ -52,7 +52,7 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal(120, customized.RateLimits.PerMinute);
         Assert.True(customized.Settings.Get<TelemetryOptions>().Enabled);
         Assert.Equal("array", customized.Settings.Get<NotificationSettings>().Transport);
-        Assert.Equal("uploads", customized.AzureContainer);
+        Assert.Equal("uploads", customized.Settings.Get<AzureStorageOptions>().Container);
         Assert.False(customized.Services.ContainsKey("temp.key"));
 
         var repository = new ConfigRepository(customized);
@@ -63,15 +63,17 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal("***", masked["services.stripe.secret"]);
     }
 
-    [Fact]
-    public void ConfigureRejectsInvalidFilesystemOrigin()
+    [Theory]
+    [InlineData("http://insecure.example/files/")]
+    [InlineData("https://secure.example/files")]
+    public void CheckRejectsInvalidFilesystemOrigin(string address)
     {
         using var fixture = new Fixture();
-        var baseline = ApplicationOptions.Load(fixture.PathName);
-        Assert.Throws<InvalidDataException>(() => baseline.Configure(config =>
-            config.FileOrigin = new Uri("http://insecure.example/files/")));
-        Assert.Throws<InvalidDataException>(() => baseline.Configure(config =>
-            config.FileOrigin = new Uri("https://secure.example/files")));
+        var configured = fixture.Config.Configure(config =>
+            config.Settings.Change<StorageOptions>((storage, _) => storage with { Origin = new Uri(address) }));
+        using var services = new ServiceCollection().BuildServiceProvider();
+        Assert.Equal("FILESYSTEM_URL", Assert.Throws<InvalidDataException>(() =>
+            configured.Settings.Get<StorageOptions>().Check(services)).Message);
     }
 
     [Fact]
@@ -180,6 +182,8 @@ public sealed class ApplicationOptionsBuilderTests
 
         // Built-in nested keys are also seeded automatically.
         Assert.Equal("pgsql", repo.String("database.default"));
-        Assert.Equal("local", repo.String("filesystems.default"));
+        Assert.Equal("local", customized.Settings.Get<StorageOptions>().Disk);
+        Assert.False(repo.Has("filesystems.default"));
+        Assert.False(repo.Has("filesystem.disk"));
     }
 }

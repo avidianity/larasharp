@@ -101,7 +101,7 @@ public sealed class IsolationScopeTests
         await using var services = new ServiceCollection()
             .AddKeyedSingleton<IFilesystemDriver>("array", backend)
             .BuildServiceProvider();
-        var manager = new FilesystemManager(services, options, clock, scope);
+        var manager = new FilesystemManager(services, options.Settings.Get<StorageOptions>(), clock, scope);
         var ct = TestContext.Current.CancellationToken;
 
         await manager.Disk().PutAsync("docs/a.txt", StreamOf("global"), Visibility.Private, ct);
@@ -142,7 +142,7 @@ public sealed class IsolationScopeTests
         var longest = new string('a', 1024);
         await Assert.ThrowsAsync<ArgumentException>(() => diskB.ExistsAsync(longest, ct));
         Assert.Throws<ArgumentException>(() => diskB.Url(longest));
-        Assert.Null(await diskB.OpenUrlAsync(new Uri(options.FileOrigin, "docs/a.txt"), ct));
+        Assert.Null(await diskB.OpenUrlAsync(new Uri(options.Settings.Get<StorageOptions>().FileOrigin, "docs/a.txt"), ct));
         await Assert.ThrowsAsync<ArgumentException>(() => diskB.GetAsync("../docs/a.txt", ct));
         await Assert.ThrowsAsync<ArgumentException>(() => diskB.GetAsync("docs/../a.txt", ct));
         scope.Current = null;

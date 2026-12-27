@@ -13,8 +13,6 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         ["db"] = ["DB_"],
         ["cache"] = ["CACHE_", "REDIS_"],
         ["queue"] = ["QUEUE_"],
-        ["filesystem"] = ["FILESYSTEM_", "AZURE_"],
-        ["storage"] = ["FILESYSTEM_", "AZURE_"],
         ["log"] = ["LOG_"],
         ["rate_limits"] = ["RATE_LIMIT_"],
         ["auth"] = ["AUTH_", "JWT_"],

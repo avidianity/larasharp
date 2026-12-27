@@ -75,11 +75,10 @@ No download route is registered by default.
 Call `SignedDownload.DownloadAsync(HttpContext, disk, options)` from a controller action to stream the file or return 404 for missing files and invalid signatures:
 
 ```csharp
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Microsoft.AspNetCore.Mvc;
 
-internal sealed class FilesController(FilesystemManager files, ApplicationOptions options)
+internal sealed class FilesController(FilesystemManager files, StorageOptions options)
     : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpGet("/files/{**path}")]

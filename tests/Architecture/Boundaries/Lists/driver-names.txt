@@ -20,7 +20,6 @@ framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pushe
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | azure
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2
 framework/Configuration/ApplicationOptions.cs | IsDatabaseConfigured | sqlite
@@ -31,7 +30,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #3
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #4
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | azure
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | bcrypt #3
@@ -53,8 +51,6 @@ framework/Configuration/HashingEnvironmentReader.cs | Read | bcrypt #2
 framework/Configuration/HashingOptions.cs | HashingOptions | bcrypt
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql
-framework/Filesystem/Drivers/LocalStorage.cs | SingleServerFix | azure
-framework/Filesystem/Drivers/MemoryStorage.cs | SingleServerFix | azure
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | postgresql
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | redis
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql

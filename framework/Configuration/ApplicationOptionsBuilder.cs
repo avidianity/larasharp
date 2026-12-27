@@ -18,14 +18,9 @@ public sealed class ApplicationOptionsBuilder
         Database = source.Database;
         Queue = source.Queue;
         Cache = source.Cache;
-        Storage = source.Storage;
         Hashing = source.Hashing;
         RateLimits = source.RateLimits;
         RedisConnection = source.RedisConnection;
-        AzureConnection = source.AzureConnection;
-        AzureContainer = source.AzureContainer;
-        FileOrigin = source.FileOrigin;
-        FileKey = source.FileKey;
         services = new Dictionary<string, object?>(source.Services, StringComparer.OrdinalIgnoreCase);
         custom = new Dictionary<string, object?>(source.Custom, StringComparer.OrdinalIgnoreCase);
     }
@@ -41,14 +36,9 @@ public sealed class ApplicationOptionsBuilder
     public DatabaseOptions Database { get; set; }
     public QueueOptions Queue { get; set; }
     public CacheOptions Cache { get; set; }
-    public StorageOptions Storage { get; set; }
     public HashingOptions Hashing { get; set; }
     public RateLimitOptions RateLimits { get; set; }
     public Secret? RedisConnection { get; set; }
-    public Secret? AzureConnection { get; set; }
-    public string? AzureContainer { get; set; }
-    public Uri FileOrigin { get; set; }
-    public Secret FileKey { get; set; }
 
     internal IReadOnlyDictionary<string, object?> Services => services;
     internal IReadOnlyDictionary<string, object?> Custom => custom;
