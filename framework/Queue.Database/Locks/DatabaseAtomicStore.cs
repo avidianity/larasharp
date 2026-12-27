@@ -61,8 +61,25 @@ public sealed class DatabaseAtomicStore(PackageSqlFiles files, IDatabaseManager 
         sql.FirstAsync("atomic_get_count", ReadCount, cancellationToken, ("key", key));
 
     /// <inheritdoc />
-    public Task<int> PruneAsync(CancellationToken cancellationToken) =>
-        sql.WithLimit(TimeSpan.FromSeconds(2)).ExecuteAsync("atomic_prune", cancellationToken);
+    public async Task<int> PruneAsync(CancellationToken cancellationToken)
+    {
+        var budget = TimeSpan.FromSeconds(2);
+        var started = time.GetTimestamp();
+        var prune = sql.WithLimit(budget);
+        var total = 0;
+        do
+        {
+            var deleted = await prune.ExecuteAsync("atomic_prune", cancellationToken).ConfigureAwait(false);
+            total += deleted;
+            if (deleted < 5000 || cancellationToken.IsCancellationRequested || time.GetElapsedTime(started) >= budget)
+                break;
+
+            // Release the SQLite writer between batches so a scheduler can claim its next tick.
+            await Task.Delay(TimeSpan.FromMilliseconds(20), CancellationToken.None).ConfigureAwait(false);
+        }
+        while (!cancellationToken.IsCancellationRequested && time.GetElapsedTime(started) < budget);
+        return total;
+    }
 
     private AtomicCount ReadCount(DbDataReader reader) => new(reader.GetInt64(0), time.GetUtcNow().AddMilliseconds(reader.GetInt64(1)));
 }

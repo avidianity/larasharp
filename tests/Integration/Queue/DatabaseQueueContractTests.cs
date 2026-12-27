@@ -64,6 +64,7 @@ public sealed class DatabaseQueueContractTests
         var clock = new Larasharp.Framework.Support.Clock();
         clock.Freeze(DateTimeOffset.UtcNow.AddSeconds(5));
         var locks = new DatabaseAtomicStore(files, manager, clock);
+        await PruneBacklogAsync(manager, files, dialect).ConfigureAwait(true);
         Task RollBackAsync(IDatabaseConnection connection, string key) =>
             Assert.ThrowsAsync<InvalidOperationException>(() => connection.TransactionAsync(async _ =>
             {
@@ -108,6 +109,31 @@ public sealed class DatabaseQueueContractTests
             await driver.PushAsync(payload, TimeSpan.FromSeconds(1), Token).ConfigureAwait(true);
         }, cancellationToken: Token).ConfigureAwait(true);
         Assert.Null(await driver.PopAsync(["default"], Lease, Token).ConfigureAwait(true));
+    }
+
+    private static async Task PruneBacklogAsync(DatabaseManager manager, PackageSqlFiles files, string dialect)
+    {
+        var seed = dialect == "pgsql"
+            ? """
+              insert into framework.job_atomics (key, expires_at)
+              select 'old-' || n, statement_timestamp() - interval '1 hour' from generate_series(1, 10001) n
+              """
+            : """
+              with recursive numbers(n) as (values (1) union all select n + 1 from numbers where n < 10001)
+              insert into job_atomics (key, expires_at) select 'old-' || n, 0 from numbers
+              """;
+        await manager.CentralConnection().ExecuteAsync(SqlQuery.Raw(Tables(seed, dialect)), Token).ConfigureAwait(true);
+        var limited = new DatabaseAtomicStore(files, manager, new ExpiredBudget());
+        Assert.Equal(5000, await limited.PruneAsync(Token).ConfigureAwait(true));
+        var next = new DatabaseAtomicStore(files, manager, TimeProvider.System);
+        Assert.Equal(5001, await next.PruneAsync(Token).ConfigureAwait(true));
+        Assert.Equal(0, await next.PruneAsync(Token).ConfigureAwait(true));
+    }
+
+    private sealed class ExpiredBudget : TimeProvider
+    {
+        private long timestamp;
+        public override long GetTimestamp() => Interlocked.Add(ref timestamp, 3 * TimestampFrequency);
     }
 
     private static Task FailedPushAsync(DatabaseManager manager, DatabaseQueueDriver driver, DatabaseAtomicStore locks, string dialect) =>

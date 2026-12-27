@@ -9,20 +9,21 @@ internal sealed class SchedulePruner(QueueManager queue)
     private readonly Lock gate = new();
     private Task sweep = Task.CompletedTask;
 
-    public Task Start(CancellationToken stop)
+    public void Start(CancellationToken stop)
     {
         lock (gate)
         {
             if (sweep.IsCompleted && !stop.IsCancellationRequested)
                 sweep = Task.Run(() => PruneAsync(stop), CancellationToken.None);
-            return sweep;
         }
     }
 
     // A one-shot command can exit and dispose the store as soon as RunAsync returns.
     public async Task FinishPassAsync(CancellationToken stop)
     {
-        var pending = Start(stop);
+        Task pending;
+        lock (gate)
+            pending = sweep;
         await Task.WhenAny(pending, Task.Delay(Budget, stop)).ConfigureAwait(false);
     }
 

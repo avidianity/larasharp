@@ -58,12 +58,15 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         if (!HasSubMinuteTasks())
         {
             var runs = await RunDueAsync(schedule.Jobs, minute, cancellationToken).ConfigureAwait(false);
+            pruner.Start(cancellationToken);
             await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
             return runs;
         }
 
         var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
-        return await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
+        var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
+        await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
+        return results;
     }
 
     /// <summary>Immediately runs a single scheduled entry by name, like Laravel's <c>schedule:test</c>.</summary>
@@ -131,7 +134,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
                 return true;
             }
             await RunDueAsync(schedule.Jobs.Where(job => !hasSubMinute || job.RepeatSeconds is null), minute, cancellationToken).ConfigureAwait(false);
-            _ = pruner.Start(cancellationToken);
+            pruner.Start(cancellationToken);
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -167,7 +170,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         var time = queue.Runtime.Time;
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
         var runs = new List<ScheduleRun>(await RunDueAsync(minuteJobs, minute, cancellationToken).ConfigureAwait(false));
-        _ = pruner.Start(cancellationToken);
+        pruner.Start(cancellationToken);
         var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();
         var minuteEnd = minute.AddMinutes(1);
         var afterMinuteJobs = ScheduleObservability.FloorSecond(time.GetUtcNow());

@@ -225,7 +225,10 @@ After dispatching minute tasks, `schedule:work` and `schedule:run` start removin
 Ticks and later passes continue while cleanup runs.
 A scheduler skips cleanup if its previous sweep is still running and logs failures.
 PostgreSQL leaves locked rows for another pass.
-A minute-only `schedule:run` gives cleanup up to three seconds before exiting.
+Each database sweep deletes up to 5,000 rows per statement and pauses 20 milliseconds between batches.
+It stops starting batches after two seconds.
+SQLite limits lock waits but cannot interrupt a running delete.
+Before exiting, `schedule:run` waits up to three seconds for an active sweep, including after the last sub-minute tick.
 With [`APP_INSTANCE`](scaling.md#replacing-a-release), the schedulers of one installation run every task once, also without `OnOneServer`.
 During maintenance mode, `schedule:run` and `schedule:work` skip scheduled tasks unless the entry calls `EvenInMaintenanceMode()`.
 

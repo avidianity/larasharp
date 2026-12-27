@@ -78,7 +78,8 @@ public sealed class EmbeddedSql
     }
 
     /// <summary>Returns the same SQL files with another limit for each statement.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The limit is not positive, or longer than <see cref="LongestLimit"/>.</exception>
+    /// <remarks>SQLite applies the limit only to lock waits. It does not interrupt a running statement.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is not positive or exceeds 4,294,967 seconds (just under 50 days).</exception>
     public EmbeddedSql WithLimit(TimeSpan limit)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);

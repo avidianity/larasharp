@@ -10,6 +10,42 @@ public sealed class SchedulerPruningTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RunWaitsForTheSweepBeforeDisposingTheStore(bool subMinute) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Advance(TimeSpan.FromSeconds(59));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new DelegatingAtomicStore(harness.CreateAtomics())
+        {
+            OnPrune = _ =>
+            {
+                started.SetResult();
+                return release.Task;
+            },
+        };
+        var schedule = new Schedule();
+        var job = schedule.Call("tick", _ => Task.CompletedTask);
+        if (subMinute)
+            job.EverySecond();
+        else
+            job.EveryMinute();
+
+        var run = new Scheduler(schedule, harness.Manager(atomics: store)).RunAsync(Token);
+        await started.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+        try
+        {
+            Assert.False(run.IsCompleted);
+        }
+        finally
+        {
+            release.SetResult(0);
+        }
+        Assert.Single(await run.WaitAsync(Timeout, Token).ConfigureAwait(true));
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task MinuteOnlyPassPrunesExpiredClaims(bool work) => Harness.RunAsync(Harness.Memory, async harness =>
