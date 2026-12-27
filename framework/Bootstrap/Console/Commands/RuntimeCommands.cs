@@ -1,5 +1,6 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using StackExchange.Redis;
 using System.Data.Common;
 using System.Diagnostics;
@@ -101,11 +102,13 @@ public static partial class RuntimeCommands
         {
             return await run().ConfigureAwait(false);
         }
-        catch (Exception error) when (IsRuntimeFailure(error))
+        catch (Exception error) when (IsRuntimeFailure(error) || ProviderRegistry.FindFailedProvider(error) is not null)
         {
             Trace.TraceError("Console command failed: {0}", error);
             if (error is CommandFailedException || error.Data["larasharp.config.safe"] is true || NamesSetting(error))
                 throw;
+            if (ProviderRegistry.FindFailedProvider(error) is { } provider)
+                throw new CommandFailedException($"The provider {provider} failed in Register with {error.GetType().FullName}.", error);
             throw new InvalidDataException(Message("failed"), error);
         }
     }

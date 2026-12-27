@@ -5,6 +5,8 @@ namespace Larasharp.Framework.Foundation;
 /// <summary>One ordered provider set per host. All registration finishes before startup.</summary>
 public sealed class ProviderRegistry
 {
+    private const string FailedProviderKey = "larasharp.provider.failed";
+
     private readonly List<IServiceProviderModule> providers = [];
     private readonly HashSet<Type> registered = [];
     private readonly List<Func<IServiceProvider, CancellationToken, Task>> booting = [];
@@ -29,8 +31,10 @@ public sealed class ProviderRegistry
             {
                 module.Register(services);
             }
-            catch
+            catch (Exception error)
             {
+                error.Data[FailedProviderKey] ??= module.GetType().FullName;
+
                 // The provider may already have changed the service collection.
                 sealedRegistry = true;
                 throw;
@@ -38,6 +42,9 @@ public sealed class ProviderRegistry
             providers.Add(module);
         }
     }
+
+    /// <summary>Names the provider whose <c>Register</c> threw this error, or null when the error has another cause.</summary>
+    internal static string? FindFailedProvider(Exception error) => error.Data[FailedProviderKey] as string;
 
     public void Booting(Func<IServiceProvider, CancellationToken, Task> callback)
     {

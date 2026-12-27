@@ -115,6 +115,21 @@ public sealed class CommandFlagTests : IDisposable
         Assert.Equal(["oauth:keys", "oauth:keys 0"], listener.Log);
     }
 
+    [Theory]
+    [InlineData("migrate:status")]
+    [InlineData("about")]
+    [InlineData("oauth:keys --show")]
+    public async Task AProviderThatFailsInRegisterIsNamedWithoutTheTextOfItsError(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        WriteEnvironment(isMultiServer: false);
+
+        var (exitCode, error) = await RunAsync(command, new RefusingProvider());
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal($"The provider {typeof(RefusingProvider).FullName} failed in Register with System.NotSupportedException.", error.Trim());
+    }
+
     private async Task<(int ExitCode, string Error)> RunAsync(string command, params IServiceProviderModule[] providers)
     {
         using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -170,6 +185,11 @@ public sealed class CommandFlagTests : IDisposable
                 .Listen<CommandFinished>(finished => Log.Add(string.Create(CultureInfo.InvariantCulture, $"{finished.Command} {finished.ExitCode}")));
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RefusingProvider : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => throw new NotSupportedException("password=secret");
     }
 
     /// <summary>Reads a table when it boots, as a provider of an application can do.</summary>
