@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Http.Idempotency;
 
-internal static class HttpIdempotencyCodec
+internal static partial class HttpIdempotencyCodec
 {
     internal sealed record DecodedEntry(string Fingerprint, StoredResponse? Response);
 
@@ -16,13 +16,15 @@ internal static class HttpIdempotencyCodec
         string? RetryAfter);
 
     private sealed record WireEntry(string Fingerprint, Guid Token, StoredPayload? Response);
+    [System.Text.Json.Serialization.JsonSerializable(typeof(WireEntry))]
+    private sealed partial class WireJson : System.Text.Json.Serialization.JsonSerializerContext;
 
     public static string Encode(IdempotencyOwner owner, StoredResponse? response) =>
-        JsonSerializer.Serialize(new WireEntry(owner.Fingerprint, owner.Token, response is null ? null : FromResponse(response)));
+        JsonSerializer.Serialize(new WireEntry(owner.Fingerprint, owner.Token, response is null ? null : FromResponse(response)), WireJson.Default.WireEntry);
 
     public static DecodedEntry Decode(string raw)
     {
-        var entry = JsonSerializer.Deserialize<WireEntry>(raw)!;
+        var entry = JsonSerializer.Deserialize(raw, WireJson.Default.WireEntry)!;
         return new DecodedEntry(entry.Fingerprint, entry.Response is null ? null : ToResponse(entry.Response));
     }
 
