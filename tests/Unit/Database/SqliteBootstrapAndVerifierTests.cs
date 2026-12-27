@@ -244,22 +244,23 @@ public sealed partial class SqliteBootstrapAndVerifierTests
             Assert.False(File.Exists(absDbPath));
         }
 
-        // about with CACHE_STORE=database prints the guard message.
-        workspace.WriteOwnerOnly(".env", string.Join('\n', With(BaseSqliteEnv(), "CACHE_STORE", "database").Select(pair => $"{pair.Key}={pair.Value}")) + "\n");
-        using (var aboutOut = new StringWriter())
-        using (var aboutErr = new StringWriter())
-        {
-            Assert.NotEqual(0, await kernel.RunAsync(["about"], aboutOut, aboutErr));
-            Assert.Contains("CACHE_STORE=database requires PostgreSQL", aboutErr.ToString(), StringComparison.Ordinal);
-        }
+        var cache = await AboutAsync("CACHE_STORE");
+        Assert.Equal(0, cache.Exit);
+        Assert.Empty(cache.Error);
+        Assert.Contains("maintenance: up", cache.Output, StringComparison.Ordinal);
 
-        // about with QUEUE_CONNECTION=database prints the guard message.
-        workspace.WriteOwnerOnly(".env", string.Join('\n', With(BaseSqliteEnv(), "QUEUE_CONNECTION", "database").Select(pair => $"{pair.Key}={pair.Value}")) + "\n");
-        using (var aboutOut = new StringWriter())
-        using (var aboutErr = new StringWriter())
+        var queue = await AboutAsync("QUEUE_CONNECTION");
+        Assert.NotEqual(0, queue.Exit);
+        Assert.Contains("QUEUE_CONNECTION=database requires PostgreSQL", queue.Error, StringComparison.Ordinal);
+
+        async Task<(int Exit, string Output, string Error)> AboutAsync(string setting)
         {
-            Assert.NotEqual(0, await kernel.RunAsync(["about"], aboutOut, aboutErr));
-            Assert.Contains("QUEUE_CONNECTION=database requires PostgreSQL", aboutErr.ToString(), StringComparison.Ordinal);
+            var settings = With(BaseSqliteEnv(), setting, "database");
+            workspace.WriteOwnerOnly(".env", string.Join('\n', settings.Select(pair => $"{pair.Key}={pair.Value}")) + "\n");
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            var exit = await kernel.RunAsync(["about"], output, error).ConfigureAwait(true);
+            return (exit, output.ToString(), error.ToString());
         }
     }
 
