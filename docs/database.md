@@ -4,7 +4,8 @@
 The package holds the contracts and the shared logic only, and each database is a package of its own:
 
 - `Larasharp.Database.Postgres` supports PostgreSQL 19 through `Npgsql` as the `"pgsql"` driver.
-  It also registers `NpgsqlDataSource` for the central connection.
+  With `DB_CONNECTION=pgsql`, it also registers `NpgsqlDataSource` for the central connection.
+  With another database or none, an application can register its own `NpgsqlDataSource`.
 - `Larasharp.Database.Sqlite` supports SQLite through `Microsoft.Data.Sqlite` as the `"sqlite"` driver.
 
 `Larasharp.Framework` includes and registers both for now, so an application does nothing for them.
@@ -13,6 +14,8 @@ Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a
 `make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
 [Tenancy](tenancy.md) supports only PostgreSQL and SQLite today.
 The driver reads its own settings in `ReadSettings`, where `SettingsError.Missing("ACME_FILE")` gives an error that the console shows.
+There it also finds the values that code sets in `config.Database`, under names such as `DB_HOST`.
+Implement `FromOptions` as well to take these values without the limits that `ReadSettings` has for the environment.
 It also answers questions about its database, such as `ExistsAsync` for the validation rules `exists` and `unique`.
 `ListTables`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.

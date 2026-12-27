@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation;
@@ -9,18 +10,22 @@ using Npgsql;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Registers the PostgreSQL driver under the <c>pgsql</c> connection name, and the data source of the central connection.</summary>
+/// <summary>Registers the PostgreSQL driver under the <c>pgsql</c> connection name, and the data source of a central PostgreSQL database.</summary>
 public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
 {
-    /// <summary>Keeps a driver that the application registered under the same name before.</summary>
+    /// <summary>
+    /// Keeps a driver that the application registered under the same name before. Without a central PostgreSQL database there is no data source,
+    /// so that the application can register its own.
+    /// </summary>
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
-        services.TryAddSingleton(CentralDataSource);
+        if (IsCentral(services))
+            services.TryAddSingleton(static provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource);
     }
 
-    /// <summary>Gives no data source when the application uses another database, so that a package can ask whether there is one.</summary>
-    private static NpgsqlDataSource CentralDataSource(IServiceProvider services) =>
-        (services.GetService<IDatabaseManager>()?.CentralConnection().WriteSource as NpgsqlDataSource)!;
+    private static bool IsCentral(IServiceCollection services) =>
+        services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions))?.ImplementationInstance
+            is ApplicationOptions { DatabaseConfigured: true, Database.Driver: PostgresConnectionOptions.DriverName };
 }

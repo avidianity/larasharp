@@ -26,6 +26,15 @@ public interface IDatabaseDriver
     /// <param name="basePath">The folder of the application, for a path that is not absolute.</param>
     DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath);
 
+    /// <summary>
+    /// Takes the settings of the central connection from <see cref="ApplicationOptions.Database"/>, which code can change. The environment was
+    /// already checked there, so the driver applies no limits of environment variables to them.
+    /// </summary>
+    /// <param name="options">The settings, with the folder of the application in <see cref="DatabaseOptions.BasePath"/>.</param>
+    /// <param name="connection">The name of the new connection.</param>
+    /// <returns>Null when the driver knows only <see cref="ReadSettings"/>, which then also gets these values as <c>DB_*</c>.</returns>
+    DatabaseConnectionOptions? FromOptions(DatabaseOptions options, string connection) => null;
+
     /// <summary>Tells which processes can open the database.</summary>
     StoreReach ReachOf(DatabaseConnectionOptions options);
 

@@ -13,6 +13,7 @@ using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Configuration;
+using Larasharp.Tests.Unit.Database.Drivers;
 using Larasharp.Tests.Unit.Events;
 using Npgsql;
 using Xunit;
@@ -47,7 +48,7 @@ public sealed class PackageProvidersTests
         var definition = Application.Configure();
         Assert.Contains(definition.CreateProviders(), static provider => provider is PostgresDatabaseServiceProvider);
         var services = new ServiceCollection();
-        FrameworkProviders.Register(services, EventDeferralTests.LocalOptions("DB_CONNECTION=pgsql\nDB_DATABASE=app"), definition, []);
+        FrameworkProviders.Register(services, CodeSettingsTests.Load("DB_CONNECTION=pgsql\nDB_PASSWORD=secret"), definition, []);
         Assert.Single(services, static service => service.ServiceType == typeof(IDatabaseDriver) && Equals(service.ServiceKey, "pgsql"));
         Assert.Single(services, static service => service.ServiceType == typeof(NpgsqlDataSource));
     }

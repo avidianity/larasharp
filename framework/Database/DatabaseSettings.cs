@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Database;
 
 /// <summary>
 /// Lets the selected driver read its settings. Code can change <see cref="ApplicationOptions.Database"/>, so its values win over the environment.
-/// The environment stays below them, because a driver of a third party can have settings that the framework does not know.
+/// A driver of a third party can have settings that the framework does not know. It gets the environment, with the values of code on top.
 /// </summary>
 internal static class DatabaseSettings
 {
@@ -14,10 +14,12 @@ internal static class DatabaseSettings
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(driver);
+        var basePath = string.IsNullOrWhiteSpace(options.Database.BasePath) ? root : options.Database.BasePath;
+        if (driver.FromOptions(options.Database with { BasePath = basePath }, connection) is { } settings)
+            return settings;
         var values = new Dictionary<string, string>(options.Raw, StringComparer.Ordinal);
         foreach (var (key, value) in ValuesOf(options.Database))
             values[key] = value ?? "";
-        var basePath = string.IsNullOrWhiteSpace(options.Database.BasePath) ? root : options.Database.BasePath;
         return driver.ReadSettings(new Env(values), connection, basePath);
     }
 

@@ -26,6 +26,9 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
     public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => PostgresSettings.Read(env, connection);
 
     /// <inheritdoc />
+    public DatabaseConnectionOptions FromOptions(DatabaseOptions options, string connection) => PostgresConnectionOptions.FromOptions(options, connection);
+
+    /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) => StoreReach.Everywhere;
 
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)

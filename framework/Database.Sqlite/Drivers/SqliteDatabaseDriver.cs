@@ -47,6 +47,9 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
     public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => SqliteSettings.Read(env, connection, basePath);
 
     /// <inheritdoc />
+    public DatabaseConnectionOptions FromOptions(DatabaseOptions options, string connection) => SqliteConnectionOptions.FromOptions(options, connection);
+
+    /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) =>
         SqliteConnectionSettings.Resolve(SqliteConnectionOptions.From(options)).FilePath is null ? StoreReach.Process : StoreReach.Machine;
 
