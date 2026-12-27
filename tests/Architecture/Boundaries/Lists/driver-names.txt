@@ -32,9 +32,6 @@ framework/Configuration/ApplicationOptions.cs | ValidateDatabase | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #3
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | pusher
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | reverb
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | redis
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #3

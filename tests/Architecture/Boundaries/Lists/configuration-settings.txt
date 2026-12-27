@@ -24,33 +24,6 @@ framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_CHANNELS
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PING_INTERVAL
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET #2
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
