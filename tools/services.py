@@ -20,6 +20,8 @@ POSTGRES = ("TEST_DATABASE_URL", "DRIVER_POSTGRES")
 REMOVE_ATTEMPTS = 3
 REASON_LINES = 5
 OWNER_LABEL = "larasharp.tests.owner"
+# The tests put this label on the containers that they start themselves, so that the next run removes those of a killed run.
+OWNER_VARIABLE = "LARASHARP_TEST_LABEL"
 
 
 def docker(*args, timeout=60, **environment):
@@ -250,6 +252,9 @@ def services(specs=None):
             for bind, port in results:
                 for key, value in bind(port):
                     _provide(stack, key, value)
+        owner = this_owner()
+        if owner:
+            _provide(stack, OWNER_VARIABLE, f"{OWNER_LABEL}={owner}")
         yield
 
 

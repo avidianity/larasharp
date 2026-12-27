@@ -166,6 +166,10 @@ class AbandonedTests(unittest.TestCase):
         [run] = self.runs(services._redis_spec())
         self.assertEqual(f"{services.OWNER_LABEL}={self.owner}", run[run.index("--label") + 1])
 
+    def test_the_tests_get_the_label_for_their_own_containers(self):
+        with patch.dict(os.environ), services.services([]):
+            self.assertEqual(f"{services.OWNER_LABEL}={self.owner}", os.environ[services.OWNER_VARIABLE])
+
     def test_only_postgres_keeps_its_files_in_memory(self):
         [run] = self.runs(services._postgres_spec(["TEST_DATABASE_URL"]))
         self.assertEqual("/var/lib/postgresql", run[run.index("--tmpfs") + 1])
