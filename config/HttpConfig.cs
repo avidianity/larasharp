@@ -6,8 +6,8 @@ namespace Larasharp.App.Config;
 internal static class HttpConfig
 {
     internal static void Configure(SettingsStore settings) =>
-        settings.Change<RateLimitOptions>((limits, env) => limits with
+        settings.Change<RateLimitOptions>((limits, _) => limits with
         {
-            PerMinute = env.OptionalInt("RATE_LIMIT_PER_MINUTE") ?? limits.PerMinute,
+            PerMinute = limits.PerMinute,
         });
 }

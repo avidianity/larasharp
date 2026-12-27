@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Testing;
 /// <summary>Hashes quickly and without a library in tests. The hashes are easy to break, so never store them for real users.</summary>
 public sealed class HashFake : IHasher
 {
-    /// <summary>The name of the driver. <c>HASH_DRIVER</c> does not accept it.</summary>
+    /// <summary>The name of the driver. Production hosts do not register it, so <c>HASH_DRIVER=fake</c> only works where <see cref="HashFake"/> is registered (such as <see cref="TestApplication"/>).</summary>
     public const string DriverName = "fake";
 
     private const string Prefix = "$fake$";

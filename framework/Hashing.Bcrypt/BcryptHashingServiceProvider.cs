@@ -17,11 +17,7 @@ public sealed class BcryptHashingServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IHasher>("bcrypt", static (provider, _) =>
         {
             var options = provider.GetService<BcryptOptions>() ?? new BcryptOptions();
-            var hashing = provider.GetService<HashingOptions>();
-            var resolved = options.Verify is null && hashing is not null
-                ? options with { Verify = hashing.Verify }
-                : options;
-            return new BcryptHasher(resolved);
+            return new BcryptHasher(options with { Verify = HashingOptions.ResolveVerify(provider, options.Verify) });
         });
     }
 }

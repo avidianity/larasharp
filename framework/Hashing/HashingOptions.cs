@@ -21,6 +21,13 @@ public sealed record HashingOptions(string? Driver = null, bool Verify = true) :
         services.CheckDriver<IHasher>("HASH_DRIVER", ResolveDriver(services) ?? "");
     }
 
+    /// <summary>Resolves a driver's optional <c>Verify</c> flag against <see cref="Verify"/> when <see cref="HashingOptions"/> is registered.</summary>
+    public static bool? ResolveVerify(IServiceProvider services, bool? driverVerify)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return driverVerify ?? services.GetService<HashingOptions>()?.Verify;
+    }
+
     internal string? ResolveDriver(IServiceProvider services) =>
         string.IsNullOrWhiteSpace(Driver)
             ? services.GetService<DefaultHashDriver>()?.Name

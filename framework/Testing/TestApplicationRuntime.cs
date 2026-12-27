@@ -46,6 +46,7 @@ internal static class TestApplicationRuntime
             services.AddLogging(logging => logging.ClearProviders());
             RegisterServices(builder, services, options, rootPath, fakes, includeHttpHost: false);
             provider = services.BuildServiceProvider(validateScopes: true);
+            new ConfigurationServiceProvider(options).BootAsync(provider, CancellationToken.None).GetAwaiter().GetResult();
             return new TestApplication(rootPath, builder.Clock, provider, fakes, serviceProvider: provider);
         }
         catch
@@ -81,6 +82,7 @@ internal static class TestApplicationRuntime
 
             RegisterServices(builder, webBuilder.Services, options, rootPath, fakes, includeHttpHost: true);
             webApp = webBuilder.Build();
+            await new ConfigurationServiceProvider(options).BootAsync(webApp.Services, cancellationToken).ConfigureAwait(false);
             webApp.UseHttpFramework(
                 routes: app =>
                 {

@@ -24,9 +24,6 @@ public sealed class Argon2HashingServiceProvider : IServiceProviderModule
     private static ArgonOptions ResolveOptions(IServiceProvider provider)
     {
         var options = provider.GetService<ArgonOptions>() ?? new ArgonOptions();
-        var hashing = provider.GetService<HashingOptions>();
-        return options.Verify is null && hashing is not null
-            ? options with { Verify = hashing.Verify }
-            : options;
+        return options with { Verify = HashingOptions.ResolveVerify(provider, options.Verify) };
     }
 }

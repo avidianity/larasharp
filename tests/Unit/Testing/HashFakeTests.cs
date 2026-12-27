@@ -41,8 +41,8 @@ public sealed class HashFakeTests
             .Build())
             Assert.Equal("bcrypt", app.Services.GetRequiredService<IHashManager>().Name);
 
-        await using var missing = TestApplication.Create().WithEnv("HASH_DRIVER", "bcrypt").Build();
-        var error = Assert.Throws<InvalidDataException>(() => missing.Services.GetRequiredService<IHashManager>());
+        var error = Assert.Throws<InvalidDataException>(() =>
+            TestApplication.Create().WithEnv("HASH_DRIVER", "bcrypt").Build());
         Assert.Equal("HASH_DRIVER=bcrypt needs the package Larasharp.Hashing.Bcrypt.", error.Message);
     }
 
@@ -60,5 +60,21 @@ public sealed class HashFakeTests
         using var provider = services.BuildServiceProvider();
         var error = Assert.ThrowsAny<InvalidDataException>(() => options.Settings.Get<HashingOptions>().Check(provider));
         Assert.Contains("HASH_DRIVER", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("COOKIE_SAME_SITE", "none", "COOKIE_SAME_SITE")]
+    [InlineData("RATE_LIMIT_PER_MINUTE", "", "RATE_LIMIT_PER_MINUTE")]
+    [InlineData("HASH_DRIVER", "ghp_secretToken123", "HASH_DRIVER")]
+    public async Task TestApplicationRunsSettingsChecksForDiAndHttpHosts(string key, string value, string expectedSetting)
+    {
+        var diError = Assert.Throws<InvalidDataException>(() => TestApplication.Create().WithEnv(key, value).Build());
+        Assert.Contains(expectedSetting, diError.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ghp_secretToken123", diError.Message, StringComparison.Ordinal);
+
+        var httpError = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            TestApplication.Create().WithEnv(key, value).BuildHttpAsync(TestContext.Current.CancellationToken));
+        Assert.Contains(expectedSetting, httpError.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("ghp_secretToken123", httpError.Message, StringComparison.Ordinal);
     }
 }
