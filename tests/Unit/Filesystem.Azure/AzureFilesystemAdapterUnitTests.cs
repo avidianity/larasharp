@@ -15,6 +15,21 @@ public sealed class AzureFilesystemAdapterUnitTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("", "AZURE_STORAGE_CONNECTION")]
+    [InlineData("UseDevelopmentStorage=true", "AZURE_STORAGE_CONTAINER")]
+    public void NamedDiskChecksItsSettingsOnDemand(string connection, string setting)
+    {
+        using var fixture = new Fixture();
+        var services = new ServiceCollection().AddSingleton(fixture.Config).AddSingleton(fixture.Clock);
+        fixture.Config.Settings.Change<AzureStorageOptions>((_, _) => new(new(connection), null));
+        new FilesystemServiceProvider().Register(services);
+        new AzureFilesystemServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        var manager = provider.GetRequiredService<FilesystemManager>();
+        Assert.Equal(setting + " is required.", Assert.Throws<InvalidDataException>(() => manager.Disk("azure")).Message);
+    }
+
     [Fact]
     public async Task ServiceProviderValidatesConfigurationAndPreservesPreRegisteredDriver()
     {
@@ -36,8 +51,8 @@ public sealed class AzureFilesystemAdapterUnitTests
         var noConnection = new ServiceCollection().AddSingleton(fixture.Config);
         module.Register(noConnection);
         await using var unconfigured = noConnection.BuildServiceProvider();
-        var error = Assert.Throws<InvalidOperationException>(() => unconfigured.GetRequiredKeyedService<IFilesystemDriver>("azure"));
-        Assert.Contains("Azure storage is not configured", error.Message, StringComparison.Ordinal);
+        var error = Assert.Throws<InvalidDataException>(() => unconfigured.GetRequiredKeyedService<IFilesystemDriver>("azure"));
+        Assert.Equal("AZURE_STORAGE_CONNECTION is required.", error.Message);
 
         await File.AppendAllTextAsync(fixture.PathName, "\nFILESYSTEM_DISK=azure\n", Token);
         var settings = ApplicationOptions.Load(fixture.PathName).Settings;

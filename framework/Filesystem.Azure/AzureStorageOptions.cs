@@ -18,8 +18,13 @@ public sealed record AzureStorageOptions(Secret? Connection, string? Container) 
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetRequiredService<StorageOptions>().Disk != "azure")
-            return;
+        if (services.GetRequiredService<StorageOptions>().Disk == "azure")
+            CheckConfiguration();
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(Connection), nameof(Container))]
+    internal void CheckConfiguration()
+    {
         if (Connection is null || Connection.IsEmpty)
             throw SettingsError.Missing("AZURE_STORAGE_CONNECTION");
         if (string.IsNullOrWhiteSpace(Container))

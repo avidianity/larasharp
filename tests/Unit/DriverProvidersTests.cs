@@ -63,7 +63,8 @@ public sealed class DriverProvidersTests
         new AzureFilesystemServiceProvider().Register(missing);
         await using (var root = missing.BuildServiceProvider())
         {
-            Assert.Throws<InvalidOperationException>(() => root.GetRequiredKeyedService<IFilesystemDriver>("azure"));
+            var error = Assert.Throws<InvalidDataException>(() => root.GetRequiredKeyedService<IFilesystemDriver>("azure"));
+            Assert.Equal("AZURE_STORAGE_CONNECTION is required.", error.Message);
         }
 
         var configured = new ServiceCollection();

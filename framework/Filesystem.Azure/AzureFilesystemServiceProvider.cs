@@ -20,8 +20,8 @@ public sealed class AzureFilesystemServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IFilesystemDriver>("azure", (provider, _) =>
         {
             var options = provider.GetRequiredService<AzureStorageOptions>();
-            var connection = options.Connection ?? throw new InvalidOperationException("Azure storage is not configured.");
-            return new AzureStorage(new BlobContainerClient(connection.Reveal(), options.Container));
+            options.CheckConfiguration();
+            return new AzureStorage(new BlobContainerClient(options.Connection.Reveal(), options.Container));
         });
     }
 }

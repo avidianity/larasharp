@@ -69,7 +69,8 @@ Set `FILESYSTEM_URL` to the public HTTPS directory served by your own download c
 Match the route prefix and include a trailing slash, for example `https://example.org/private/downloads/`.
 Terminate TLS at the server or a trusted reverse proxy.
 Keep query strings out of proxy access logs.
-Use a distinct `FILESYSTEM_KEY` for each disk and environment.
+Set one `FILESYSTEM_KEY` per environment and share it across all servers in that environment.
+`FilesystemManager` derives a separate signing key for each named disk.
 Inject `StorageDisk` and call `TemporaryUrl` to share a private file until its deadline.
 No download route is registered by default.
 Call `SignedDownload.DownloadAsync(HttpContext, disk, options)` from a controller action to stream the file or return 404 for missing files and invalid signatures:
