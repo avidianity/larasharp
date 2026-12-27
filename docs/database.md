@@ -171,6 +171,7 @@ Available operations on `IDatabaseConnection`:
 - `WithRawConnectionAsync` as a zero-overhead escape hatch that still joins ambient `DatabaseTransaction` scopes
 
 Nested `TransactionAsync` and `WithContextAsync` calls on the same data source share one transaction via savepoints, isolate nested `AfterCommit` and `AfterRollback` callbacks, reject mismatched `IsolationLevel` or `Attempts` overrides, and restore the outer session context on return.
+`AfterRollback` also runs when the connection dies during the `COMMIT`, although the server may have committed the transaction.
 
 ## Static SQL type safety with `SqlSchemaVerifier` and `sqlc`
 
