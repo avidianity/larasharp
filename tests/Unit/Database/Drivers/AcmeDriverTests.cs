@@ -4,6 +4,8 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Testing;
+using Larasharp.Framework.Validation;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Xunit;
@@ -38,10 +40,29 @@ public sealed class AcmeDriverTests
         await using var services = Build(workspace);
         var manager = services.GetRequiredService<IDatabaseManager>();
         await AssertDriverMembersAsync(manager);
+        await StartAsync(workspace, AssertRulesAndSchemaAsync);
 
         (exit, _, error) = await RunAsync(workspace, [], "migrate:rollback");
         Assert.True(exit == 0, error);
         Assert.DoesNotContain("items", await ReadTablesAsync(manager.CentralConnection()));
+    }
+
+    [Fact]
+    public async Task TheLeakCheckReadsTheTablesOfADriverOfAThirdParty()
+    {
+        using var workspace = new TempWorkspace();
+        WriteSettings(workspace, "ACME_FILE=central.db\n");
+        await using var central = Build(workspace);
+        var tenants = await AcmeTenants.CreateAsync(central.GetRequiredService<IDatabaseManager>(), "aa", "bb").ConfigureAwait(true);
+        await using var lifetime = tenants.ConfigureAwait(true);
+
+        await TenantLeak.AssertNoneAsync(tenants.Client, "aa", "bb", static (client, tenant) => client.PostJsonAsync($"/own/{tenant.Marker}"), cancellationToken: Token);
+
+        var error = await Assert.ThrowsAsync<TestAssertionException>(() => TenantLeak.AssertNoneAsync(
+            tenants.Client, "aa", "bb", static (client, tenant) => client.PostJsonAsync($"/aa/{tenant.Marker}"), cancellationToken: Token));
+        Assert.Equal(
+            $"Data crossed between tenant 'aa' and tenant 'bb':{Environment.NewLine}- database table 'items' of tenant 'aa' changed while only tenant 'bb' worked",
+            error.Message);
     }
 
     [Fact]
@@ -101,6 +122,28 @@ public sealed class AcmeDriverTests
         Assert.Equal(["first"], names);
     }
 
+    private static async Task AssertRulesAndSchemaAsync(IServiceProvider services)
+    {
+        var connection = services.GetRequiredService<IDatabaseConnection>();
+        Assert.IsType<AcmeDatabaseDriver>(connection.Driver);
+        Assert.Empty((await CheckNameAsync(services, "first", "exists:items,name").ConfigureAwait(false)).Errors);
+        Assert.True((await CheckNameAsync(services, "second", "exists:items,name").ConfigureAwait(false)).Errors.ContainsKey("name"));
+        Assert.True((await CheckNameAsync(services, "first", "unique:items,name").ConfigureAwait(false)).Errors.ContainsKey("name"));
+        Assert.Empty((await CheckNameAsync(services, "first", "unique:items,name,1,id").ConfigureAwait(false)).Errors);
+
+        var query = SqlQuery.Raw("select id, name from items");
+        var columns = await SqlSchemaVerifier.VerifyAsync(connection, query, [("id", typeof(long)), ("name", typeof(string))], Token).ConfigureAwait(false);
+        Assert.Equal(["id", "name"], columns.Select(static column => column.Name));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => SqlSchemaVerifier.VerifyAsync(connection, query, [("id", typeof(long)), ("name", typeof(long))], Token)).ConfigureAwait(false);
+    }
+
+    private static Task<ValidationResult> CheckNameAsync(IServiceProvider services, string name, string rule) =>
+        DynamicValidator.Make(
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = name },
+            new Dictionary<string, RuleSpec>(StringComparer.Ordinal) { ["name"] = rule },
+            services: services).CheckAsync(Token);
+
     private static async Task<IReadOnlyList<string>> ReadTablesAsync(IDatabaseConnection connection) =>
         await connection.QueryAsync(connection.Driver.ListTables, static row => row.GetString(1), Token).ConfigureAwait(false);
 
@@ -119,12 +162,16 @@ public sealed class AcmeDriverTests
         File.AppendAllText(Path.Combine(workspace.Root, ".env"), settings);
     }
 
+    private static Task StartAsync(TempWorkspace workspace, Func<IServiceProvider, Task> action) =>
+        ConsoleHost.RunAsync(Define(new AcmeDatabaseServiceProvider(canStart: true), []), workspace.Root, (services, _) => action(services), Token);
+
+    private static ApplicationDefinition Define(AcmeDatabaseServiceProvider package, IServiceProviderModule[] application) =>
+        ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(() => [package]).WithProviders(() => application);
+
     private static async Task<(int Exit, string Output, string Error)> RunAsync(
         TempWorkspace workspace, IServiceProviderModule[] application, params string[] arguments)
     {
-        var definition = ApplicationDefinition.Create(typeof(Application).Assembly)
-            .WithPackages(static () => [new AcmeDatabaseServiceProvider()])
-            .WithProviders(() => application);
+        var definition = Define(new AcmeDatabaseServiceProvider(), application);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = await definition.CreateConsole(workspace.Root).RunAsync(arguments, output, error).ConfigureAwait(false);
