@@ -18,13 +18,11 @@ internal sealed class CacheIdempotencyClaimStore(ICacheDriver driver, string pre
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (await cache.ExecuteAsync(new(scope, scoped, CacheVerb.Add, pending, lifetime), cancellationToken).ConfigureAwait(false) is not null)
+                return owner;
             var value = await cache.ExecuteAsync(new(scope, scoped, CacheVerb.Get), cancellationToken).ConfigureAwait(false);
             if (value is null)
-            {
-                if (await cache.ExecuteAsync(new(scope, scoped, CacheVerb.Add, pending, lifetime), cancellationToken).ConfigureAwait(false) is not null)
-                    return owner;
                 continue;
-            }
 
             var entry = HttpIdempotencyCodec.Decode(value.Value);
             if (!string.Equals(fingerprint, entry.Fingerprint, StringComparison.Ordinal))
