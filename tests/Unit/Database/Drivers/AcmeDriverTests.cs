@@ -53,6 +53,20 @@ public sealed class AcmeDriverTests
         Assert.Equal((1, "ACME_FILE is required."), (exit, error.Trim()));
     }
 
+    [Theory]
+    [InlineData("pgsql", "DB_CONNECTION=pgsql needs the package Larasharp.Database.Postgres.")]
+    [InlineData("sqlite", "DB_CONNECTION=sqlite needs the package Larasharp.Database.Sqlite.")]
+    [InlineData("other", "DB_CONNECTION=other names a driver that no installed package registers.")]
+    public async Task MissingDriverNamesItsPackage(string driver, string expected)
+    {
+        using var workspace = new TempWorkspace();
+        SqliteTestFixture.WriteSqliteEnv(workspace, "AcmeApp", driver, "database/app.sqlite");
+        await File.AppendAllTextAsync(Path.Combine(workspace.Root, ".env"), "DB_HOST=127.0.0.1\nDB_PORT=5432\nDB_USERNAME=app\nDB_PASSWORD=secret\n", Token);
+        await using var services = Build(workspace);
+        var error = Assert.Throws<InvalidDataException>(services.GetRequiredService<IDatabaseManager>);
+        Assert.Equal(expected, error.Message);
+    }
+
     [Fact]
     public async Task MakeMigrationFindsTheDriverWhenOtherSettingsAreWrong()
     {

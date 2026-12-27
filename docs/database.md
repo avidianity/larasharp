@@ -5,6 +5,7 @@ The package holds the contracts and the shared logic only, and each database is 
 
 - `Larasharp.Database.Postgres` supports PostgreSQL 19 through `Npgsql` as the `"pgsql"` driver.
   It also registers `NpgsqlDataSource` for the central connection.
+  An installed package [registers itself](architecture.md#installed-packages).
 - `Larasharp.Database.Sqlite` supports SQLite through `Microsoft.Data.Sqlite` as the `"sqlite"` driver.
 
 `Larasharp.Framework` includes both for now.

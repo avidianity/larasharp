@@ -15,6 +15,7 @@ internal static class DriverPackages
         new("BROADCAST_CONNECTION", "reverb", "Larasharp.Broadcasting.Pusher"),
         new("CACHE_STORE", "database", "Larasharp.Cache.Postgres"),
         new("CACHE_STORE", "redis", "Larasharp.Cache.Redis"),
+        new("DB_CONNECTION", "pgsql", "Larasharp.Database.Postgres"),
         new("DB_CONNECTION", "sqlite", "Larasharp.Database.Sqlite"),
         new("FILESYSTEM_DISK", "azure", "Larasharp.Filesystem.Azure"),
         new("HASH_DRIVER", "argon", "Larasharp.Hashing.Argon2"),

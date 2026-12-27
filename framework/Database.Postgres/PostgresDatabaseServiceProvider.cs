@@ -1,8 +1,11 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
+
+[assembly: PackageProvider<Larasharp.Framework.Database.PostgresDatabaseServiceProvider>]
 
 namespace Larasharp.Framework.Database;
 

@@ -3,6 +3,8 @@ using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Tenancy;
@@ -12,6 +14,7 @@ using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Configuration;
 using Larasharp.Tests.Unit.Events;
+using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Bootstrap;
@@ -35,6 +38,18 @@ public sealed class PackageProvidersTests
         Assert.Equal(
             [typeof(TenancyServiceProvider), typeof(CellsTenancyServiceProvider), typeof(First)],
             definition.CreateProviders().Select(static module => module.GetType()));
+    }
+
+    /// <summary>The framework still registers this driver as well, so a second registration must change nothing.</summary>
+    [Fact]
+    public void PostgresPackageRegistersItself()
+    {
+        var definition = Application.Configure();
+        Assert.Contains(definition.CreateProviders(), static provider => provider is PostgresDatabaseServiceProvider);
+        var services = new ServiceCollection();
+        FrameworkProviders.Register(services, EventDeferralTests.LocalOptions("DB_CONNECTION=pgsql\nDB_DATABASE=app"), definition, []);
+        Assert.Single(services, static service => service.ServiceType == typeof(IDatabaseDriver) && Equals(service.ServiceKey, "pgsql"));
+        Assert.Single(services, static service => service.ServiceType == typeof(NpgsqlDataSource));
     }
 
     [Fact]
