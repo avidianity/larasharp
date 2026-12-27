@@ -32,10 +32,6 @@ framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.connections.websocket.path
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.defaults.guard
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.guard
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.store
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.domain
@@ -99,35 +95,6 @@ framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_TIMEOUT
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME
-framework/Configuration/EnvironmentValues.cs | NotificationTransport | MAIL_MAILER
-framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT
-framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT #2
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL #2
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_DAILY_DAYS
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_LEVEL
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_SLACK_WEBHOOK_URL
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK
-framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK #2
-framework/Configuration/EnvironmentValues.cs | ReadWebhook | LOG_SLACK_WEBHOOK_URL
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ALGORITHM
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_AUDIENCE
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_COOKIE_NAME
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ISSUER
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_KEY_ID
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_LEEWAY_SECONDS
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PREVIOUS_SECRETS
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PRIVATE_KEY
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PUBLIC_KEY
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_REFRESH_TTL_MINUTES
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_SECRET
-framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_TTL_MINUTES
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #2
-framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #3
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PRIVATE_KEY
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PUBLIC_KEY
-framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_SECRET
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_MEMORY
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_THREADS
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_TIME
