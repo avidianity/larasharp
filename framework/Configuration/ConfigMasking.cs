@@ -24,15 +24,15 @@ internal static class ConfigMasking
         || key.EndsWith(".key", StringComparison.OrdinalIgnoreCase)
         || SensitiveTokens.Any(token => key.Contains(token, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Tells whether a text can hold a login, as in <c>mongodb://user:password@host</c>. It rather hides too much.</summary>
-    private static bool HasUserInfo(string value)
+    /// <summary>Hides logins, query strings and fragments even when a URL is malformed.</summary>
+    private static bool HasSensitiveUrlParts(string value)
     {
         var colon = value.IndexOf(':', StringComparison.Ordinal);
-        return colon >= 0 && value.AsSpan(colon).Contains('@');
+        return colon >= 0 && value.AsSpan(colon).ContainsAny('@', '?', '#');
     }
 
     internal static string Mask(string key, string value) =>
-        IsSensitiveKey(key) ? Hidden : MaskLogin(value);
+        IsSensitiveKey(key) ? Hidden : MaskUrl(value);
 
-    internal static string MaskLogin(string value) => HasUserInfo(value) ? Hidden : value;
+    internal static string MaskUrl(string value) => HasSensitiveUrlParts(value) ? Hidden : value;
 }

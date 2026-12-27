@@ -19,6 +19,25 @@ public sealed class RuntimeTests : IDisposable
     private string Root => directory.FullName;
     private string PathName => Path.Combine(Root, ".env");
 
+    [Theory]
+    [InlineData("?sig=private-sentinel")]
+    [InlineData("#private-sentinel")]
+    public async Task OverridingOriginDoesNotExposeOriginalUrl(string suffix)
+    {
+        TestEnvFile.Write(Root, new Dictionary<string, string> { ["FILESYSTEM_URL"] = "https://example.org/files/" + suffix });
+        Assert.Equal("***", new ConfigRepository(ApplicationOptions.Load(PathName)).Masked()["FILESYSTEM_URL"]);
+        var line = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithConfig(config => config.Settings.Change<StorageOptions>((storage, _) =>
+                storage with { Origin = new Uri("https://example.org/public/") })).CreateConsole(Root);
+        foreach (var args in new string[][] { ["config:show"], ["config:show", "filesystem"], ["config:show", "FILESYSTEM_URL"] })
+        {
+            using var output = new StringWriter(CultureInfo.InvariantCulture);
+            Assert.Equal(0, await line.RunAsync(args, output, TextWriter.Null));
+            Assert.DoesNotContain("private-sentinel", output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("FILESYSTEM_URL=***", output.ToString(), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task UnselectedStorageDoesNotRequireContainer()
     {

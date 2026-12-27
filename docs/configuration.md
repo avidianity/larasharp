@@ -64,7 +64,7 @@ public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<Cou
 - Two packages cannot use the same section name.
 - `config:show courier` lists every variable that the section read, and hides the secrets.
   Read a secret with `OptionalSecret`, because a value that `String` or `List` reads is shown.
-  Only a value with a login in it, such as `mongodb://user:password@host`, is always hidden.
+  URLs with a login, query string or fragment are always hidden.
 
 A test needs no host to read and check the settings:
 

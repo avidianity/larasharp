@@ -28,15 +28,15 @@ public static class SettingsServices
     {
         if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
+        if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
+            && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
+            return services;
         services.TryAddSingleton(store);
         if (store.SelectSection is not null || checkFormat is not null)
         {
             var settings = store.Get<T>();
             checkFormat?.Invoke(settings);
         }
-        if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
-            && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
-            return services;
         return services.AddSingleton(_ => store.Get<T>())
             .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }

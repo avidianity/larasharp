@@ -79,7 +79,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
         }
 
-        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{ConfigMasking.MaskLogin(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{ConfigMasking.MaskUrl(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return Unknown;
     }
 
@@ -127,7 +127,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
 
     /// <summary>The name of a driver can hold a login by mistake.</summary>
     private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options, string guard) =>
-        [.. Drivers(options, guard).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskLogin(entry.Value)))];
+        [.. Drivers(options, guard).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskUrl(entry.Value)))];
 
     private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options, string guard) =>
     [

@@ -10,6 +10,32 @@ namespace Larasharp.Tests.Unit.Filesystem;
 
 public sealed class StorageOptionsTests
 {
+    [Fact]
+    public void DuplicateRegistrationChecksFormatOnce()
+    {
+        var services = new ServiceCollection().AddSingleton(new SettingsStore(new Dictionary<string, string>()));
+        var calls = 0;
+        for (var i = 0; i < 2; i++)
+            services.AddSettings<StorageOptions>(_ => calls++);
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/path?token=private")]
+    [InlineData("https://example.test/path#private")]
+    [InlineData("https://user:private@example.test/path")]
+    public void RepositoryMasksSensitiveUrls(string address)
+    {
+        var repository = new ConfigRepository(new Dictionary<string, object?>
+        {
+            ["OTHER_URL"] = address,
+            ["PUBLIC_URL"] = "https://example.test/path",
+        });
+        var masked = repository.Masked();
+        Assert.Equal("***", masked["OTHER_URL"]);
+        Assert.Equal("https://example.test/path", masked["PUBLIC_URL"]);
+    }
+
     [Theory]
     [InlineData("production")]
     [InlineData("staging")]

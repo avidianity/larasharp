@@ -200,7 +200,7 @@ public sealed class ConfigRepository : IConfigRepository
     {
         if (value is Secret || ConfigMasking.IsSensitiveKey(key))
             return ConfigMasking.Hidden;
-        return ConfigMasking.MaskLogin(value switch
+        return ConfigMasking.MaskUrl(value switch
         {
             bool flag => flag ? "true" : "false",
             IReadOnlyList<string> list => string.Join(',', list),
