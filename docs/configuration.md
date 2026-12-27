@@ -16,7 +16,7 @@ Run `env:init` to create an owner-only `.env` file from `.env.example` with a fr
 `AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_MULTI_SERVER` (default `false`), `MAINTENANCE_DRIVER` (`file` or `cache`, default `file`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
 Set `APP_INSTANCE` only when several installations of one application share a database or a Redis server; see [scaling.md](scaling.md#several-installations-of-one-application).
 Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
-`CookieDefaultsOptions` (`ApplicationOptions.Cookies`) parses `COOKIE_PATH`, `COOKIE_DOMAIN`, `COOKIE_SECURE`, `COOKIE_HTTP_ONLY`, and `COOKIE_SAME_SITE` (see [cookies.md](cookies.md)).
+`CookieDefaultsOptions` (`Larasharp.Framework.Http.Cookies`) parses `COOKIE_PATH`, `COOKIE_DOMAIN`, `COOKIE_SECURE`, `COOKIE_HTTP_ONLY`, and `COOKIE_SAME_SITE` (see [cookies.md](cookies.md)).
 
 ## Typed configuration repository and nested configs
 
@@ -80,8 +80,8 @@ An application changes the settings in a file under `config/`, before the provid
 config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
-Database, Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, and Tenancy use package settings.
-Inject `DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, or `TenancyOptions` to read the settings of an installed package.
+Database, Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, Tenancy, Http, and Hashing use package settings.
+Inject `DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, `TenancyOptions`, `CookieDefaultsOptions`, `RateLimitOptions`, `HashingOptions`, `BcryptOptions`, or `ArgonOptions` to read the settings of an installed package.
 Inject `StorageOptions` from `Larasharp.Framework.Filesystem` for the disk, shared directory flag, file URL and signing key.
 Use `config.Settings.Change<StorageOptions>` to override these settings before startup.
 Use `AzureStorageOptions` for the connection and container when you install `Larasharp.Filesystem.Azure`.
@@ -95,8 +95,8 @@ At startup the host checks the settings registered for injection, including repl
 Use `env.SecretList` for comma-separated secrets such as previous signing keys.
 The other subsystems still have a property on the `config` object.
 
-> Breaking change: `broadcasting.*`, `logging.*`, `telemetry.enabled`, `services.slack.webhook_url`, and `database.*` are no longer seeded into `IConfigRepository`.
-> Inject the package settings records instead (`DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `LogOptions`, `TelemetryOptions`, `NotificationSettings`).
+> Breaking change: `broadcasting.*`, `cookies.*`, `database.*`, `hashing.*`, `logging.*`, `rate_limits.per_minute`, `telemetry.enabled`, and `services.slack.webhook_url` are no longer seeded into `IConfigRepository`.
+> Inject the package settings records instead (`DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `CookieDefaultsOptions`, `RateLimitOptions`, `HashingOptions`, `BcryptOptions`, `ArgonOptions`, `LogOptions`, `TelemetryOptions`, `NotificationSettings`).
 
 ## Encrypted environment files
 

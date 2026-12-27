@@ -7,7 +7,9 @@ Each algorithm comes with its own package.
 ## Configuration
 
 Set `HASH_DRIVER` in `.env` to choose the default hashing driver.
-The default driver is `bcrypt`.
+When `HASH_DRIVER` is omitted, `Larasharp.Hashing.Bcrypt` supplies `bcrypt` as the default driver through `DefaultHashDriver`.
+Each hashing package owns its settings: `HashingOptions` (`Larasharp.Hashing`), `BcryptOptions` (`Larasharp.Hashing.Bcrypt`), and `ArgonOptions` (`Larasharp.Hashing.Argon2`).
+An installed driver package that is not selected still validates any settings that are present, because it can verify old hashes, and requires none when omitted.
 
 Supported drivers:
 - `bcrypt` - produces PHP-compatible `$2y$` hashes using configurable work factor rounds and optional byte limits (provided by `Larasharp.Hashing.Bcrypt`).

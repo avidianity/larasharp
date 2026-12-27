@@ -210,7 +210,7 @@ A throttle store counts a request with `IncrementAsync` and takes one back with 
 ## Rate limits
 
 Every route counts against `api` unless its controller or action declares `[Throttle("name")]` or opts out with `[DisableThrottle]`.
-The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
+`RateLimitOptions` (`Larasharp.Framework.Http`) reads `RATE_LIMIT_PER_MINUTE` for `api` (initially 60 in `.env.example`) and is configured in `config/HttpConfig.cs` through `SettingsStore`.
 The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
 Counts are per caller: the user ID (`NameIdentifier` or JWT `sub` claim) when signed in, otherwise the normalized client IP address (unmapping IPv4-mapped IPv6 addresses).
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.

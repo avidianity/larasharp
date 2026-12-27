@@ -5,16 +5,13 @@
 
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions
 framework/Configuration/ApplicationOptionsBuilder.cs | ApplicationOptionsBuilder
-framework/Configuration/ArgonOptions.cs | ArgonOptions
-framework/Configuration/BcryptOptions.cs | BcryptOptions
 framework/Configuration/CacheOptions.cs | CacheOptions
 framework/Configuration/ConfigRepositorySeeder.cs | ConfigRepositorySeeder
 framework/Configuration/CookieDefaultsOptions.cs | CookieDefaultsOptions
 framework/Configuration/CookieEnvironmentReader.cs | CookieEnvironmentReader
+framework/Configuration/DatabaseEnvironmentReader.cs | DatabaseEnvironmentReader
+framework/Configuration/DatabaseOptions.cs | DatabaseOptions
 framework/Configuration/EncryptionEnvironmentReader.cs | EncryptionEnvironmentReader
 framework/Configuration/EncryptionOptions.cs | EncryptionOptions
 framework/Configuration/EnvironmentValues.cs | EnvironmentValues
-framework/Configuration/HashingEnvironmentReader.cs | HashingEnvironmentReader
-framework/Configuration/HashingOptions.cs | HashingOptions
 framework/Configuration/QueueOptions.cs | QueueOptions
-framework/Configuration/RateLimitOptions.cs | RateLimitOptions

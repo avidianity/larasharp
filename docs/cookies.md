@@ -5,7 +5,7 @@ Cookies are encrypted and authenticated with the framework's `IEncrypter` (`APP_
 
 ## Configuration
 
-Default cookie attributes are loaded into `ApplicationOptions.Cookies` (`CookieDefaultsOptions`) from environment variables and configured in `config/CookiesConfig.cs`.
+Default cookie attributes are owned by `CookieDefaultsOptions` (`Larasharp.Framework.Http.Cookies`), loaded from environment variables, and configured in `config/CookiesConfig.cs` through `SettingsStore`.
 
 ```env
 COOKIE_PATH=/
@@ -24,7 +24,7 @@ Defaults are secure by default:
 - `COOKIE_SAME_SITE`: accepts `lax` (default), `strict`, `none`, or `unspecified`.
 
 Setting `COOKIE_SAME_SITE=none` when `COOKIE_SECURE=false` fails fast at startup with `InvalidDataException`.
-All cookie settings are seeded into `IConfigRepository` under `cookies.path`, `cookies.domain`, `cookies.secure`, `cookies.http_only`, and `cookies.same_site`.
+Inject `CookieDefaultsOptions` to read cookie defaults, or run `config:show cookies` to inspect the configured `COOKIE_*` variables.
 These `COOKIE_*` defaults apply only to cookies created through `ICookieJar`; direct calls to `Response.Cookies.Append` use ASP.NET Core's `CookieOptions` defaults.
 
 ## Enabling cookie middleware
