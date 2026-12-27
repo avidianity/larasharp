@@ -3,9 +3,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Commands;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
-using Npgsql;
 
 namespace Larasharp.Framework.Database;
 
@@ -29,7 +27,6 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
 
     public void Register(IServiceCollection services)
     {
-        services.AddDatabaseDriver<PostgresDatabaseDriver>("pgsql");
         if (!options.DatabaseConfigured)
             return;
         services.AddSingleton(provider =>
@@ -45,8 +42,6 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
             var connection = provider.GetRequiredService<IDatabaseManager>().CentralConnection();
             return connection is DatabaseConnection concrete ? concrete.CreateScope() : connection;
         });
-        if (options.Database.Driver == "pgsql")
-            services.AddSingleton(provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource);
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
     }

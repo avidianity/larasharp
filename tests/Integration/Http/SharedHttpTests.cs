@@ -197,6 +197,7 @@ public sealed class SharedHttpTests
                 new RedisServiceProvider(config).Register(services);
             else
                 new DatabaseServiceProvider(config).Register(services);
+                new PostgresDatabaseServiceProvider().Register(services);
             new BootstrapServiceProvider(config).Register(services);
         });
         var first = TestApi.Create(setup);

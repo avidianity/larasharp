@@ -449,6 +449,15 @@
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.database.postgres": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
           "Npgsql": "[11.0.0, )"
         }
@@ -524,6 +533,7 @@
           "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Context": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Database.Postgres": "[0.4.0, )",
           "Larasharp.Database.Sqlite": "[0.4.0, )",
           "Larasharp.Encryption": "[0.4.0, )",
           "Larasharp.Events": "[0.4.0, )",
@@ -760,6 +770,7 @@
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Database.Postgres": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
@@ -775,6 +786,7 @@
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Database.Postgres": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Process": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",

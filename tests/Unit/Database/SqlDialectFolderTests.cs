@@ -127,21 +127,17 @@ public sealed class SqlDialectFolderTests
     }
 
     [Fact]
-    public async Task SqlFileCatalogResolvesDriverDiskThenEmbeddedRejectsRootFilesAndBlocksTraversal()
+    public async Task SqlFileCatalogReadsTheFolderOfTheDriverRejectsRootFilesAndBlocksTraversal()
     {
         using var workspace = new TempWorkspace();
         var queriesDir = Path.Combine(workspace.Root, "queries");
         Directory.CreateDirectory(Path.Combine(queriesDir, "pgsql"));
         Directory.CreateDirectory(Path.Combine(queriesDir, "sqlite"));
 
-        // Embedded pgsql query resolves without disk file; driver name is case-insensitive.
-        var embeddedLock = SqlFileCatalog.Read(queriesDir, "PGSQL", "lock");
-        Assert.Contains("pg_advisory_xact_lock", embeddedLock, StringComparison.Ordinal);
+        // The driver name is case-insensitive, and another driver does not see the file.
+        await File.WriteAllTextAsync(Path.Combine(queriesDir, "pgsql", "lock.sql"), "select 'mine';", Token);
+        Assert.Equal("select 'mine';", SqlFileCatalog.Read(queriesDir, "PGSQL", "lock"));
         Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "SQLite", "lock"));
-
-        // Disk override in driver folder wins over embedded resource.
-        await File.WriteAllTextAsync(Path.Combine(queriesDir, "pgsql", "lock.sql"), "select 'override';", Token);
-        Assert.Equal("select 'override';", SqlFileCatalog.Read(queriesDir, "PGSQL", "lock"));
 
         // A missing query names the full path and the usual cause.
         var missing = Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "sqlite", "coupons.save"));

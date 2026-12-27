@@ -44,7 +44,7 @@ internal static class SqliteMigrationExecutor
         var dbConnection = await connection.WriteSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (dbConnection.ConfigureAwait(false))
         {
-            await ExecutePragmaAsync(dbConnection, SqliteMigrationSql.Read("disable_foreign_keys"), cancellationToken).ConfigureAwait(false);
+            await ExecutePragmaAsync(dbConnection, SqliteMigrationDialect.Sql.Text("disable_foreign_keys"), cancellationToken).ConfigureAwait(false);
             try
             {
                 var transaction = await dbConnection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -116,14 +116,14 @@ internal static class SqliteMigrationExecutor
             command.Transaction = transaction;
             if (batch is { } batchNumber)
             {
-                command.CommandText = SqliteMigrationSql.Read("record");
+                command.CommandText = SqliteMigrationDialect.Sql.Text("record");
                 AddParam(driver, command, 0, file.Name);
                 AddParam(driver, command, 1, file.Checksum);
                 AddParam(driver, command, 2, batchNumber);
             }
             else
             {
-                command.CommandText = SqliteMigrationSql.Read("remove");
+                command.CommandText = SqliteMigrationDialect.Sql.Text("remove");
                 AddParam(driver, command, 0, file.Name);
             }
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -144,7 +144,7 @@ internal static class SqliteMigrationExecutor
         await using (command.ConfigureAwait(false))
         {
             command.Transaction = transaction;
-            command.CommandText = SqliteMigrationSql.Read("foreign_key_check");
+            command.CommandText = SqliteMigrationDialect.Sql.Text("foreign_key_check");
             var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
             {

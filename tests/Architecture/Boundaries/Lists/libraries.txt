@@ -10,8 +10,7 @@ Bootstrap reaches BouncyCastle through Broadcasting.Pusher
 Bootstrap reaches Isopoh through Hashing.Argon2
 Bootstrap reaches Microsoft.Data.Sqlite through Database.Sqlite
 Bootstrap reaches Npgsql through Cache.Postgres
-Bootstrap reaches Npgsql through Database
-Bootstrap reaches Npgsql through Database.Sqlite
+Bootstrap reaches Npgsql through Database.Postgres
 Bootstrap reaches Npgsql through Queue.Postgres
 Bootstrap reaches OpenTelemetry through Telemetry
 Bootstrap reaches StackExchange.Redis through Broadcasting.Redis
@@ -21,11 +20,5 @@ Bootstrap reaches StackExchange.Redis through Redis
 Bootstrap uses Npgsql
 Bootstrap uses StackExchange.Redis
 Cache.Postgres uses Npgsql
-Database uses Npgsql
-Database.Sqlite reaches Npgsql through Database
-OAuth reaches Npgsql through Database
-Queue.Postgres reaches Npgsql through Database
 Queue.Postgres uses Npgsql
-Tenancy reaches Npgsql through Database
 Tenancy uses Npgsql
-Testing reaches Npgsql through Database

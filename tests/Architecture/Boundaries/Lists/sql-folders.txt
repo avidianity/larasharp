@@ -2,12 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-framework/Database/Queries/pgsql/applied.sql
-framework/Database/Queries/pgsql/audit.sql
-framework/Database/Queries/pgsql/bootstrap.sql
-framework/Database/Queries/pgsql/fresh.sql
-framework/Database/Queries/pgsql/initialized.sql
-framework/Database/Queries/pgsql/lock.sql
-framework/Database/Queries/pgsql/record.sql
-framework/Database/Queries/pgsql/uncovered.sql

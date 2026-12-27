@@ -70,6 +70,7 @@ public sealed class BootstrapServiceProvider(
         new BcryptHashingServiceProvider().Register(services);
         new Argon2HashingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
         if (options.DatabaseConfigured)
             services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();

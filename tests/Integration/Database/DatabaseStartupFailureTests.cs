@@ -95,6 +95,7 @@ public sealed class DatabaseStartupFailureTests
         var services = new ServiceCollection();
         services.AddLogging();
         new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
         if (limit is { } time)
             services.PostConfigure<HealthCheckServiceOptions>(options => options.Registrations.Single(static check => check.Name == "database").Timeout = time);
         var provider = services.BuildServiceProvider();

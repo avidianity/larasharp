@@ -11,6 +11,7 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Database.Postgres/Larasharp.Database.Postgres.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />

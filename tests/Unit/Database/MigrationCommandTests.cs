@@ -24,13 +24,12 @@ public sealed class MigrationCommandTests
             PostgresMigrations.RunAsync(["make:migration", "create_users/extra"], "", "local", cancellationToken: TestContext.Current.CancellationToken));
 
     [Fact]
-    public async Task SqlSessionFallsBackToEmbeddedQueriesAndHonorsDiskOverrides()
+    public async Task SqlSessionReadsOnlyTheQueriesOfTheApplication()
     {
         var temp = Directory.CreateTempSubdirectory("larasharp-sql-");
         try
         {
-            Assert.NotEmpty(SqlSession.ReadQuery(temp.FullName, "pgsql", "lock"));
-            Assert.Throws<FileNotFoundException>(() => SqlSession.ReadQuery(temp.FullName, "pgsql", "does_not_exist"));
+            Assert.Throws<FileNotFoundException>(() => SqlSession.ReadQuery(temp.FullName, "pgsql", "lock"));
             Assert.Throws<ArgumentException>("name", () => SqlSession.ReadQuery(temp.FullName, "pgsql", "../lock"));
 
             var driverDir = temp.CreateSubdirectory("pgsql");

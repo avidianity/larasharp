@@ -5,15 +5,13 @@ using System.Reflection;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Caches named SQL files from disk overrides and embedded assembly resources.</summary>
+/// <summary>Caches the SQL files of the application on disk, and the SQL files that a package embeds.</summary>
 public static class SqlFileCatalog
 {
-    private const string DefaultResourcePrefix = "Larasharp.Framework.Database.Queries.";
     private static readonly ConcurrentDictionary<(Assembly Assembly, string Resource), string> Embedded = new();
     private static readonly ConcurrentDictionary<string, CachedFile> Disk = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<(string Root, string Driver), byte> CleanRoots = new();
     private static readonly ConcurrentDictionary<string, byte> CleanDriverDirs = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<(string DriverDir, string FileName), long> CleanMissingFiles = new();
 
     public static string Read(string queriesDirectory, string driver, string name)
     {
@@ -33,9 +31,10 @@ public static class SqlFileCatalog
                 SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
             return ReadDisk(file);
         }
-        EnsureMissingFileCase(driverDir, fileName);
-        var resource = $"{DefaultResourcePrefix}{normalizedDriver}.{fileName}";
-        return ReadEmbedded(typeof(SqlFileCatalog).Assembly, resource, name, file);
+        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
+        throw MigrationFailure.MarkSafe(new FileNotFoundException(
+            $"SQL query '{name}' was not found at '{file}'. "
+            + "If the file exists in your source tree, the project file must copy 'database/queries/**/*.sql' to the output directory.", file));
     }
 
     internal static string NormalizeDriver(string driver, string paramName)
@@ -73,19 +72,6 @@ public static class SqlFileCatalog
         CleanDriverDirs.TryAdd(fullDriverDir, 0);
     }
 
-    private static void EnsureMissingFileCase(string driverDir, string fileName)
-    {
-        var fullDriverDir = Path.GetFullPath(driverDir);
-        if (!Directory.Exists(fullDriverDir))
-            return;
-        var ticks = Directory.GetLastWriteTimeUtc(fullDriverDir).Ticks;
-        var key = (fullDriverDir, fileName);
-        if (CleanMissingFiles.TryGetValue(key, out var cachedTicks) && cachedTicks == ticks)
-            return;
-        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
-        CleanMissingFiles[key] = ticks;
-    }
-
     private static bool TryReadCachedDisk(string file, out string content)
     {
         if (!Disk.TryGetValue(file, out var cached))
@@ -118,16 +104,12 @@ public static class SqlFileCatalog
         return content;
     }
 
-    internal static string ReadEmbedded(Assembly assembly, string resource, string name, string? file = null)
+    internal static string ReadEmbedded(Assembly assembly, string resource, string name)
     {
         if (Embedded.TryGetValue((assembly, resource), out var cached))
             return cached;
         using var stream = assembly.GetManifestResourceStream(resource)
-            ?? throw (file is null
-                ? new InvalidOperationException($"Missing embedded resource {resource}.")
-                : MigrationFailure.MarkSafe(new FileNotFoundException(
-                    $"SQL query '{name}' was not found at '{file}'. "
-                    + "If the file exists in your source tree, the project file must copy 'database/queries/**/*.sql' to the output directory.", file)));
+            ?? throw new InvalidOperationException($"Missing embedded resource {resource}.");
         using var reader = new StreamReader(stream);
         var content = reader.ReadToEnd();
         return Embedded.GetOrAdd((assembly, resource), content);

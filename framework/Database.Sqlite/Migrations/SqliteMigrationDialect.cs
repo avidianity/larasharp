@@ -7,6 +7,8 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <summary>SQLite migration dialect using file locks, a schema-free migrations table, and SQLite catalog wipes.</summary>
 public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 {
+    internal static readonly MigrationSql Sql = new(typeof(SqliteMigrationDialect).Assembly, "sqlite");
+
     public bool SupportsWithoutForeignKeys => true;
 
     public Task EnsureDatabaseAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
@@ -68,37 +70,18 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
         if (connection.WriteSource is SqliteDataSource sqlite && !sqlite.DatabaseFileExists)
             return Task.FromResult(false);
         return connection.OnWrite().ScalarAsync<bool>(
-            SqlQuery.Raw(SqliteMigrationSql.Read("initialized")),
+            Sql.Read("initialized"),
             cancellationToken);
     }
 
-    public async Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteAsync(SqlQuery.Raw(SqliteMigrationSql.Read("bootstrap")), cancellationToken).ConfigureAwait(false);
-    }
+    public Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) =>
+        Sql.BootstrapAsync(connection, cancellationToken);
 
-    public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        return DatabaseConnection.QueryObservedAsync(
-            connection,
-            SqliteMigrationSql.Read("applied"),
-            [limit],
-            static reader => new AppliedMigration(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)),
-            cancellationToken);
-    }
+    public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default) =>
+        Sql.ReadAppliedAsync(connection, limit, cancellationToken);
 
-    public async Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        ArgumentNullException.ThrowIfNull(migration);
-        await DatabaseConnection.ExecuteObservedAsync(
-            connection,
-            SqliteMigrationSql.Read("record"),
-            [migration.Name, migration.Checksum, migration.Batch],
-            cancellationToken).ConfigureAwait(false);
-    }
+    public Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default) =>
+        Sql.RecordAsync(connection, migration, cancellationToken);
 
     public Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
@@ -183,7 +166,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return DatabaseConnection.ExecuteObservedAsync(connection, SqliteMigrationSql.Read("remove"), [name], cancellationToken);
+        return DatabaseConnection.ExecuteObservedAsync(connection, Sql.Text("remove"), [name], cancellationToken);
     }
 
     public Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default)
@@ -218,7 +201,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         var names = await DatabaseConnection.QueryObservedAsync(
             connection,
-            SqliteMigrationSql.Read("list_objects"),
+            Sql.Text("list_objects"),
             [masterType],
             static reader => reader.GetString(0),
             cancellationToken).ConfigureAwait(false);

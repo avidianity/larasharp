@@ -124,7 +124,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_a_module_selects_tests_that_start_the_application_through_shared_test_code(self):
         self.assertNotRegex(REPOSITORY.sources["Integration/Tenancy"], r"\bLarasharp\.App\b")
-        for driver in ("Broadcasting.Redis", "Cache.Postgres", "Database.Sqlite", "Filesystem.Azure", "Queue.Postgres", "Queue.Redis"):
+        for driver in ("Broadcasting.Redis", "Cache.Postgres", "Database.Postgres", "Database.Sqlite", "Filesystem.Azure", "Queue.Postgres", "Queue.Redis"):
             with self.subTest(driver):
                 self.assertIn("Integration/Tenancy", folders(f"framework/{driver}/Sql/any.sql"))
 

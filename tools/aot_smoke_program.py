@@ -101,6 +101,22 @@ Assert(await disk.ExistsAsync("a/b.txt"), "Storage failed");
 var (exe, argv) = OperatingSystem.IsWindows() ? ("cmd", new[] { "/c", "echo", "ok" }) : ("/bin/echo", new[] { "ok" });
 Assert((await new ProcessFactory(new SystemProcessRunner()).RunAsync(exe, argv)) is { Successful: true, Output: var o } && o.Contains("ok", StringComparison.Ordinal), "Process failed");
 
+var pgsqlOptions = PostgresConnectionOptions.FromConnectionString("aot", "Host=127.0.0.1;Port=1;Username=aot;Database=aot;Timeout=1");
+await using (var pgsqlDb = new DatabaseConnection("aot", new PostgresDatabaseDriver(), new PostgresDatabaseDriver().CreateDataSource(pgsqlOptions)))
+{
+    var refusal = "";
+    try
+    {
+        await pgsqlDb.ScalarAsync<Guid>($"SELECT {Guid.Empty}");
+    }
+    catch (Exception error) when (error is System.Data.Common.DbException)
+    {
+        refusal = pgsqlDb.Driver.DescribeConnectionFailure(error) ?? "";
+    }
+
+    Assert(refusal.Length > 0, "PostgreSQL connection failure is not described");
+}
+
 var sqliteDriver = new SqliteDatabaseDriver();
 var sqliteOptions = new SqliteConnectionOptions("aot", ":memory:");
 await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDriver.CreateDataSource(sqliteOptions)))

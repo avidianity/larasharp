@@ -7,6 +7,7 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <summary>PostgreSQL migration dialect using advisory locks, migrations table, and optional history trigger checks.</summary>
 public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
 {
+    private static readonly MigrationSql Sql = new(typeof(PostgresMigrationDialect).Assembly, "pgsql");
     private const string AcquireSessionLockSql = "select pg_advisory_lock(792640031);";
     private const string ReleaseSessionLockSql = "select pg_advisory_unlock(792640031);";
 
@@ -15,7 +16,7 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
     public async Task AcquireTransactionLockAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteFileAsync("lock", cancellationToken: cancellationToken).ConfigureAwait(false);
+        await connection.ExecuteAsync(Sql.Read("lock"), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task WithSessionLockAsync(IDatabaseConnection connection, Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
@@ -59,35 +60,13 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
     public async Task<bool> IsInitializedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        var exists = await connection.QueryFileAsync("initialized", static r => r.GetBoolean(0), cancellationToken: cancellationToken).ConfigureAwait(false);
-        return exists.Single();
-    }
-
-    public async Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteFileAsync("bootstrap", cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
-
-    public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        return connection.QueryFileAsync(
-            "applied",
-            static r => new AppliedMigration(r.GetString(0), r.GetString(1), r.GetInt32(2)),
-            [("count", limit)],
-            cancellationToken);
-    }
-
-    public async Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        ArgumentNullException.ThrowIfNull(migration);
-        await connection.ExecuteFileAsync(
-            "record",
-            [("name", migration.Name), ("checksum", migration.Checksum), ("batch", migration.Batch)],
+        return await connection.OnWrite().ScalarAsync<bool>(
+            Sql.Read("initialized"),
             cancellationToken).ConfigureAwait(false);
     }
+
+    public Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) =>
+        Sql.BootstrapAsync(connection, cancellationToken);
 
     public async Task RemoveAsync(IDatabaseConnection connection, string name, CancellationToken cancellationToken = default)
     {
@@ -96,10 +75,16 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         await connection.ExecuteAsync($"delete from public.migrations where name = {name}", cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default) =>
+        Sql.ReadAppliedAsync(connection, limit, cancellationToken);
+
+    public Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default) =>
+        Sql.RecordAsync(connection, migration, cancellationToken);
+
     public async Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteFileAsync("fresh", cancellationToken: cancellationToken).ConfigureAwait(false);
+        await connection.ExecuteAsync(Sql.Read("fresh"), cancellationToken).ConfigureAwait(false);
     }
 
     private const string PrepareExecutionSql = """
@@ -166,7 +151,10 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         ArgumentNullException.ThrowIfNull(connection);
         if (!requireHistoryTriggers)
             return;
-        var uncovered = await connection.QueryFileAsync("uncovered", static r => r.GetString(0), cancellationToken: cancellationToken).ConfigureAwait(false);
+        var uncovered = await connection.OnWrite().QueryAsync(
+            Sql.Read("uncovered"),
+            static r => r.GetString(0),
+            cancellationToken).ConfigureAwait(false);
         if (uncovered.Count > 0)
             throw MigrationFailure.MarkSafe(new InvalidOperationException("Missing history triggers: " + string.Join(", ", uncovered)));
     }

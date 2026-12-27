@@ -263,12 +263,10 @@ public sealed class DestructivePreflightTests
             File.Delete(seedPath);
             Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "sqlite", "seed"));
 
-            // Embedded query reads cache the missing-file check, yet pick up a file added later under the exact name.
+            // A file that was missing is found as soon as it exists.
             var pgsqlDir = Path.Combine(queriesDir, "pgsql");
             Directory.CreateDirectory(pgsqlDir);
-            var embeddedFirst = SqlFileCatalog.Read(queriesDir, "pgsql", "lock");
-            var embeddedSecond = SqlFileCatalog.Read(queriesDir, "pgsql", "lock");
-            Assert.Equal(embeddedFirst, embeddedSecond);
+            Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "pgsql", "lock"));
             await File.WriteAllTextAsync(Path.Combine(pgsqlDir, "lock.sql"), "select 42;", Token);
             Assert.Equal("select 42;", SqlFileCatalog.Read(queriesDir, "pgsql", "lock"));
         }

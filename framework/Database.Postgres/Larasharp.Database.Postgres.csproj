@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Database.Postgres</PackageId>
+    <AssemblyName>Larasharp.Database.Postgres</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Database</RootNamespace>
+    <Description>PostgreSQL database driver and migration dialect for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <PackageReference Include="Npgsql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Database.Sql.pgsql.%(Filename).sql" />
+  </ItemGroup>
+</Project>

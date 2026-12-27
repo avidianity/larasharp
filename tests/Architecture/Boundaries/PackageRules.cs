@@ -22,6 +22,7 @@ internal static class PackageRules
         ["Context"] = PackageKind.Core,
         ["Database"] = PackageKind.Core,
         ["Database.Generators"] = PackageKind.Core,
+        ["Database.Postgres"] = PackageKind.Driver,
         ["Database.Sqlite"] = PackageKind.Driver,
         ["Database.Translation"] = PackageKind.Feature,
         ["Encryption"] = PackageKind.Core,

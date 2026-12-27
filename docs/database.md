@@ -1,9 +1,17 @@
 # Database
 
 `Larasharp.Database` is a reflection-free, Native-AOT-friendly raw SQL database layer built on `System.Data.Common` (`DbDataSource`, `DbConnection`, `DbTransaction`, `DbBatch`, `DbDataReader`).
-PostgreSQL 19 (`Npgsql`) ships built-in under the `"pgsql"` driver.
-SQLite (`Microsoft.Data.Sqlite`) ships as a split driver package in `Larasharp.Database.Sqlite` under the `"sqlite"` driver and is registered automatically by `Larasharp.Framework`.
-Future drivers (MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
+The package holds the contracts and the shared logic only, and each database is a package of its own:
+
+- `Larasharp.Database.Postgres` supports PostgreSQL 19 through `Npgsql` as the `"pgsql"` driver.
+  It also registers `NpgsqlDataSource` for the central connection.
+- `Larasharp.Database.Sqlite` supports SQLite through `Microsoft.Data.Sqlite` as the `"sqlite"` driver.
+
+`Larasharp.Framework` includes both for now.
+Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
+`make:migration`, `migrate` and the tenant databases then work with the new driver, because they ask the driver and never compare its name.
+The driver reads its own settings in `ReadSettings` and answers questions about its database, such as `ExistsAsync` and `ListTables`.
+A driver that can open other databases beside the central one also implements `IDatabaseServer`.
 A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 
 ## Configuration

@@ -91,12 +91,6 @@ framework/Configuration/HashingEnvironmentReader.cs | Read | bcrypt #2
 framework/Configuration/HashingOptions.cs | HashingOptions | bcrypt
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql
-framework/Database/DatabaseServiceProvider.cs | Register | pgsql
-framework/Database/DatabaseServiceProvider.cs | Register | pgsql #2
-framework/Database/PostgresConnectionOptions.cs | DriverName | pgsql
-framework/Database/PostgresConnectionOptions.cs | From | postgresql
-framework/Database/PostgresConnectionString.cs | ReadSslMode | postgresql
-framework/Database/PostgresServer.cs | MaintenanceDatabase | postgres
 framework/Filesystem/Drivers/LocalStorage.cs | SingleServerFix | azure
 framework/Filesystem/Drivers/MemoryStorage.cs | SingleServerFix | azure
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | postgresql

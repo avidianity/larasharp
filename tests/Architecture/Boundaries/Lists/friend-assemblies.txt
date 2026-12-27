@@ -29,6 +29,7 @@ Configuration -> Larasharp.Tenancy.Cells
 Configuration -> Larasharp.Tenancy.Cells.Control
 Configuration -> Larasharp.Tenancy.Cells.Router
 Console -> Larasharp.Framework
+Database -> Larasharp.Database.Postgres
 Database -> Larasharp.Database.Sqlite
 Database -> Larasharp.Framework
 Database -> Larasharp.OAuth

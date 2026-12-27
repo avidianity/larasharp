@@ -62,7 +62,7 @@ public sealed class DatabaseTests
             await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "tester", "request", async session =>
             {
                 await session.ExecuteAsync("write", ("id", 7)).ConfigureAwait(true);
-                return await session.ExecuteAsync("audit", ("event", "access"), ("succeeded", true)).ConfigureAwait(true);
+                return await WriteAuditAsync(session, "access").ConfigureAwait(true);
             }, directory.FullName, Token).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => SqlSession.RunAsync<int>(source, new PostgresDatabaseDriver(), "other", "rollback", async session =>
             {
@@ -76,6 +76,9 @@ public sealed class DatabaseTests
             directory.Delete(true);
         }
     }
+
+    private static Task<int> WriteAuditAsync(SqlSession session, string name) =>
+        session.ExecuteAsync(SqlQuery.From($"insert into public.security_audit(event, succeeded) values ({name}, {true})"));
 
     private static async Task VerifyAsync(NpgsqlDataSource source)
     {
@@ -130,19 +133,19 @@ public sealed class DatabaseTests
         var callbacks = new List<string>();
         await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "a", "outer", async session =>
         {
-            await WriteAsync(session, "first").ConfigureAwait(true);
-            await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "b", "inner", inner => WriteAsync(inner, "second"), cancellationToken: Token).ConfigureAwait(true);
-            await WriteAsync(session, "third").ConfigureAwait(true);
+            await WriteAuditAsync(session, "first").ConfigureAwait(true);
+            await SqlSession.RunAsync(source, new PostgresDatabaseDriver(), "b", "inner", inner => WriteAuditAsync(inner, "second"), cancellationToken: Token).ConfigureAwait(true);
+            await WriteAuditAsync(session, "third").ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 SqlSession.RunAsync<int>(source, new PostgresDatabaseDriver(), "c", "failed", async inner =>
                 {
                     DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("discard"));
                     DatabaseTransaction.Current.AfterRollback(_ => RecordAsync("rollback"));
-                    await WriteAsync(inner, "discard").ConfigureAwait(true);
+                    await WriteAuditAsync(inner, "discard").ConfigureAwait(true);
                     throw new InvalidOperationException();
                 }, cancellationToken: Token)).ConfigureAwait(true);
             DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("commit"));
-            return await WriteAsync(session, "fourth").ConfigureAwait(true);
+            return await WriteAuditAsync(session, "fourth").ConfigureAwait(true);
         }, cancellationToken: Token).ConfigureAwait(true);
         var db = new DatabaseConnection("check", new PostgresDatabaseDriver(), source, ownsSources: false);
         await using var dbLifetime = db.ConfigureAwait(true);
@@ -158,9 +161,6 @@ public sealed class DatabaseTests
             callbacks.Add(value);
             return Task.CompletedTask;
         }
-
-        static Task<int> WriteAsync(SqlSession session, string name) =>
-            session.ExecuteAsync("audit", ("event", name), ("succeeded", true));
     }, Token);
 
     [Trait("Category", "Integration")]
@@ -211,6 +211,7 @@ public sealed class DatabaseTests
         var services = new ServiceCollection();
         services.AddLogging();
         new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
         var health = provider.GetRequiredService<HealthCheckService>();

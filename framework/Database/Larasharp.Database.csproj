@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Database</PackageId>
     <AssemblyName>Larasharp.Database</AssemblyName>
     <RootNamespace>Larasharp.Framework.Database</RootNamespace>
-    <Description>Transactional PostgreSQL sessions, audit context, migrations, and seeding for Larasharp.</Description>
+    <Description>Database connections, transactions, typed queries, audit context, migrations, and seeding for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
@@ -11,15 +11,14 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
-    <PackageReference Include="Npgsql" />
     <None Include="../Database.Generators/bin/$(Configuration)/netstandard2.0/Larasharp.Database.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Database.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
-    <EmbeddedResource Include="Queries/pgsql/*.sql" LogicalName="Larasharp.Framework.Database.Queries.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

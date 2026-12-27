@@ -302,6 +302,7 @@ public sealed class DatabaseManagerTests
         var services = new ServiceCollection();
         services.AddDatabaseDriver<PostgresDatabaseDriver>("custom-pgsql");
         new DatabaseServiceProvider(appOptions).Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
         Assert.IsType<PostgresDatabaseDriver>(provider.GetRequiredKeyedService<IDatabaseDriver>("custom-pgsql"));
@@ -321,6 +322,7 @@ public sealed class DatabaseManagerTests
             """, Token).ConfigureAwait(true);
         var customServices = new ServiceCollection();
         new DatabaseServiceProvider(ApplicationOptions.Load(customFixture.PathName)).Register(customServices);
+        new PostgresDatabaseServiceProvider().Register(customServices);
         new SqliteDatabaseServiceProvider().Register(customServices);
         var customProvider = customServices.BuildServiceProvider();
         await using var customLifetime = customProvider.ConfigureAwait(true);

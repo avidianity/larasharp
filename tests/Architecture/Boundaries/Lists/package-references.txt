@@ -9,6 +9,7 @@ Bootstrap references Broadcasting.Pusher
 Bootstrap references Broadcasting.Redis
 Bootstrap references Cache.Postgres
 Bootstrap references Cache.Redis
+Bootstrap references Database.Postgres
 Bootstrap references Database.Sqlite
 Bootstrap references Filesystem.Azure
 Bootstrap references Hashing.Argon2
