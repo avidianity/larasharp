@@ -110,7 +110,8 @@ public sealed class PostgresQueueAdapterUnitTests
         {
             var sql = QueueSql.Text(file);
             Assert.False(string.IsNullOrWhiteSpace(sql));
-            Assert.Contains("$1", sql, StringComparison.Ordinal);
+            // Pruning takes no time from the client: the clock of the database decides.
+            Assert.Equal(file != "atomic_prune.sql", sql.Contains("$1", StringComparison.Ordinal));
         });
 
         Assert.Contains("for update skip locked", QueueSql.Text("queue_pop.sql"), StringComparison.OrdinalIgnoreCase);
