@@ -11,10 +11,10 @@ queue sync, database pgsql, redis configured, cache array: job_atomics
 queue sync, database pgsql, redis configured, cache database: job_atomics
 queue sync, database pgsql, redis configured, cache redis: job_atomics
 queue sync, database sqlite, redis none, cache array: memory
-queue sync, database sqlite, redis none, cache database: refused
+queue sync, database sqlite, redis none, cache database: memory
 queue sync, database sqlite, redis none, cache redis: refused
 queue sync, database sqlite, redis configured, cache array: Redis
-queue sync, database sqlite, redis configured, cache database: refused
+queue sync, database sqlite, redis configured, cache database: Redis
 queue sync, database sqlite, redis configured, cache redis: Redis
 queue null, database none, redis none, cache array: memory
 queue null, database none, redis none, cache database: refused
@@ -29,10 +29,10 @@ queue null, database pgsql, redis configured, cache array: job_atomics
 queue null, database pgsql, redis configured, cache database: job_atomics
 queue null, database pgsql, redis configured, cache redis: job_atomics
 queue null, database sqlite, redis none, cache array: memory
-queue null, database sqlite, redis none, cache database: refused
+queue null, database sqlite, redis none, cache database: memory
 queue null, database sqlite, redis none, cache redis: refused
 queue null, database sqlite, redis configured, cache array: Redis
-queue null, database sqlite, redis configured, cache database: refused
+queue null, database sqlite, redis configured, cache database: Redis
 queue null, database sqlite, redis configured, cache redis: Redis
 queue database, database none, redis none, cache array: refused
 queue database, database none, redis none, cache database: refused
@@ -68,5 +68,5 @@ queue redis, database sqlite, redis none, cache array: refused
 queue redis, database sqlite, redis none, cache database: refused
 queue redis, database sqlite, redis none, cache redis: refused
 queue redis, database sqlite, redis configured, cache array: Redis
-queue redis, database sqlite, redis configured, cache database: refused
+queue redis, database sqlite, redis configured, cache database: Redis
 queue redis, database sqlite, redis configured, cache redis: Redis
