@@ -42,11 +42,12 @@ public static class ConsoleHost
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
         CommandSignatureAttribute? command,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool reservesStandardOutput = false)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(action);
-        using var host = Build(definition, root, definition.LoadConfiguration(root), command);
+        using var host = Build(definition, root, definition.LoadConfiguration(root), command, reservesStandardOutput);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             lifetime.ApplicationStopping,
@@ -91,7 +92,8 @@ public static class ConsoleHost
         ApplicationDefinition definition,
         string root,
         ApplicationOptions options,
-        CommandSignatureAttribute? command)
+        CommandSignatureAttribute? command,
+        bool reservesStandardOutput = false)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
@@ -102,7 +104,9 @@ public static class ConsoleHost
         if (command is not null)
         {
             // The command writes the safe failure to stderr. Keep exception details out of the console provider's stdout.
-            builder.Logging.AddFilter<ConsoleLoggerProvider>(typeof(ExceptionHandler).FullName, LogLevel.None);
+            // Protocol commands already send their diagnostic log to stderr.
+            if (!reservesStandardOutput)
+                builder.Logging.AddFilter<ConsoleLoggerProvider>(typeof(ExceptionHandler).FullName, LogLevel.None);
             builder.Logging.AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None);
             builder.Services.AddSingleton(new RunningCommand(command.Name));
         }

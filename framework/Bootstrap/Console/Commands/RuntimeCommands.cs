@@ -70,10 +70,11 @@ public static partial class RuntimeCommands
         {
             RecordsOwnTelemetry = true,
         };
-        line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.Type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
+        var reserved = command.Type.IsAssignableTo(typeof(IStandardStreamCommand));
+        line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(reserved, () =>
             ConsoleHost.RunAsync(
                 definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
-                attribute, context.CancellationToken))),
+                attribute, context.CancellationToken, reserved))),
             options);
     }
 
