@@ -1,6 +1,7 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Xunit;
 
@@ -52,13 +53,16 @@ public sealed class PostgresDataSourceTests
         Assert.Contains("Host=primary", await ReadAsync(services), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task APackageThatReplacesTheDataSourceKeepsIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APackageThatReplacesTheDataSourceKeepsIt(bool replaces)
     {
         var services = new ServiceCollection();
         services.AddSingleton(CodeSettingsTests.Load(Postgres));
         new PostgresDatabaseServiceProvider().Register(services);
-        services.AddSingleton(static _ => NpgsqlDataSource.Create("Host=reports"));
+        var reports = ServiceDescriptor.Singleton(static _ => NpgsqlDataSource.Create("Host=reports"));
+        _ = replaces ? services.Replace(reports) : services.Add(reports);
         new PostgresDatabaseServiceProvider().Register(services);
         Assert.Equal("Host=reports", await ReadAsync(services));
     }
