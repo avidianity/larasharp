@@ -57,14 +57,22 @@ internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs, IScheduledJob
 
     private QueueManager Manager => Queue ?? throw new InvalidOperationException("Dispatch requires a queue manager.");
 
-    public JobPayload Package(Job job, QueueConnection connection, string? queue) => Manager.Package(job, connection, queue);
+    private QueueConnection Owned(QueueConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (!ReferenceEquals(Manager.Connection(connection.Name), connection))
+            throw new ArgumentException("The connection belongs to a different queue manager.", nameof(connection));
+        return connection;
+    }
+
+    public JobPayload Package(Job job, QueueConnection connection, string? queue) => Manager.Package(job, Owned(connection), queue);
 
     public Task<bool> SendAsync(JobPayload payload, QueueConnection connection, DispatchOptions options,
-        JobLock? onReject, Action onStart, CancellationToken cancellationToken) => Manager.SendAsync(payload, connection, options, cancellationToken, onReject, onStart);
+        JobLock? onReject, Action onStart, CancellationToken cancellationToken) => Manager.SendAsync(payload, Owned(connection), options, cancellationToken, onReject, onStart);
 
     public Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks) => Manager.UnlockAllAsync(cancellationToken, locks);
 
-    public bool LockRollsBack(QueueConnection connection, Exception exception) => Manager.LockRollsBack(connection, exception);
+    public bool LockRollsBack(QueueConnection connection, Exception exception) => Manager.LockRollsBack(Owned(connection), exception);
 
     internal Task? DeferredWork { get; private set; }
 
