@@ -15,7 +15,10 @@ DOCUMENTATION = re.compile(r"(docs|\.github/ISSUE_TEMPLATE)/.+|AGENTS\.md|LICENS
 DOCUMENT_CHECKS = dict.fromkeys(("docs/cells.md", "docs/cells-guide.md", "docs/tenancy.md"), "tools/test_guide.py")
 # A test folder belongs to the module of the same name and its drivers, and to the application when it uses it.
 # These folders have another owner.
-OWNERS = {"Concurrency": ("Bootstrap",)}
+OWNERS = {
+    "Concurrency": ("Bootstrap",),
+    "PackageAuthor": ("Broadcasting", "Cache.Database", "Database.Sqlite", "Notifications", "Queue.Database", "Tenancy"),
+}
 APPLICATION = "App"
 CODE_CHECK = "tools/test_affected.py"
 SERVICES = {

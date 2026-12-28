@@ -56,6 +56,7 @@
   <Project Path="tests/Feature/Larasharp.Tests.Feature.csproj" />
   <Project Path="tests/Integration/Larasharp.Tests.Integration.csproj" />
   <Project Path="tests/McpHost/Larasharp.Tests.McpHost.csproj" />
+  <Project Path="tests/PackageAuthor/Larasharp.Tests.PackageAuthor.csproj" />
   <Project Path="tests/Support/Larasharp.Tests.Support.csproj" />
   <Project Path="tests/Unit/Larasharp.Tests.Unit.csproj" />
 </Solution>

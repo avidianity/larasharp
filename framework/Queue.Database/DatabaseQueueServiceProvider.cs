@@ -14,7 +14,8 @@ namespace Larasharp.Framework.Queue;
 /// <summary>Registers the database queue connection, atomic store, failed store, and batch store.</summary>
 public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
 {
-    internal const string Package = "Larasharp.Queue.Database";
+    /// <summary>Identifies this package when registering SQL for a database driver.</summary>
+    public const string Package = "Larasharp.Queue.Database";
 
     internal const string Connection = "database";
 

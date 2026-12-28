@@ -21,12 +21,16 @@ Create a folder only when it contains code or resources.
   Otherwise an application that references the router by mistake would turn into a router.
 - Put interfaces in `Contracts/`, including interfaces used by drivers, listeners, middleware and transports.
   Use the C# `I` prefix.
-  Keep value types that define a driver contract, such as queue reservations, with the contract.
+  Only interfaces and the plain records and enums in their signatures belong in `Contracts/`.
+  This includes records reached through another record and the cases of a base record.
+  Keep logic, attributes, static classes and extension methods outside that folder.
+  An interface can supply a default implementation so that existing drivers continue to work when a contract grows.
   Put concrete storage, queue, cache and logging backends in `Drivers/`.
   Put concrete delivery backends in `Transports/`, notification renderers in `Channels/` and notification payloads in `Messages/`.
 - Keep middleware in `Middleware/`, controllers in `Controllers/` and exception types and renderers in `Exceptions/`.
   Group other related implementations by responsibility, such as `Workers/`, `Locks/`, `Batches/` and `Failures/`.
-  Keep SQL, Lua and generator resources in the owning subsystem's `Sql/<driver>/`, `Queries/<driver>/`, `Lua/` and `Stubs/` folders.
+  Keep each framework SQL file under `framework/<package>/Sql/<driver>/`, including migrations in its `migrations/` subfolder.
+  Keep Lua scripts in `Lua/` and generator resources in `Stubs/`.
   Place application SQL files under `database/migrations/<driver>/` and `database/queries/<driver>/`.
 - Register bindings in `Register` and perform startup checks in `BootAsync`.
   Resolve the selected implementation through its contract.
@@ -35,6 +39,28 @@ Create a folder only when it contains code or resources.
   Keep application choices in `config/`.
   Keep reusable test doubles in `framework/Testing/`.
   Framework code never references the application.
+
+## Writing a package
+
+Package authors use `Foundation.Isolation` to keep services and asynchronous work in their original scope.
+Use `Foundation.Drivers.DriverLifecycle` for shared driver initialization and disposal.
+A package can use `QueueManager.Jobs` or `JobContext.Jobs` for the current registry, services and isolation scope.
+Change settings in `WithConfig` with `settings.Change<T>` before service providers register.
+
+A driver or a separate package can supply SQL for another package.
+Embed each query as `<prefix>.<driver>.<name>.sql` and each migration as `<prefix>.<driver>.migrations.<number>_<name>.sql`.
+Register the results of `PackageSql.FindAll` as singletons before the host starts.
+Use `DatabaseCacheServiceProvider.Package`, `DatabaseQueueServiceProvider.Package` or `TenancyServiceProvider.Package` as the package name.
+For example, a queue dialect can register its own assembly in its provider.
+
+```csharp
+foreach (var files in PackageSql.FindAll(DatabaseQueueServiceProvider.Package, GetType().Assembly, "Example.Queue.Sql"))
+    services.AddSingleton(files);
+```
+
+The last registration for each package and driver supplies both queries and migrations.
+Include every query the package needs.
+See [the external package test](../tests/PackageAuthor/ExamplePackage.cs) for a working driver.
 
 ## Application modules
 

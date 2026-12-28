@@ -65,7 +65,7 @@ class RuleTests(unittest.TestCase):
 
     def test_every_suite_and_document_check_exists(self):
         projects = {path.parent.name for path in (affected.ROOT / "tests").glob("*/*.csproj")}
-        self.assertEqual(projects - {"Support", "McpHost"}, {"Architecture", *affected.SUITES})
+        self.assertEqual(projects - {"Support", "McpHost", "PackageAuthor"}, {"Architecture", *affected.SUITES})
         for document, script in affected.DOCUMENT_CHECKS.items():
             self.assertTrue((affected.ROOT / document).is_file())
             self.assertIn(script, check.SELF_TESTS)

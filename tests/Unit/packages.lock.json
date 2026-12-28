@@ -880,6 +880,17 @@
           "Larasharp.Mcp": "[0.4.0, )"
         }
       },
+      "larasharp.tests.packageauthor": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Cache.Database": "[0.4.0, )",
+          "Larasharp.Database.Sqlite": "[0.4.0, )",
+          "Larasharp.Notifications": "[0.4.0, )",
+          "Larasharp.Queue.Database": "[0.4.0, )",
+          "Larasharp.Tenancy": "[0.4.0, )"
+        }
+      },
       "larasharp.tests.support": {
         "type": "Project",
         "dependencies": {

@@ -13,7 +13,8 @@ namespace Larasharp.Framework.Cache;
 /// <summary>Registers the database cache driver under the <c>database</c> store name.</summary>
 public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
 {
-    internal const string Package = "Larasharp.Cache.Database";
+    /// <summary>Identifies this package when registering SQL for a database driver.</summary>
+    public const string Package = "Larasharp.Cache.Database";
     internal const string DriverKey = "database";
 
     public void Register(IServiceCollection services)
