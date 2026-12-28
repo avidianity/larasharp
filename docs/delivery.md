@@ -57,6 +57,14 @@ python3 -B tools/verify_packages.py
 python3 -B tools/verify_cells.py
 ```
 
+## Published starter
+
+Run `python3 -B tools/verify_aot.py --timeout 1200` for trimming.
+Add `--native-aot` to publish the starter and the module checks with Native AOT.
+Both runs exercise SQLite migrations, application and package commands, and the structured 404 response from the HTTP server.
+The starter has no controllers.
+These checks do not establish Native AOT support for arbitrary MVC controllers or application JSON types.
+
 ## Affected tests
 
 `tools/check.py changed` compares the working tree with the merge base of `origin/main`, or of the ref in `--base`.

@@ -316,27 +316,6 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
-      "larasharp.app": {
-        "type": "Project",
-        "dependencies": {
-          "Larasharp.Authentication.Jwt": "[0.4.0, )",
-          "Larasharp.Bootstrap": "[0.4.0, )",
-          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
-          "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
-          "Larasharp.Broadcasting.Redis": "[0.4.0, )",
-          "Larasharp.Cache.Database": "[0.4.0, )",
-          "Larasharp.Cache.Redis": "[0.4.0, )",
-          "Larasharp.Database.Postgres": "[0.4.0, )",
-          "Larasharp.Database.Sqlite": "[0.4.0, )",
-          "Larasharp.Filesystem.Azure": "[0.4.0, )",
-          "Larasharp.Hashing.Argon2": "[0.4.0, )",
-          "Larasharp.Hashing.Bcrypt": "[0.4.0, )",
-          "Larasharp.Queue.Database": "[0.4.0, )",
-          "Larasharp.Queue.Redis": "[0.4.0, )",
-          "Larasharp.Redis": "[0.4.0, )",
-          "Larasharp.Telemetry": "[0.4.0, )"
-        }
-      },
       "larasharp.authentication": {
         "type": "Project",
         "dependencies": {
@@ -573,6 +552,27 @@
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Hashing": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "Larasharp.Host": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication.Jwt": "[0.4.0, )",
+          "Larasharp.Bootstrap": "[0.4.0, )",
+          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
+          "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
+          "Larasharp.Broadcasting.Redis": "[0.4.0, )",
+          "Larasharp.Cache.Database": "[0.4.0, )",
+          "Larasharp.Cache.Redis": "[0.4.0, )",
+          "Larasharp.Database.Postgres": "[0.4.0, )",
+          "Larasharp.Database.Sqlite": "[0.4.0, )",
+          "Larasharp.Filesystem.Azure": "[0.4.0, )",
+          "Larasharp.Hashing.Argon2": "[0.4.0, )",
+          "Larasharp.Hashing.Bcrypt": "[0.4.0, )",
+          "Larasharp.Queue.Database": "[0.4.0, )",
+          "Larasharp.Queue.Redis": "[0.4.0, )",
+          "Larasharp.Redis": "[0.4.0, )",
+          "Larasharp.Telemetry": "[0.4.0, )"
         }
       },
       "larasharp.http": {
@@ -834,7 +834,7 @@
       "larasharp.tests.support": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.App": "[1.0.0, )",
+          "Larasharp.Host": "[1.0.0, )",
           "Larasharp.Notifications.Database": "[0.4.0, )",
           "Larasharp.OAuth": "[0.4.0, )",
           "Larasharp.Tenancy": "[0.4.0, )",

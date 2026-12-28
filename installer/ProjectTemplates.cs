@@ -60,6 +60,7 @@ internal static class ProjectTemplates
         <Project Sdk="Microsoft.NET.Sdk.Web">
           <PropertyGroup>
             <RootNamespace>{name}.App</RootNamespace>
+            <AssemblyName>{name}.Host</AssemblyName>
             <UseAppHost>false</UseAppHost>
           </PropertyGroup>
           <ItemGroup>

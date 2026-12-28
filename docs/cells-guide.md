@@ -238,7 +238,7 @@ USER app
 
 FROM base AS shop
 COPY --from=build /out/shop ./
-ENTRYPOINT ["dotnet", "Shop.App.dll"]
+ENTRYPOINT ["dotnet", "Shop.Host.dll"]
 
 FROM base AS router
 COPY --from=build /out/router ./
@@ -561,7 +561,7 @@ The control tool prints the second command.
 Run it in the cell:
 
 ```sh
-docker compose exec cell-a-web dotnet Shop.App.dll tenant:create acme --hostname=acme.example.com
+docker compose exec cell-a-web dotnet Shop.Host.dll tenant:create acme --hostname=acme.example.com
 ```
 
 It ends with this line:
@@ -675,7 +675,7 @@ The tool closes the tenant, copies its database, and then waits for the migratio
 Run the printed command in the second terminal, with the ID from your output:
 
 ```sh
-docker compose exec cell-b-web dotnet Shop.App.dll cell:prepare 01a2b46a-6812-7154-88e4-c548e75eac21
+docker compose exec cell-b-web dotnet Shop.Host.dll cell:prepare 01a2b46a-6812-7154-88e4-c548e75eac21
 ```
 
 The move then finishes by itself:

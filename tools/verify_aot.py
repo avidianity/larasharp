@@ -232,16 +232,18 @@ def execute_smoke_binary(out_dir, timeout=RUN_TIMEOUT):
     return time.monotonic() - started
 
 
-def verify_starter(scratch, timeout=PUBLISH_TIMEOUT):
+def verify_starter(scratch, timeout=PUBLISH_TIMEOUT, native_aot=False):
     """The smoke program has no console, so the starter shows that the trimmer keeps every command."""
     # The project of the smoke program makes the scratch folder look like the source of an application.
     with tempfile.TemporaryDirectory(prefix="larasharp-starter-", ignore_cleanup_errors=True) as directory:
         out_dir = Path(directory).resolve()
         _, publish_seconds = publish_smoke_app(
-            ROOT / aot_starter.PROJECT, out_dir, scratch, timeout=timeout,
-            properties=aot_starter.publish_properties(ROOT, scratch))
+            ROOT / aot_starter.PROJECT, out_dir, scratch, timeout=timeout, native_aot=native_aot,
+            properties=aot_starter.publish_properties(ROOT, scratch, native_aot))
         run_seconds = aot_starter.run_commands(out_dir)
-    return f"Trimmed starter: publish {publish_seconds:.2f}s, {len(aot_starter.COMMANDS)} commands {run_seconds:.2f}s."
+        aot_starter.check_request(out_dir)
+    mode = "NativeAOT" if native_aot else "Trimmed"
+    return f"{mode} starter: /missing passed, publish {publish_seconds:.2f}s, {len(aot_starter.COMMANDS)} commands {run_seconds:.2f}s."
 
 
 def main(argv=None):
@@ -257,11 +259,10 @@ def main(argv=None):
         output, publish_seconds = publish_smoke_app(app_csproj, out_dir, scratch, native_aot=args.native_aot, timeout=args.timeout)
         warnings_by_project, third_party_count = parse_warnings(output, ROOT)
         run_seconds = execute_smoke_binary(out_dir)
-        starter = None if args.native_aot else verify_starter(scratch, args.timeout)
+        starter = verify_starter(scratch, args.timeout, args.native_aot)
 
     print(format_report(warnings_by_project, third_party_count, publish_seconds, run_seconds, args.native_aot))
-    if starter:
-        print(starter)
+    print(starter)
     failures = evaluate_warnings(warnings_by_project)
     if failures:
         sys.exit("AOT/Trim warning regressions detected:\n" + "\n".join(failures))

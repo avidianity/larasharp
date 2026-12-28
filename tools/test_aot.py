@@ -147,7 +147,7 @@ class VerifyAotTests(unittest.TestCase):
             out_dir = Path(folder)
             with self.assertRaisesRegex(SystemExit, "starter not found"):
                 aot_starter.run_commands(out_dir)
-            (out_dir / "Larasharp.App").write_text("", encoding="utf-8")
+            aot_starter.executable(out_dir).write_text("", encoding="utf-8")
             (out_dir / ".env.example").write_text("APP_NAME=Larasharp\nDB_HOST=localhost\n", encoding="utf-8")
 
             answers = [subprocess.CompletedProcess([], 0, stdout=expected, stderr="") for _, expected in aot_starter.COMMANDS]
@@ -172,6 +172,16 @@ class VerifyAotTests(unittest.TestCase):
             self.assertIn(f"-p:CustomAfterMicrosoftCommonTargets={targets}", properties)
             self.assertIn("/repo/framework/OAuth/Larasharp.OAuth.csproj", targets.read_text(encoding="utf-8"))
             self.assertIn(properties[0], verify_aot.build_publish_command(Path("a.csproj"), Path("out"), Path("s"), properties=properties))
+
+    def test_native_starter_limits_publish_aot_to_the_application(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scratch = Path(folder)
+            properties = aot_starter.publish_properties(Path("/repo"), scratch, native_aot=True)
+            props = scratch / "starter.props"
+            self.assertIn(f"-p:CustomBeforeMicrosoftCommonProps={props}", properties)
+            self.assertIn("'$(MSBuildProjectName)' == 'Larasharp.App'", props.read_text(encoding="utf-8"))
+            self.assertIn("<PublishAot>true</PublishAot>", props.read_text(encoding="utf-8"))
+            self.assertIn("probe:starter", (scratch / "StarterCommand.cs").read_text(encoding="utf-8"))
 
     def test_publish_smoke_app_reports_timeout_and_failure(self):
         scratch = Path("/tmp/scratch")

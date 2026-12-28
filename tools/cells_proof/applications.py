@@ -39,7 +39,7 @@ class Applications:
         return self._published / name
 
     def command(self, name, *arguments):
-        entry = {"router": "Router.dll", "control": "Control.dll"}.get(name, f"{APPLICATION}.App.dll")
+        entry = {"router": "Router.dll", "control": "Control.dll"}.get(name, f"{APPLICATION}.Host.dll")
         return ["dotnet", str(self.program(name) / entry), *arguments]
 
     def build(self):

@@ -27,7 +27,7 @@ This guide uses commands of two programs:
 
 - `dotnet run -- ...` is the control tool, in the folder `Control`.
 - `dotnet run --project app -- ...` is your application, in its own folder.
-  In a release, run its program there instead, for example `dotnet MyApp.App.dll cell:describe`.
+  In a release, run its program there instead, for example `dotnet MyApp.Host.dll cell:describe`.
   The current folder must be the one that contains `database`.
 
 ## Settings

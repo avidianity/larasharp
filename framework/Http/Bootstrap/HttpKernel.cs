@@ -53,6 +53,8 @@ public static class HttpKernel
     public static void Json(JsonSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+            options.TypeInfoResolverChain.Add(ErrorJson.Default);
         options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
         options.DictionaryKeyPolicy = null;
         options.NumberHandling = JsonNumberHandling.Strict;

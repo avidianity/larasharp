@@ -75,7 +75,7 @@ JOB = """using Larasharp.Framework.Queue;
 
 namespace DemoApp.App;
 
-public sealed class ProbeJob : Job
+internal sealed class ProbeJob : Job
 {
     public required string Marker { get; init; }
 

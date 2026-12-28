@@ -10,5 +10,5 @@ WORKDIR /app
 COPY --from=build /out/ ./
 RUN mkdir -p /app/storage && chown app /app/storage
 USER app
-ENTRYPOINT ["dotnet", "Larasharp.App.dll"]
+ENTRYPOINT ["dotnet", "Larasharp.Host.dll"]
 CMD ["serve"]

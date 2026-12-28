@@ -127,7 +127,7 @@ public sealed class ExtensionTests
         {
             var current = queue.Dequeue();
             var name = current.GetName().Name;
-            if (name is null || !name.StartsWith("Larasharp.", StringComparison.Ordinal) || name is "Larasharp.App" or "Larasharp.Tests" or "Larasharp.Installer" || !visited.Add(name))
+            if (name is null || !name.StartsWith("Larasharp.", StringComparison.Ordinal) || name is "Larasharp.Host" or "Larasharp.Tests" or "Larasharp.Installer" || !visited.Add(name))
                 continue;
             loaded.Add(current);
             foreach (var reference in current.GetReferencedAssemblies())

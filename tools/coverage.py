@@ -48,7 +48,7 @@ def collect(folder):
 
 
 def module_name(assembly, filename):
-    if assembly == "Larasharp.App.dll":
+    if assembly == "Larasharp.Host.dll":
         return "Application"
     if assembly == "Larasharp.Installer.dll":
         return "Installer"
@@ -62,7 +62,7 @@ def has_code(folder):
 
 
 def expected_assemblies():
-    names = {"Larasharp.App.dll", "Larasharp.Installer.dll"}
+    names = {"Larasharp.Host.dll", "Larasharp.Installer.dll"}
     for project in (ROOT / "framework").glob("*/*.csproj"):
         if has_code(project.parent):
             names.add(f"{project.stem}.dll")

@@ -47,6 +47,7 @@ public sealed class InstallerPackageTests
             Assert.DoesNotContain("pgsql", config, StringComparison.Ordinal);
         }
         var app = XDocument.Load(Path.Combine(root, "app", "Shop.App.csproj"));
+        Assert.Equal("Shop.Host", Assert.Single(app.Descendants("AssemblyName")).Value);
         var versions = XDocument.Load(Path.Combine(root, "Directory.Packages.props"));
         Assert.Equal(expected, Packages(app, "PackageReference"));
         Assert.Equal(expected.Concat(["Larasharp.Testing", "xunit.v3"]), Packages(versions, "PackageVersion"));

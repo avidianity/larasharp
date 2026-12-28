@@ -55,6 +55,8 @@ The installer rejects:
 ## Generated files and exit codes
 
 Scaffolding writes `{Name}.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `app/{Name}.App.csproj`, `tests/{Name}.Tests.csproj`, `bootstrap/`, `config/`, `routes/`, `database/`, `lang/en/`, `contract/openapi.json`, `global.json`, `.env.example`, an owner-only `.env` with a freshly generated 32-byte hexadecimal `FILESYSTEM_KEY`, `.gitignore`, `README.md`, and `NuGet.Config` when `--source` is supplied.
+The project and namespace remain `{Name}.App`.
+The published assembly is `{Name}.Host.dll`, so macOS can run the executable without treating it as an application bundle.
 Run the scaffolded application with `dotnet run --project app -- serve` and run its test suite with `dotnet run --project tests`.
 
 The installer exits `0` on success and `1` on invalid arguments, validation failures, I/O or permission errors, or failed `dotnet restore` and `git` commands.
