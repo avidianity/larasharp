@@ -23,25 +23,34 @@ public sealed class DriverContractsTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task AllFiveContractsPassTwiceSequentiallyAndTwiceConcurrentlyWithoutTouchingForeignData()
+    internal static async Task<(TempWorkspace Workspace, DatabaseManager Databases, PackageSqlFiles Files, DatabaseQueueDriver Queue)> CreateSqliteQueueAsync(
+        string prefix,
+        CancellationToken token)
     {
-        using var workspace = new TempWorkspace("contracts-");
-        var dbPath = workspace.PathOf("contracts.sqlite");
-        await File.WriteAllBytesAsync(dbPath, [], Token);
+        var workspace = new TempWorkspace(prefix);
+        var dbPath = workspace.PathOf("queue.sqlite");
+        await File.WriteAllBytesAsync(dbPath, [], token).ConfigureAwait(true);
         var dbDriver = new SqliteDatabaseDriver();
         var databases = new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = dbDriver },
             new SqliteConnectionOptions("default", dbPath));
-        await using var dbLifetime = databases.ConfigureAwait(true);
-        var connection = databases.CentralConnection();
         var jobsSql = await File.ReadAllTextAsync(
-            Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database/migrations/sqlite/20260101000001_jobs.sql"), Token);
-        await connection.ExecuteAsync(SqlQuery.Raw(jobsSql.Split("-- +migrate Down")[0]), Token);
-        await connection.ExecuteAsync(SqlQuery.Raw("create table foreign_keep (id integer primary key)"), Token);
-
+            Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database/migrations/sqlite/20260101000001_jobs.sql"), token).ConfigureAwait(true);
+        await databases.CentralConnection().ExecuteAsync(SqlQuery.Raw(jobsSql.Split("-- +migrate Down")[0]), token).ConfigureAwait(true);
         var files = new PackageSqlFiles(databases, DatabaseQueueServiceProvider.Files);
+        return (workspace, databases, files, new DatabaseQueueDriver(files, databases));
+    }
+
+    [Fact]
+    public async Task AllFiveContractsPassTwiceSequentiallyAndTwiceConcurrentlyWithoutTouchingForeignData()
+    {
+        var (workspace, databases, files, queue) = await CreateSqliteQueueAsync("contracts-", Token);
+        using var workspaceLifetime = workspace;
+        await using var dbLifetime = databases.ConfigureAwait(true);
         await using var filesLifetime = files.ConfigureAwait(true);
+        var connection = databases.CentralConnection();
+        var dbDriver = connection.Driver;
+        await connection.ExecuteAsync(SqlQuery.Raw("create table foreign_keep (id integer primary key)"), Token);
 
         // Seed foreign records in every store to prove contract checks touch only their own data.
         using var cache = new ArrayCache();
@@ -54,7 +63,6 @@ public sealed class DriverContractsTests
         var foreignNotificationId = Ulid.New();
         await notifications.SaveAsync(new StoredNotification(foreignNotificationId, "user", "foreign", "alert", """{"keep":true}""", DateTimeOffset.UtcNow), Token);
 
-        var queue = new DatabaseQueueDriver(files, databases);
         var failedJobs = new DatabaseFailedJobStore(files, databases);
         IBatchStore batches = new DatabaseBatchStore(files, databases, TimeProvider.System);
         var foreignFailedId = Guid.NewGuid();

@@ -39,11 +39,14 @@ internal static class NotificationStoreContract
             ContractAssert.That(
                 all.Select(static item => item.Id).SequenceEqual([tieHigh.Id, tieLow.Id, oldest.Id]),
                 "notifications.list.order", "ListAsync must order by created_at desc (microsecond precision), id desc.");
-            ContractAssert.JsonEqual("""{"text":"first"}""", all[^1].Data, "notifications.data.roundtrip");
+            AssertStoredNotificationEqual(tieHigh, all[0], "notifications.list.fields", "notifications.data.roundtrip");
+            AssertStoredNotificationEqual(tieLow, all[1], "notifications.list.fields", "notifications.data.roundtrip");
+            AssertStoredNotificationEqual(oldest, all[2], "notifications.list.fields", "notifications.data.roundtrip");
+            var adminList = await store.ListAsync("admin", r1, unreadOnly: false, cancellationToken).ConfigureAwait(false);
             ContractAssert.That(
-                (await store.ListAsync("admin", r1, unreadOnly: false, cancellationToken).ConfigureAwait(false))
-                    .Select(static item => item.Id).SequenceEqual([sameIdOtherType.Id]),
+                adminList.Select(static item => item.Id).SequenceEqual([sameIdOtherType.Id]),
                 "notifications.recipient_type.isolation", "Recipients sharing an ID with different types must stay isolated.");
+            AssertStoredNotificationEqual(sameIdOtherType, adminList[0], "notifications.list.fields", "notifications.data.roundtrip");
 
             ContractAssert.That(!await store.MarkAsReadAsync(other.Id, "user", r1, BaseTime.AddMinutes(5), cancellationToken).ConfigureAwait(false),
                 "notifications.isolation.mark_read", "MarkAsReadAsync must ignore another recipient's ID.");
@@ -101,11 +104,29 @@ internal static class NotificationStoreContract
         }
         finally
         {
-            await store.DeleteAsync(tieLow.Id, "user", r1, cancellationToken).ConfigureAwait(false);
-            await store.DeleteAsync(tieHigh.Id, "user", r1, cancellationToken).ConfigureAwait(false);
-            await store.DeleteAsync(oldest.Id, "user", r1, cancellationToken).ConfigureAwait(false);
-            await store.DeleteAsync(other.Id, "user", r2, cancellationToken).ConfigureAwait(false);
-            await store.DeleteAsync(sameIdOtherType.Id, "admin", r1, cancellationToken).ConfigureAwait(false);
+            using var cleanup = ContractAssert.CleanupTokenSource();
+            var ct = cleanup.Token;
+            await store.DeleteAsync(tieLow.Id, "user", r1, ct).ConfigureAwait(false);
+            await store.DeleteAsync(tieHigh.Id, "user", r1, ct).ConfigureAwait(false);
+            await store.DeleteAsync(oldest.Id, "user", r1, ct).ConfigureAwait(false);
+            await store.DeleteAsync(other.Id, "user", r2, ct).ConfigureAwait(false);
+            await store.DeleteAsync(sameIdOtherType.Id, "admin", r1, ct).ConfigureAwait(false);
         }
+    }
+
+    private static void AssertStoredNotificationEqual(
+        StoredNotification expected,
+        StoredNotification actual,
+        string fieldsRule,
+        string dataRule)
+    {
+        var normalized = expected.NormalizeTimestamps();
+        ContractAssert.Equal(normalized.Id, actual.Id, fieldsRule);
+        ContractAssert.Equal(normalized.RecipientType, actual.RecipientType, fieldsRule);
+        ContractAssert.Equal(normalized.RecipientId, actual.RecipientId, fieldsRule);
+        ContractAssert.Equal(normalized.Type, actual.Type, fieldsRule);
+        ContractAssert.Equal(normalized.CreatedAt, actual.CreatedAt, fieldsRule);
+        ContractAssert.Equal(normalized.ReadAt, actual.ReadAt, fieldsRule);
+        ContractAssert.JsonEqual(normalized.Data, actual.Data, dataRule);
     }
 }

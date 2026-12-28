@@ -37,6 +37,10 @@ public static class DriverContracts
         DatabaseDriverContract.VerifyAsync(createConnection, cancellationToken);
 
     /// <summary>Verifies an <see cref="IQueueDriver"/> and optional failed-job and batch stores against the framework queue contract.</summary>
+    /// <remarks>
+    /// When <paramref name="createBatches"/> is provided, the two finished batches created by the check remain in the store until normal batch pruning runs.
+    /// Run this check against a test database.
+    /// </remarks>
     public static Task VerifyQueueDriverAsync(
         Func<IQueueDriver> createDriver,
         Func<IFailedJobStore>? createFailedJobs = null,

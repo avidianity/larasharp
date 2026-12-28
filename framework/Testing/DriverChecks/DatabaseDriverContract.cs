@@ -67,6 +67,9 @@ internal static class DatabaseDriverContract
                 await driver.ExistsAsync(connection, new DatabaseLookup(table, "id", 1, [new DatabaseLookupFilter("sent_at", null)]), cancellationToken).ConfigureAwait(false),
                 "database.exists.null_filter", "ExistsAsync must match a null filter.");
             ContractAssert.That(
+                !await driver.ExistsAsync(connection, new DatabaseLookup(table, "id", 2, [new DatabaseLookupFilter("sent_at", null)]), cancellationToken).ConfigureAwait(false),
+                "database.exists.null_filter", "ExistsAsync must exclude rows where a null-filtered column is non-null.");
+            ContractAssert.That(
                 !await driver.ExistsAsync(connection, new DatabaseLookup(table, "id", 1, [new DatabaseLookupFilter("note", "first", Negate: true)]), cancellationToken).ConfigureAwait(false),
                 "database.exists.negated_filter", "ExistsAsync must honor negated filters.");
 
@@ -84,7 +87,8 @@ internal static class DatabaseDriverContract
         }
         finally
         {
-            await connection.ExecuteAsync(SqlQuery.Raw($"drop table if exists {quoted}"), cancellationToken).ConfigureAwait(false);
+            using var cleanup = ContractAssert.CleanupTokenSource();
+            await connection.ExecuteAsync(SqlQuery.Raw($"drop table if exists {quoted}"), cleanup.Token).ConfigureAwait(false);
         }
     }
 }

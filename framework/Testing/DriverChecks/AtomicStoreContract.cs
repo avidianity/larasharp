@@ -24,6 +24,7 @@ internal static class AtomicStoreContract
         var ttl = TimeSpan.FromSeconds(30);
         var lockKey = "job-" + Guid.NewGuid().ToString("N");
         var rateKey = "rate-" + Guid.NewGuid().ToString("N");
+        var liveCounterKey = "rate-live-" + Guid.NewGuid().ToString("N");
 
         try
         {
@@ -61,14 +62,21 @@ internal static class AtomicStoreContract
             ContractAssert.That(await right.ReadCountAsync(rateKey, cancellationToken).ConfigureAwait(false) is null,
                 "atomic.forget.counter", "ForgetAsync must delete counters.");
 
+            ContractAssert.Equal(1L, (await left.IncrementAsync(liveCounterKey, ttl, cancellationToken).ConfigureAwait(false)).Value, "atomic.prune.keeps_live_counter");
             _ = await right.PruneAsync(cancellationToken).ConfigureAwait(false);
             ContractAssert.That(!await left.LockAsync(lockKey, "after-prune", ttl, cancellationToken).ConfigureAwait(false),
                 "atomic.prune.keeps_live", "PruneAsync must not delete live locks.");
+            var liveCounter = await left.ReadCountAsync(liveCounterKey, cancellationToken).ConfigureAwait(false);
+            ContractAssert.That(liveCounter is not null, "atomic.prune.keeps_live_counter", "PruneAsync must not delete live counters.");
+            ContractAssert.Equal(1L, liveCounter!.Value, "atomic.prune.keeps_live_counter");
         }
         finally
         {
-            await left.ForgetAsync(lockKey, cancellationToken).ConfigureAwait(false);
-            await left.ForgetAsync(rateKey, cancellationToken).ConfigureAwait(false);
+            using var cleanup = ContractAssert.CleanupTokenSource();
+            var ct = cleanup.Token;
+            await left.ForgetAsync(lockKey, ct).ConfigureAwait(false);
+            await left.ForgetAsync(rateKey, ct).ConfigureAwait(false);
+            await left.ForgetAsync(liveCounterKey, ct).ConfigureAwait(false);
         }
     }
 }

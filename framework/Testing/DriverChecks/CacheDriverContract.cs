@@ -34,10 +34,12 @@ internal static class CacheDriverContract
         }
         finally
         {
-            await driver.ExecuteAsync(new("data:" + id, "*", CacheVerb.Clear), cancellationToken).ConfigureAwait(false);
-            await driver.ExecuteAsync(new(id + ":b", "c", CacheVerb.Forget), cancellationToken).ConfigureAwait(false);
-            await driver.ExecuteAsync(new("locks:" + id, "key", CacheVerb.Forget), cancellationToken).ConfigureAwait(false);
-            await driver.ExecuteAsync(new("claim:" + id, "key", CacheVerb.Forget), cancellationToken).ConfigureAwait(false);
+            using var cleanup = ContractAssert.CleanupTokenSource();
+            var ct = cleanup.Token;
+            await driver.ExecuteAsync(new("data:" + id, "*", CacheVerb.Clear), ct).ConfigureAwait(false);
+            await driver.ExecuteAsync(new(id + ":b", "c", CacheVerb.Forget), ct).ConfigureAwait(false);
+            await driver.ExecuteAsync(new("locks:" + id, "key", CacheVerb.Forget), ct).ConfigureAwait(false);
+            await driver.ExecuteAsync(new("claim:" + id, "key", CacheVerb.Forget), ct).ConfigureAwait(false);
         }
     }
 
@@ -52,9 +54,9 @@ internal static class CacheDriverContract
         ContractAssert.That(!await fast.AddAsync("claim", "two", ShortWindow).ConfigureAwait(false),
             "cache.clock.skew", "A client with a fast clock must not steal an active claim.");
 
-        ContractAssert.Equal(1L, await first.IncrementAsync("hits", ShortWindow).ConfigureAwait(false), "cache.increment.start");
-        ContractAssert.Equal(2L, await fast.IncrementAsync("hits", Window).ConfigureAwait(false), "cache.clock.skew");
-        ContractAssert.Equal(3L, await slow.IncrementAsync("hits", Window).ConfigureAwait(false), "cache.clock.skew");
+        ContractAssert.Equal(1L, await ContractAssert.RunAsync(() => first.IncrementAsync("hits", ShortWindow), "cache.increment.start").ConfigureAwait(false), "cache.increment.start");
+        ContractAssert.Equal(2L, await ContractAssert.RunAsync(() => fast.IncrementAsync("hits", Window), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
+        ContractAssert.Equal(3L, await ContractAssert.RunAsync(() => slow.IncrementAsync("hits", Window), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
 
         var hitsLeft = await driver.ExecuteAsync(new("data:" + id, "hits", CacheVerb.Get), cancellationToken).ConfigureAwait(false);
         ContractAssert.That(hitsLeft is not null, "cache.get.existing", "Incremented counter must be readable.");

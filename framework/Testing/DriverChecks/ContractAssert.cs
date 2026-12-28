@@ -24,10 +24,24 @@ internal static class ContractAssert
             throw new TestAssertionException($"Contract rule '{rule}' failed: value {value} is outside [{low}, {high}].");
     }
 
+    public static CancellationTokenSource CleanupTokenSource() => new(TimeSpan.FromSeconds(30));
+
     public static int ParseInt(string? value, string rule) =>
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : throw new TestAssertionException($"Contract rule '{rule}' failed: expected integer value, got '{value}'.");
+
+    public static async Task<T> RunAsync<T>(Func<Task<T>> action, string rule)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not TestAssertionException and not OperationCanceledException)
+        {
+            throw new TestAssertionException($"Contract rule '{rule}' failed: unexpected {error.GetType().Name}: {error.Message}", error);
+        }
+    }
 
     public static void JsonEqual(string expectedJson, string? actualJson, string rule)
     {
