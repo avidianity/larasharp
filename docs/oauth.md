@@ -7,16 +7,17 @@ An application without it has no OAuth code, routes or tables.
 
 ## Install
 
-Add the `Larasharp.OAuth` package to the application project, and name your scopes and addresses in `bootstrap/Providers.cs`:
+Add the `Larasharp.OAuth` package to the application project, and name your scopes and addresses in `bootstrap/Application.cs`:
 
 ```csharp
-new OAuthServiceProvider(oauth =>
+.WithConfig(settings => settings.Change<OAuthOptions>((oauth, _) =>
 {
     oauth.ConsentUrl = new Uri("https://app.example.com/oauth/consent");
     oauth.Scope("orders:read", "Read your orders");
     oauth.Scope("orders:write", "Create and change your orders");
     oauth.Resource("https://api.example.com/api");
-}),
+    return oauth;
+}))
 ```
 
 This provider takes the place of the one that the [installed package registers](architecture.md#installed-packages).
@@ -46,7 +47,7 @@ Users sign in on the hostname of their tenant, and the access tokens also work o
 
 ## Configuration
 
-`OAuthOptions` reads the environment before the callback on `OAuthServiceProvider` runs.
+`OAuthOptions` reads the environment before `settings.Change<OAuthOptions>` runs.
 Use `config:show oauth` to inspect the variables with all signing keys hidden.
 The HTTP server requires a signing key, but `oauth:keys` can create the first one before the key checks run.
 If only the next or previous keys remain, restore the active key before rotating it.

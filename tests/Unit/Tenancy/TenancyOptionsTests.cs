@@ -64,8 +64,10 @@ public sealed class TenancyOptionsTests
     {
         var services = new ServiceCollection();
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
-        services.AddSingleton(Application(new() { ["TENANCY_HEADER"] = "X-Tenant", ["TENANCY_CACHE_SECONDS"] = "9" }));
-        new TenancyServiceProvider(static tenancy => tenancy.Header = "X-Customer").Register(services);
+        var settings = Application(new() { ["TENANCY_HEADER"] = "X-Tenant", ["TENANCY_CACHE_SECONDS"] = "9" });
+        settings.Change<TenancyOptions>(static (tenancy, _) => tenancy with { Header = "X-Customer" });
+        services.AddSingleton(settings);
+        new TenancyServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<TenancyOptions>();
         Assert.Equal(("X-Customer", 9d), (options.Header, options.CacheLifetime.TotalSeconds));

@@ -132,19 +132,17 @@ await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDr
     Assert(await sqliteDb.ScalarAsync<DateTimeOffset>($"SELECT created_at FROM aot_items WHERE id = {id}") == stamp, "SQLite DateTimeOffset failed");
     Assert(await sqliteDb.ScalarAsync<DayOfWeek>($"SELECT kind FROM aot_items WHERE id = {id}") == DayOfWeek.Monday, "SQLite Enum failed");
 
-    var oauthProvider = new OAuthServiceProvider(oauth =>
-    {
-        oauth.Issuer = "https://auth.example.test";
-        oauth.ConsentUrl = new Uri("https://auth.example.test/consent");
-        oauth.Scope("orders:read", "Read your orders");
-    });
+    var oauthSettings = new SettingsStore(new Dictionary<string, string>
+        { ["OAUTH_ISSUER"] = "https://auth.example.test", ["OAUTH_CONSENT_URL"] = "https://auth.example.test/consent" });
+    oauthSettings.Change<OAuthOptions>((oauth, _) => { oauth.Scope("orders:read", "Read your orders"); return oauth; });
     using var schema = new StreamReader(typeof(OAuthServiceProvider).Assembly
         .GetManifestResourceStream("Larasharp.Framework.OAuth.Sql.sqlite.migrations.1_create_oauth_tables.sql")!);
     await sqliteDb.ExecuteAsync(SqlQuery.Raw((await schema.ReadToEndAsync()).Split("-- +migrate Down")[0]));
     var oauthServices = new ServiceCollection();
     oauthServices.AddSingleton<TimeProvider>(clock).AddSingleton<IDatabaseConnection>(sqliteDb).AddSingleton<PackageSqlFiles>()
         .AddSingleton<IDatabaseManager>(new DatabaseManager(new Dictionary<string, IDatabaseDriver> { ["sqlite"] = sqliteDriver }, sqliteOptions));
-    oauthProvider.Register(oauthServices);
+    oauthServices.AddSingleton(oauthSettings);
+    new OAuthServiceProvider().Register(oauthServices);
     await using var oauthRoot = oauthServices.BuildServiceProvider();
     await using var oauthScope = oauthRoot.CreateAsyncScope();
     var oauthClients = oauthScope.ServiceProvider.GetRequiredService<IOAuthClients>();

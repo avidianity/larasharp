@@ -92,7 +92,7 @@ public sealed class TenantPipelineTests
 
     private static async Task StartAsync(Action<IApplicationBuilder> middleware)
     {
-        var workspace = await TenancyWorkspace.CreateAsync(environment: TenantOAuthApp.Environment, modules: TenantOAuthApp.Modules()).ConfigureAwait(false);
+        var workspace = await TenantOAuthApp.WorkspaceAsync().ConfigureAwait(false);
         await using var workspaceLifetime = workspace.ConfigureAwait(false);
         await workspace.RunAsync("oauth:install").ConfigureAwait(false);
         await workspace.CreateTenantsAsync("aa").ConfigureAwait(false);

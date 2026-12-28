@@ -9,7 +9,7 @@ public sealed class TenantOAuthSetupTests
     [Fact]
     public async Task InstallWritesTheTenantMigrationAndStoreCommandsNeedATenant()
     {
-        var workspace = await TenancyWorkspace.CreateAsync(null, TenantOAuthApp.Environment, TenantOAuthApp.Modules());
+        var workspace = await TenantOAuthApp.WorkspaceAsync();
         await using var workspaceLifetime = workspace.ConfigureAwait(true);
 
         var output = await workspace.RunAsync("oauth:install");
@@ -32,7 +32,7 @@ public sealed class TenantOAuthSetupTests
     [Fact]
     public async Task ServerExplainsTablesInTheCentralDatabase()
     {
-        var workspace = await TenancyWorkspace.CreateAsync(null, TenantOAuthApp.Environment, TenantOAuthApp.Modules());
+        var workspace = await TenantOAuthApp.WorkspaceAsync();
         await using var workspaceLifetime = workspace.ConfigureAwait(true);
         var folder = Directory.CreateDirectory(workspace.PathOf("database", "migrations", "sqlite"));
         await File.WriteAllTextAsync(Path.Combine(folder.FullName, "20260101000000_create_oauth_tables.sql"), "select 1;", TenancyWorkspace.Token);

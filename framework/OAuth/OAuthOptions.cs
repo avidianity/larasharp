@@ -9,13 +9,16 @@ using Microsoft.AspNetCore.Routing.Patterns;
 namespace Larasharp.Framework.OAuth;
 
 /// <summary>Configures the authorization server: its scopes, resources, lifetimes, and client registration rules.</summary>
-public sealed record OAuthOptions : ISettings<OAuthOptions>
+public sealed record OAuthOptions : ISettingsResolver<OAuthOptions>
 {
     internal const string PrivateKeyName = "OAUTH_PRIVATE_KEY";
     internal const string NextKeyName = "OAUTH_NEXT_KEY";
     internal const string PreviousKeysName = "OAUTH_PREVIOUS_KEYS";
 
     public static string Section => "oauth";
+
+    OAuthOptions ISettingsResolver<OAuthOptions>.Resolve(IServiceProvider services) =>
+        ForApplication(services.GetService<AppOptions>());
 
     public static OAuthOptions Read(Env env)
     {

@@ -233,14 +233,15 @@ The [`Larasharp.OAuth`](oauth.md) package can issue the tokens for an MCP server
 Register the address of the MCP server as a resource, together with the address of its metadata:
 
 ```csharp
-// bootstrap/Providers.cs
-new OAuthServiceProvider(oauth =>
+// bootstrap/Application.cs
+.WithConfig(settings => settings.Change<OAuthOptions>((oauth, _) =>
 {
     oauth.Scope("orders:read", "Read your orders");
     oauth.Resource(
         "https://shop.example.com/mcp/orders",
         metadataUrl: new Uri("https://shop.example.com/.well-known/oauth-protected-resource/mcp/orders"));
-}),
+    return oauth;
+}))
 ```
 
 Then use the `oauth` guard, and name the issuer as the authorization server:

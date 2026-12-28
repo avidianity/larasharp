@@ -6,9 +6,12 @@ using Larasharp.Framework.Tenancy.Databases;
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Settings of the tenancy package. The provider fills them from the <c>TENANCY_*</c> variables first.</summary>
-public sealed record TenancyOptions : ISettings<TenancyOptions>
+public sealed record TenancyOptions : ISettingsResolver<TenancyOptions>
 {
     public static string Section => "tenancy";
+
+    TenancyOptions ISettingsResolver<TenancyOptions>.Resolve(IServiceProvider services) =>
+        TenancyServiceProvider.ResolveOptions(this);
 
     public static TenancyOptions Read(Env env)
     {

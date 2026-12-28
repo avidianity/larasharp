@@ -20,14 +20,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Registers the current tenant, the tenant databases, the request and job handling, and the <c>tenant:*</c> commands.</summary>
-/// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
-public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : IServiceProviderModule, ICommandProvider
+public sealed class TenancyServiceProvider : IServiceProviderModule, ICommandProvider
 {
-    /// <summary>Uses the settings from the environment.</summary>
-    public TenancyServiceProvider()
-        : this(configure: null)
-    {
-    }
+    /// <summary>Identifies this package when registering SQL for a database driver.</summary>
+    public const string Package = TenantSql.Package;
 
     /// <inheritdoc />
     public IReadOnlyList<CommandEntry> Commands { get; } =
@@ -53,7 +49,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(TenancyTelemetry.SourceName);
         services.AddSettings<TenancyOptions>();
-        services.Replace(ServiceDescriptor.Singleton<TenancyOptions>(CreateOptions));
+        services.TryAddSingleton(static _ => new TenancyOptions().Validated());
         services.TryAddSingleton(TimeProvider.System);
         RegisterTenant(services);
         RegisterDatabases(services);
@@ -61,14 +57,8 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
         RegisterCommands(services);
     }
 
-    private TenancyOptions CreateOptions(IServiceProvider provider)
-    {
-        var store = provider.ResolveStore();
-        var settings = store?.Get<TenancyOptions>() ?? new TenancyOptions();
-        var options = settings with { CentralHosts = [.. settings.CentralHosts], SharedHosts = [.. settings.SharedHosts] };
-        configure?.Invoke(options);
-        return options.Validated();
-    }
+    internal static TenancyOptions ResolveOptions(TenancyOptions settings) =>
+        (settings with { CentralHosts = [.. settings.CentralHosts], SharedHosts = [.. settings.SharedHosts] }).Validated();
 
     private static void RegisterTenant(IServiceCollection services)
     {

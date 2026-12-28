@@ -66,7 +66,6 @@ Run it again after you change the driver.
 
 `TenancyOptions` reads the environment for the application, router and control tool.
 Use `settings.Change<TenancyOptions>` in the application to change a value before startup.
-The callback on `TenancyServiceProvider` runs last.
 Run `config:show tenancy` to inspect the variables with the database password hidden.
 
 Set these variables in `.env`:
@@ -91,7 +90,7 @@ Set these variables in `.env`:
 
 On SQLite, `DB_SQLITE_DIR` sets the folder of the SQLite tenant files (`database/tenants` by default); see [SQLite configuration](database.md#sqlite-configuration).
 
-Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })` in `bootstrap/Providers.cs`.
+Override a value in `bootstrap/Application.cs` with `.WithConfig(settings => settings.Change<TenancyOptions>((options, _) => options with { Header = "X-Customer" }))`.
 This provider then takes the place of the one that the package registers.
 
 On PostgreSQL, the database user needs the `CREATEDB` privilege to run `tenant:create`.

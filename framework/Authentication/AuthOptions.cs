@@ -5,9 +5,12 @@ using Larasharp.Framework.Configuration.Contracts;
 namespace Larasharp.Framework.Authentication;
 
 /// <summary>The guard used when the application does not name one.</summary>
-public sealed record AuthOptions(string? Guard = null) : ISettings<AuthOptions>
+public sealed record AuthOptions(string? Guard = null) : ISettingsResolver<AuthOptions>
 {
     public static string Section => "auth";
+
+    AuthOptions ISettingsResolver<AuthOptions>.Resolve(IServiceProvider services) =>
+        Guard is null && services.GetService<DefaultAuthGuard>()?.Name is { } name ? new AuthOptions(name) : this;
 
     public static AuthOptions Read(Env env)
     {

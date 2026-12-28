@@ -28,9 +28,11 @@ internal sealed class TenantOAuthApp : IAsyncDisposable
 
     internal TenancyWebApp Web { get; }
 
-    internal static IServiceProviderModule[] Modules() =>
-    [
-        new OAuthServiceProvider(options =>
+    internal static async Task<TenancyWorkspace> WorkspaceAsync(string? postgres = null, string? environment = null)
+    {
+        var workspace = await TenancyWorkspace.CreateAsync(postgres, Environment + environment,
+            new OAuthServiceProvider(), new McpServiceProvider(), new OrdersModule()).ConfigureAwait(false);
+        workspace.Configure = settings => settings.Change<OAuthOptions>(static (options, _) =>
         {
             options.RequestsPerMinute = 10_000;
             options.RegistrationsPerMinute = 10_000;
@@ -38,14 +40,14 @@ internal sealed class TenantOAuthApp : IAsyncDisposable
             options.Scope("orders:read", "Read your orders");
             options.Resource("https://admin.example.com/api", new Uri("https://admin.example.com/.well-known/oauth-protected-resource/api"));
             options.Resource("https://admin.example.com/mcp/orders");
-        }),
-        new McpServiceProvider(),
-        new OrdersModule(),
-    ];
+            return options;
+        });
+        return workspace;
+    }
 
     internal static async Task<TenantOAuthApp> StartAsync(string? postgres = null, bool isCentral = false, string? environment = null)
     {
-        var workspace = await TenancyWorkspace.CreateAsync(postgres, Environment + environment, Modules()).ConfigureAwait(false);
+        var workspace = await WorkspaceAsync(postgres, environment).ConfigureAwait(false);
         await workspace.RunAsync("oauth:install").ConfigureAwait(false);
         await workspace.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
         var web = await TenancyWebApp.StartAsync(

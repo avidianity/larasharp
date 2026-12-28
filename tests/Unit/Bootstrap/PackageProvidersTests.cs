@@ -28,10 +28,12 @@ public sealed class PackageProvidersTests
     {
         var definition = Define(
             static () => [new TenancyServiceProvider(), new CellsTenancyServiceProvider()],
-            static () => [new First(), new TenancyServiceProvider(static tenancy => tenancy.Header = "X-Customer")]);
+            static () => [new First(), new TenancyServiceProvider()]);
         var services = new ServiceCollection();
         services.AddLogging();
-        FrameworkProviders.Register(services, EventDeferralTests.LocalOptions("APP_INSTANCE=cell-a\nDB_CONNECTION=pgsql\nDB_DATABASE=app"), definition, []);
+        var settings = EventDeferralTests.LocalOptions("APP_INSTANCE=cell-a\nDB_CONNECTION=pgsql\nDB_DATABASE=app");
+        settings.Change<TenancyOptions>(static (tenancy, _) => tenancy with { Header = "X-Customer" });
+        FrameworkProviders.Register(services, settings, definition, []);
 
         using var provider = services.BuildServiceProvider();
         Assert.Equal("X-Customer", provider.GetRequiredService<TenancyOptions>().Header);

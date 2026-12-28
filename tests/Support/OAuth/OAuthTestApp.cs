@@ -128,7 +128,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
     internal static ApplicationDefinition Define(
         Action<OAuthOptions>? configure = null, IServiceProviderModule[]? modules = null, Action<IEndpointRouteBuilder>? routes = null) =>
         ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
-            .WithProviders(() => [new OAuthServiceProvider(options =>
+            .WithConfig(settings => settings.Change<OAuthOptions>((options, _) =>
             {
                 options.RequestsPerMinute = 10_000;
                 options.RegistrationsPerMinute = 10_000;
@@ -137,7 +137,9 @@ internal sealed class OAuthTestApp : IAsyncDisposable
                 options.Resource(Api, new Uri("https://auth.example.com/.well-known/oauth-protected-resource/api"));
                 options.Resource(Files);
                 configure?.Invoke(options);
-            }), .. modules ?? []])
+                return options;
+            }))
+            .WithProviders(() => [new OAuthServiceProvider(), .. modules ?? []])
             .WithRouting(api: web =>
             {
                 web.MapControllers();

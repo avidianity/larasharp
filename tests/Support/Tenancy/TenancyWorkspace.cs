@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
@@ -36,6 +37,8 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     internal string? Postgres => postgres;
 
     internal string Driver => postgres is null ? "sqlite" : "pgsql";
+
+    internal Action<SettingsStore>? Configure { get; set; }
 
     internal IServiceProviderModule[] Modules { get; init; } = [];
 
@@ -117,6 +120,7 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
 
     internal ApplicationDefinition Define(IServiceProviderModule[]? modules = null) =>
         ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
+            .WithConfig(settings => Configure?.Invoke(settings))
             .WithProviders(() => [new TenancyServiceProvider(), new TestTypes(), .. Modules, .. modules ?? []]);
 
     public async ValueTask DisposeAsync()

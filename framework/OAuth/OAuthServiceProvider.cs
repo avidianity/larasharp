@@ -19,39 +19,15 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.OAuth;
 
 /// <summary>Registers the authorization server, the <c>oauth</c> guard, and the <c>oauth:*</c> commands.</summary>
-/// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
-public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : IServiceProviderModule, ICommandProvider
+public sealed class OAuthServiceProvider : IServiceProviderModule, ICommandProvider
 {
-    /// <inheritdoc />
-    public IReadOnlyList<CommandEntry> Commands { get; } =
-    [
-        typeof(OAuthInstallCommand),
-        typeof(OAuthKeysCommand),
-        typeof(OAuthClientCommand),
-        typeof(OAuthClientsCommand),
-        typeof(OAuthRevokeCommand),
-        typeof(OAuthPurgeCommand),
-    ];
-
-    /// <summary>Uses the settings from the environment.</summary>
-    public OAuthServiceProvider()
-        : this(configure: null)
-    {
-    }
-
     /// <inheritdoc />
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSettings<OAuthOptions>();
-        services.Replace(ServiceDescriptor.Singleton<OAuthOptions>(provider =>
-        {
-            var settings = provider.ResolveStore()?.Get<OAuthOptions>() ?? new OAuthOptions();
-            var options = settings.ForApplication(provider.GetService<AppOptions>());
-            configure?.Invoke(options);
-            return options;
-        }));
+        services.TryAddSingleton(provider => new OAuthOptions().ForApplication(provider.GetService<AppOptions>()));
         services.AddSingleton(provider => SigningKeys.Load(provider.GetRequiredService<OAuthOptions>().Validated()));
         services.AddSingleton<OAuthAddresses>();
         services.AddSingleton<AccessTokenIssuer>();
@@ -94,4 +70,15 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
         services.AddScoped<OAuthRevokeCommand>();
         services.AddScoped<OAuthPurgeCommand>();
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<CommandEntry> Commands { get; } =
+    [
+        typeof(OAuthInstallCommand),
+        typeof(OAuthKeysCommand),
+        typeof(OAuthClientCommand),
+        typeof(OAuthClientsCommand),
+        typeof(OAuthRevokeCommand),
+        typeof(OAuthPurgeCommand),
+    ];
 }

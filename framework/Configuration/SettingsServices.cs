@@ -73,7 +73,7 @@ public static class SettingsServices
             var settings = store.Get<T>();
             checkFormat?.Invoke(settings);
         }
-        return services.AddSingleton(provider => Freeze(provider, store).Get<T>())
+        return services.AddSingleton(provider => Resolve<T>(provider, store))
             .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }
 
@@ -89,7 +89,7 @@ public static class SettingsServices
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
-        return services.AddSingleton(provider => Freeze(provider, store).Get<T>())
+        return services.AddSingleton(provider => Resolve<T>(provider, store))
             .AddSingleton(new SettingsCheck(typeof(T), provider => { if (isSelected(provider)) provider.GetRequiredService<T>().Check(provider); }));
     }
 
@@ -202,6 +202,12 @@ public static class SettingsServices
                 ?? throw new InvalidOperationException("SettingsStore is registered with a factory or a type, so the providers cannot read the settings. Register the instance with services.AddSingleton(store) before the other service providers."))
             .Distinct().Take(2).ToArray();
         return stores.Length > 1 ? throw Conflict() : stores.FirstOrDefault();
+    }
+
+    private static T Resolve<T>(IServiceProvider services, SettingsStore store) where T : class, ISettings<T>
+    {
+        var settings = Freeze(services, store).Get<T>();
+        return settings is ISettingsResolver<T> resolved ? resolved.Resolve(services) : settings;
     }
 
     private static SettingsStore Freeze(IServiceProvider services, SettingsStore store)
