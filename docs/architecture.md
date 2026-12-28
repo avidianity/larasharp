@@ -68,7 +68,10 @@ An optional package names its provider with an assembly attribute, and the provi
 
 The class with `[PackageList]` in `bootstrap/Packages.cs` receives the list of these providers when the application compiles.
 `bootstrap/Application.cs` passes it to the host with `.WithPackages(Packages.All)`.
-Nothing scans assemblies at run time, so the list also works with NativeAOT.
+The generated list creates package providers directly.
+The host also scans the application assembly for providers, commands and seeders.
+For Native AOT, the generator preserves constructors of concrete, non-generic implementations accessible from the package list.
+Keep these types internal or public and declare them outside file-local types.
 
 - The providers register in this order: the framework, the installed packages, the application.
 - A package comes after every package that it uses.

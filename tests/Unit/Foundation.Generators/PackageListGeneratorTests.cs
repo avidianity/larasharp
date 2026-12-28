@@ -58,6 +58,34 @@ public sealed class PackageListGeneratorTests
     }
 
     [Fact]
+    public void KeepsDiscoveredConstructorsWithoutRootingUnrelatedClasses()
+    {
+        var source = Marked + """
+            internal sealed class Local : Larasharp.Framework.Foundation.Contracts.IServiceProviderModule
+            {
+                public void Register(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+            }
+            internal abstract class Base : Larasharp.Framework.Foundation.Contracts.IServiceProviderModule
+            {
+                public void Register(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+            }
+            internal sealed class Child : Base;
+            internal sealed class Generic<T> : Base;
+            internal sealed class Other : System.IDisposable
+            {
+                private sealed class Hidden : Base;
+                public void Dispose() { }
+            }
+            """;
+        var generated = Assert.Single(Run(source).Sources);
+        Assert.Contains("typeof(global::Shop.Local)", generated, StringComparison.Ordinal);
+        Assert.Contains("typeof(global::Shop.Child)", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("Shop.Base", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("Shop.Generic", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("Shop.Other", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ApplicationWithoutPackagesGetsAnEmptyList() => Assert.Empty(List(Run(Marked)));
 
     [Fact]
