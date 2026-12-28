@@ -67,7 +67,6 @@ public sealed class ProviderRegistry
         ArgumentNullException.ThrowIfNull(services);
         EnsureOpen(services);
         sealedRegistry = true;
-        FinishRegistration(services);
         var providerSnapshot = providers.ToArray();
         var bootingSnapshot = booting.ToArray();
         var bootedSnapshot = booted.ToArray();
@@ -87,25 +86,6 @@ public sealed class ProviderRegistry
             services.Insert(firstHostedService, descriptor);
         else
             services.Add(descriptor);
-    }
-
-    /// <summary>Runs and removes all pending <see cref="PostRegistration"/> callbacks in registration order.</summary>
-    public static void FinishRegistration(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        List<PostRegistration> callbacks = [];
-        for (var i = services.Count - 1; i >= 0; i--)
-        {
-            if (services[i].ServiceType == typeof(PostRegistration)
-                && services[i].ImplementationInstance is PostRegistration callback)
-            {
-                callbacks.Add(callback);
-                services.RemoveAt(i);
-            }
-        }
-        callbacks.Reverse();
-        foreach (var callback in callbacks)
-            callback.Action(services);
     }
 
     private void EnsureOpen(IServiceCollection services)

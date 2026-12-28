@@ -2,7 +2,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
-using Larasharp.Framework.Foundation;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
@@ -307,7 +306,6 @@ public sealed class DatabaseManagerTests
         services.AddDatabaseDriver<PostgresDatabaseDriver>("custom-pgsql");
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
-        ProviderRegistry.FinishRegistration(services);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
         Assert.IsType<PostgresDatabaseDriver>(provider.GetRequiredKeyedService<IDatabaseDriver>("custom-pgsql"));

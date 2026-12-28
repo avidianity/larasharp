@@ -183,7 +183,6 @@ internal static class TestApplicationRuntime
         foreach (var configure in builder.ServiceConfigurers)
             configure(services);
 
-        ProviderRegistry.FinishRegistration(services);
         fakes.RegisterAll(builder, services, builder.Clock);
     }
 

@@ -5,6 +5,7 @@ using Larasharp.Framework.Queue;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Queue;
+using Larasharp.Tests.Unit.Configuration;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Queue;
@@ -55,9 +56,7 @@ public sealed class LockStartupTests
     }
 
     [Theory]
-    [InlineData("QUEUE_CONNECTION", "database", "DB_PASSWORD")]
     [InlineData("QUEUE_CONNECTION", "redis", "REDIS_CONNECTION")]
-    [InlineData("CACHE_STORE", "database", "DB_PASSWORD")]
     [InlineData("CACHE_STORE", "redis", "REDIS_CONNECTION")]
     public void MissingServerNamesTheSetting(string setting, string value, string missing)
     {
@@ -65,6 +64,18 @@ public sealed class LockStartupTests
         var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName,
             new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = value, [missing] = "", ["DB_CONNECTION"] = "pgsql" }));
         Assert.Contains(missing, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("QUEUE_CONNECTION")]
+    [InlineData("CACHE_STORE")]
+    public async Task MissingDatabasePasswordStopsTheStartup(string setting)
+    {
+        using var fixture = new Fixture();
+        var options = ApplicationOptions.Load(fixture.PathName,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = "database", ["DB_PASSWORD"] = "", ["DB_CONNECTION"] = "pgsql" });
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(options, includePackages: true)).ConfigureAwait(true);
+        Assert.Contains("DB_PASSWORD", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

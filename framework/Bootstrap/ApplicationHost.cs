@@ -1,5 +1,4 @@
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
@@ -88,7 +87,6 @@ public static class ApplicationHost
         else
             builder.Host.UseDefaultServiceProvider(SkipUnusedServices);
         setup.Services?.Invoke(services);
-        ProviderRegistry.FinishRegistration(services);
         HttpServiceProvider.RegisterPreflight(services);
         var app = builder.Build();
         var mapRoutes = definition.MapApiRoutes ?? (static web => web.MapControllers());

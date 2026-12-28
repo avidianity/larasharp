@@ -25,30 +25,29 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
         services.AddSettingsWhen<PostgresSettings>(IsSelected);
 
-        if (!services.IncludesSettings<PostgresSettings>())
-            return;
-        services.AddSingleton(new PostRegistration(OfferDataSource));
-    }
-
-    private static void OfferDataSource(IServiceCollection services)
-    {
-        if (services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
-            return;
-        var configured = services.Settings<DatabaseOptions>().Driver;
-        var currentDefault = services.LastOrDefault(static service => service.ServiceType == typeof(DefaultDatabaseDriver))
-            ?.ImplementationInstance is DefaultDatabaseDriver driver ? driver.Name : null;
-        if ((configured ?? currentDefault) != PostgresConnectionOptions.DriverName)
-            return;
-        if (!IsConfigured(services))
-            return;
-
         // Code that asks for the data source expects the central database, so one that is already there must not win. After the first registration,
         // a package can replace it, and a second registration must not take that back.
+        if (!IsCentral(services) || services.Any(static service => service.ServiceType == typeof(CentralDataSource)))
+            return;
         services.AddSingleton<CentralDataSource>();
-        services.Replace(ServiceDescriptor.Singleton(
-            static provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource));
+        services.Replace(ServiceDescriptor.Singleton(OpenCentral));
     }
 
+    private static NpgsqlDataSource OpenCentral(IServiceProvider provider) =>
+        provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource as NpgsqlDataSource
+        ?? throw new InvalidOperationException(
+            "The central database is not PostgreSQL, because the default driver changed after the PostgreSQL package registered. Select the driver with DB_CONNECTION.");
+
+    /// <summary>The settings are final before the first provider registers. Only a default driver can still change, and an application selects its driver instead.</summary>
+    private static bool IsCentral(IServiceCollection services)
+    {
+        if (!services.IncludesSettings<PostgresSettings>())
+            return false;
+        var fallback = services.LastOrDefault(static service => service.ServiceType == typeof(DefaultDatabaseDriver))?.ImplementationInstance as DefaultDatabaseDriver;
+        return (services.Settings<DatabaseOptions>().Driver ?? fallback?.Name) == PostgresConnectionOptions.DriverName && IsConfigured(services);
+    }
+
+    /// <summary>A wrong value stops the startup in the check of the settings. Commands that need no database still work.</summary>
     private static bool IsConfigured(IServiceCollection services)
     {
         try

@@ -1,8 +1,8 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Foundation;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Xunit;
 
@@ -30,6 +30,7 @@ public sealed class DatabaseSampleAndDataSourceTests
         var env = winner == "acme"
             ? DatabaseSettingsTests.BaseEnv(("DB_PORT", "bad"), ("DB_PASSWORD", "secret"), ("ACME_FILE", ":memory:"))
             : DatabaseSettingsTests.BaseEnv(("DB_PORT", "bad"), ("DB_PASSWORD", "secret"), ("DB_DATABASE", ":memory:"));
+        env["DB_CONNECTION"] = winner;
         var services = new ServiceCollection();
         services.AddLogging();
         var config = new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env));
@@ -42,7 +43,6 @@ public sealed class DatabaseSampleAndDataSourceTests
             (pgPos, () => new PostgresDatabaseServiceProvider().Register(services)),
             (winPos, () =>
             {
-                services.AddSingleton(new DefaultDatabaseDriver(winner));
                 if (winner == "acme")
                     new AcmeDatabaseServiceProvider(canStart: true).Register(services);
             }),
@@ -50,7 +50,6 @@ public sealed class DatabaseSampleAndDataSourceTests
         };
         foreach (var step in actions.OrderBy(static item => item.Order))
             step.Run();
-        ProviderRegistry.FinishRegistration(services);
 
         await using var provider = services.BuildServiceProvider();
         await config.BootAsync(provider, TestContext.Current.CancellationToken);
@@ -87,10 +86,44 @@ public sealed class DatabaseSampleAndDataSourceTests
         new PostgresDatabaseServiceProvider().Register(services);
         if (!appBefore)
             services.AddNpgsqlDataSource("Host=reports");
-        ProviderRegistry.FinishRegistration(services);
 
         await using var provider = services.BuildServiceProvider();
         AssertSingleDataSource(provider, "Host=primary", exact: false);
+    }
+
+    [Fact]
+    public async Task ADefaultDriverThatChangesTooLateGivesAClearError()
+    {
+        var services = CreateSelected(DatabaseSettingsTests.BaseEnv(("DB_HOST", "primary"), ("DB_DATABASE", ":memory:"), ("DB_USERNAME", "app"), ("DB_PASSWORD", "secret")));
+        new SqliteDatabaseServiceProvider().Register(services);
+        services.AddSingleton(new DefaultDatabaseDriver("sqlite"));
+        await using var provider = services.BuildServiceProvider();
+
+        var error = Assert.Throws<InvalidOperationException>(provider.GetRequiredService<NpgsqlDataSource>);
+        Assert.Contains("Select the driver with DB_CONNECTION.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ADataSourceThatTheApplicationReplacesAfterwardsWins()
+    {
+        var services = CreateSelected(DatabaseSettingsTests.BaseEnv(
+            ("DB_CONNECTION", "pgsql"), ("DB_HOST", "primary"), ("DB_DATABASE", "app"), ("DB_USERNAME", "app"), ("DB_PASSWORD", "secret")));
+        await using var reports = NpgsqlDataSource.Create("Host=reports");
+        services.Replace(ServiceDescriptor.Singleton(reports));
+        new PostgresDatabaseServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        AssertSingleDataSource(provider, "Host=reports", exact: true);
+    }
+
+    private static ServiceCollection CreateSelected(Dictionary<string, string> env)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env)).Register(services);
+        new DatabaseServiceProvider().Register(services);
+        new PostgresDatabaseServiceProvider().Register(services);
+        return services;
     }
 
     [Theory]
@@ -128,7 +161,6 @@ public sealed class DatabaseSampleAndDataSourceTests
         new PostgresDatabaseServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
         new AcmeDatabaseServiceProvider(canStart: true).Register(services);
-        ProviderRegistry.FinishRegistration(services);
 
         await using var provider = services.BuildServiceProvider();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => config.BootAsync(provider, token));

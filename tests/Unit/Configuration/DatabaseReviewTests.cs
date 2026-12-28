@@ -1,5 +1,4 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
@@ -47,7 +46,6 @@ public sealed class DatabaseReviewTests
             new AcmeDatabaseServiceProvider(canStart: true).Register(services);
         if (!postgresFirst)
             new PostgresDatabaseServiceProvider().Register(services);
-        ProviderRegistry.FinishRegistration(services);
 
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);
@@ -193,7 +191,7 @@ public sealed class DatabaseReviewTests
         await app.StartAsync(Token);
 
         var atomics = app.Services.GetRequiredService<IAtomicStore>();
-        Assert.IsType<CacheAtomicStore>(atomics);
+        Assert.IsType<MemoryAtomicStore>(atomics);
         Assert.Equal(StoreReach.Process, atomics.Reach);
         Assert.IsType<ArrayCache>(app.Services.GetRequiredKeyedService<ICacheDriver>("array"));
         var queue = app.Services.GetRequiredService<QueueManager>();

@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Foundation;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Larasharp.Framework.Http;
@@ -113,7 +112,6 @@ public sealed class DatabaseStartupFailureTests
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);
-        ProviderRegistry.FinishRegistration(services);
         if (limit is { } time)
             services.PostConfigure<HealthCheckServiceOptions>(options => options.Registrations.Single(static check => check.Name == "database").Timeout = time);
         var provider = services.BuildServiceProvider();
