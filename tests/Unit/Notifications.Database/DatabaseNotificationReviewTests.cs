@@ -7,6 +7,7 @@ using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
+using Larasharp.Tests.Support.Notifications;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Notifications.Database;
@@ -33,7 +34,7 @@ public sealed class DatabaseNotificationReviewTests
         var services = new ServiceCollection();
         services.AddSingleton<IDatabaseManager>(databases);
         services.AddSingleton<PackageSqlFiles>();
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = badFolder).Register(services);
+        new NotificationsInFolder(badFolder).Register(services);
         await using var provider = services.BuildServiceProvider();
         var files = provider.GetRequiredService<PackageSqlFiles>();
 
@@ -53,7 +54,7 @@ public sealed class DatabaseNotificationReviewTests
         await using var dbLifetime = databases.ConfigureAwait(true);
 
         // Registered DatabaseNotificationStore must fail at startup for both central and tenant folders.
-        IServiceProviderModule module = new DatabaseNotificationServiceProvider(options => options.MigrationFolder = folder);
+        IServiceProviderModule module = new NotificationsInFolder(folder);
         var services = new ServiceCollection();
         services.AddSingleton<IDatabaseManager>(databases);
         services.AddSingleton<PackageSqlFiles>();
@@ -76,28 +77,19 @@ public sealed class DatabaseNotificationReviewTests
     }
 
     [Fact]
-    public async Task ConfigureCallbackUpdatesSettingsStoreAndPreservesConflictingStoreCheck()
+    public async Task ChangeInCodeReachesEveryReaderAfterTheEnvironment()
     {
-        // Unfrozen SettingsStore receives the change so every reader sees the same final value.
-        var store = new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal));
+        var store = new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["NOTIFICATIONS_MIGRATION_FOLDER"] = "database",
+        });
+        store.Change<DatabaseNotificationSettings>(static (current, _) => current with { MigrationFolder = $"{current.MigrationFolder}/tenant/migrations" });
         var services = new ServiceCollection();
         services.AddSingleton(store);
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);
-        await using (var provider = services.BuildServiceProvider())
-        {
-            Assert.Equal("database/tenant/migrations", store.Get<DatabaseNotificationSettings>().MigrationFolder);
-            Assert.Equal("database/tenant/migrations", provider.GetRequiredService<DatabaseNotificationSettings>().MigrationFolder);
-        }
-
-        // Conflicting second SettingsStore registered via factory must still throw Conflict.
-        var primary = new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal));
-        var conflicting = new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal));
-        var bad = new ServiceCollection();
-        bad.AddSingleton(primary);
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(bad);
-        bad.AddSingleton<SettingsStore>(_ => conflicting);
-        await using var badProvider = bad.BuildServiceProvider();
-        var error = Assert.Throws<InvalidOperationException>(() => badProvider.GetRequiredService<DatabaseNotificationSettings>());
-        Assert.Contains("different settings", error.Message, StringComparison.Ordinal);
+        new DatabaseNotificationServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        Assert.Equal("database/tenant/migrations", store.Get<DatabaseNotificationSettings>().MigrationFolder);
+        Assert.Equal("database/tenant/migrations", provider.GetRequiredService<DatabaseNotificationSettings>().MigrationFolder);
+        Assert.All(provider.GetServices<PackageSql>(), static sql => Assert.Equal("database/tenant/migrations", sql.MigrationFolder));
     }
 }

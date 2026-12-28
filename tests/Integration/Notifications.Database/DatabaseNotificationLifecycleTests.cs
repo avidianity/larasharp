@@ -2,12 +2,14 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Drivers;
 using Larasharp.Tests.Integration.Cache;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
+using Larasharp.Tests.Support.Notifications;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Xunit;
@@ -31,7 +33,7 @@ public sealed class DatabaseNotificationLifecycleTests
         await using var dbLifetime = databases.ConfigureAwait(true);
 
         // Tenant migration folder writes into database/tenant/migrations/sqlite and does not demand central table.
-        var tenantProvider = BuildServices(databases, options => options.MigrationFolder = "database/tenant/migrations").BuildServiceProvider();
+        var tenantProvider = BuildServices(databases, new NotificationsInFolder(NotificationsInFolder.Tenant)).BuildServiceProvider();
         await using (tenantProvider.ConfigureAwait(true))
         {
             var health = await tenantProvider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true);
@@ -45,7 +47,7 @@ public sealed class DatabaseNotificationLifecycleTests
         }
 
         // Central folder fails health check until published and migrated.
-        var provider = BuildServices(databases, configure: null).BuildServiceProvider();
+        var provider = BuildServices(databases, new DatabaseNotificationServiceProvider()).BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
         Assert.Equal(HealthStatus.Unhealthy, (await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true)).Status);
 
@@ -70,7 +72,7 @@ public sealed class DatabaseNotificationLifecycleTests
             await using var lifetime = central.ConfigureAwait(true);
 
             // 1. Startup without the table fails and names the table and both commands.
-            var services = BuildServices(central.Databases, configure: null);
+            var services = BuildServices(central.Databases, new DatabaseNotificationServiceProvider());
             var provider = services.BuildServiceProvider();
             await using (provider.ConfigureAwait(true))
             {
@@ -116,7 +118,7 @@ public sealed class DatabaseNotificationLifecycleTests
 
                 var limited = new CentralPostgres(login.ConnectionString);
                 await using var limitedLifetime = limited.ConfigureAwait(true);
-                var limitedProvider = BuildServices(limited.Databases, configure: null).BuildServiceProvider();
+                var limitedProvider = BuildServices(limited.Databases, new DatabaseNotificationServiceProvider()).BuildServiceProvider();
                 await using var limitedProviderLifetime = limitedProvider.ConfigureAwait(true);
                 var health = await limitedProvider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true);
                 Assert.Equal(HealthStatus.Healthy, health.Status);
@@ -134,13 +136,13 @@ public sealed class DatabaseNotificationLifecycleTests
             }
         }, Token);
 
-    private static ServiceCollection BuildServices(IDatabaseManager databases, Action<DatabaseNotificationSettings>? configure)
+    private static ServiceCollection BuildServices(IDatabaseManager databases, IServiceProviderModule module)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(databases);
         services.AddSingleton<PackageSqlFiles>();
-        new DatabaseNotificationServiceProvider(configure).Register(services);
+        module.Register(services);
         return services;
     }
 

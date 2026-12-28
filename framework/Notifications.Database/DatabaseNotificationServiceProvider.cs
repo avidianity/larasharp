@@ -12,25 +12,18 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Notifications;
 
 /// <summary>Registers <see cref="DatabaseNotificationStore"/>, its embedded SQL dialects, and its startup table check.</summary>
-/// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
-public sealed class DatabaseNotificationServiceProvider(Action<DatabaseNotificationSettings>? configure) : IServiceProviderModule
+public sealed class DatabaseNotificationServiceProvider : IServiceProviderModule
 {
     internal const string Package = "Larasharp.Notifications.Database";
 
     internal static IReadOnlyList<PackageSql> Files { get; } =
         PackageSql.FindAll(Package, typeof(DatabaseNotificationServiceProvider).Assembly, "Larasharp.Framework.Notifications.Sql");
 
-    /// <summary>Uses the settings from the environment.</summary>
-    public DatabaseNotificationServiceProvider()
-        : this(configure: null)
-    {
-    }
-
     /// <inheritdoc />
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        RegisterSettings(services);
+        services.AddSettings<DatabaseNotificationSettings>();
 
         services.AddSettingsRequirement<DatabaseOptions>(static provider =>
             provider.GetService<INotificationStore>() is DatabaseNotificationStore);
@@ -40,12 +33,10 @@ public sealed class DatabaseNotificationServiceProvider(Action<DatabaseNotificat
             services.AddSingleton(provider =>
             {
                 var settings = provider.GetService<DatabaseNotificationSettings>() ?? new DatabaseNotificationSettings();
-                var raw = settings.MigrationFolder;
-                var isCentral = settings.IsCentralTable;
-                var migrate = isCentral ? "migrate" : "tenant:migrate";
+                var migrate = settings.IsCentralTable ? "migrate" : "tenant:migrate";
                 return files with
                 {
-                    MigrationFolder = raw,
+                    MigrationFolder = settings.MigrationFolder,
                     NextStep = $"Next, run '{migrate}'.",
                     IsRequired = false,
                     MissingTableMessage = $"The table notifications is missing. Run 'larasharp migrations:publish' and 'larasharp {migrate}'.",
@@ -75,53 +66,5 @@ public sealed class DatabaseNotificationServiceProvider(Action<DatabaseNotificat
             return Task.CompletedTask;
         services.GetRequiredService<PackageSqlFiles>().Check(Package);
         return Task.CompletedTask;
-    }
-
-    private void RegisterSettings(IServiceCollection services)
-    {
-        var appliedInStore = false;
-        if (configure is not null && FindStore(services) is { } store)
-        {
-            try
-            {
-                store.Change<DatabaseNotificationSettings>((current, _) =>
-                {
-                    var copy = current with { };
-                    configure(copy);
-                    return copy;
-                });
-                appliedInStore = true;
-            }
-            catch (InvalidOperationException)
-            {
-                // Store was already frozen by ConfigurationServiceProvider; wrap the factory registered by AddSettings below.
-            }
-        }
-
-        services.AddSettings<DatabaseNotificationSettings>();
-        if (configure is null || appliedInStore)
-            return;
-
-        if (services.LastOrDefault(static d => d.ServiceType == typeof(DatabaseNotificationSettings) && !d.IsKeyedService) is { ImplementationFactory: { } inner })
-        {
-            services.Replace(ServiceDescriptor.Singleton<DatabaseNotificationSettings>(provider =>
-            {
-                var copy = (DatabaseNotificationSettings)inner(provider) with { };
-                configure(copy);
-                return copy;
-            }));
-            return;
-        }
-
-        var fallback = new DatabaseNotificationSettings();
-        configure(fallback);
-        services.Replace(ServiceDescriptor.Singleton(fallback));
-    }
-
-    private static SettingsStore? FindStore(IServiceCollection services)
-    {
-        var store = services.LastOrDefault(static d => d.ServiceType == typeof(SettingsStore) && !d.IsKeyedService)?.ImplementationInstance as SettingsStore;
-        var options = services.LastOrDefault(static d => d.ServiceType == typeof(ApplicationOptions) && !d.IsKeyedService)?.ImplementationInstance as ApplicationOptions;
-        return store ?? options?.Settings;
     }
 }

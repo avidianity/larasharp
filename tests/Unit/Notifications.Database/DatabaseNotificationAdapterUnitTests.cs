@@ -8,6 +8,7 @@ using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Drivers;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Database;
+using Larasharp.Tests.Support.Notifications;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
 
@@ -46,7 +47,7 @@ public sealed class DatabaseNotificationAdapterUnitTests
             Assert.Throws<InvalidDataException>(() => (new DatabaseNotificationSettings { MigrationFolder = invalid }).Check(empty));
 
         var services = new ServiceCollection();
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);
+        new NotificationsInFolder(NotificationsInFolder.Tenant).Register(services);
         await using var provider = services.BuildServiceProvider();
         var configured = provider.GetRequiredService<DatabaseNotificationSettings>();
         Assert.Equal("database/tenant/migrations", configured.MigrationFolder);
@@ -165,7 +166,7 @@ public sealed class DatabaseNotificationAdapterUnitTests
         tenantServices.AddLogging();
         tenantServices.AddSingleton<IDatabaseManager>(databases);
         tenantServices.AddSingleton<PackageSqlFiles>();
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(tenantServices);
+        new NotificationsInFolder(NotificationsInFolder.Tenant).Register(tenantServices);
         await using (var services = tenantServices.BuildServiceProvider())
         {
             var result = await services.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token);

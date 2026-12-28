@@ -13,10 +13,10 @@ public sealed record DatabaseNotificationSettings : ISettings<DatabaseNotificati
     public static string Section => "notifications_database";
 
     /// <summary>
-    /// Gets or sets the migration folder relative to the application root, without the driver name.
+    /// Gets the migration folder relative to the application root, without the driver name.
     /// Set this to <c>database/tenant/migrations</c> when notifications live in tenant databases.
     /// </summary>
-    public string MigrationFolder { get; set; } = CentralFolder;
+    public string MigrationFolder { get; init; } = CentralFolder;
 
     /// <summary>Gets the normalized relative migration folder.</summary>
     internal string NormalizedMigrationFolder => Normalize(MigrationFolder);

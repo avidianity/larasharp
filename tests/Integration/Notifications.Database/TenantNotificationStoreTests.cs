@@ -8,6 +8,7 @@ using Larasharp.Framework.Queue;
 using Larasharp.Tests.Integration.Tenancy;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
 using Larasharp.Tests.Support.Tenancy;
+using Larasharp.Tests.Support.Notifications;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Notifications.Database;
@@ -66,7 +67,7 @@ public sealed class TenantNotificationStoreTests
                 Assert.Equal(idA, item.Id);
                 Assert.Null(item.ReadAt);
             }).ConfigureAwait(true);
-        }, new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations")).ConfigureAwait(true);
+        }, new NotificationsInFolder(NotificationsInFolder.Tenant)).ConfigureAwait(true);
     });
 
     [DatabaseTheory, EveryQueue]
@@ -164,11 +165,20 @@ public sealed class TenantNotificationStoreTests
                     var saved = Assert.Single(await store.ListAsync("user-1", unreadOnly: true, Token).ConfigureAwait(true));
                     Assert.Equal("after-fix", saved.Data);
                 }).ConfigureAwait(true);
-            }, new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations")).ConfigureAwait(true);
+
+                // The table exists only in the tenant databases now, and the tenant commands cannot create the central one.
+                var central = services.GetRequiredService<IDatabaseManager>().CentralConnection();
+                await central.ExecuteAsync(SqlQuery.Raw(driver == "pgsql" ? "drop table framework.notifications" : "drop table notifications"), Token).ConfigureAwait(true);
+                var error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
+                    services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token)).ConfigureAwait(true);
+                Assert.Contains("NOTIFICATIONS_MIGRATION_FOLDER=database/migrations", error.Message, StringComparison.Ordinal);
+                Assert.Contains("'larasharp migrate'", error.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain("tenant:migrate", error.Message, StringComparison.Ordinal);
+            }, new NotificationsInFolder(NotificationsInFolder.Tenant)).ConfigureAwait(true);
         });
 
     private static void ConfigureTenantNotifications(IServiceCollection services) =>
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);
+        new NotificationsInFolder(NotificationsInFolder.Tenant).Register(services);
 
     private static async Task MigrateTenantsAsync(IServiceProvider services, string driver, params string[] codes)
     {

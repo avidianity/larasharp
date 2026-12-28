@@ -16,6 +16,10 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         "The table notifications is missing in the tenant database. " +
         "Set NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations, then run 'larasharp migrations:publish' and 'larasharp tenant:migrate'.";
 
+    private const string CentralSetupMessage =
+        "The table notifications is missing in the central database, and NOTIFICATIONS_MIGRATION_FOLDER names a folder for tenants. " +
+        "Save inside a tenant, or set NOTIFICATIONS_MIGRATION_FOLDER=database/migrations and run 'larasharp migrations:publish' and 'larasharp migrate'.";
+
     private readonly PackageSqlFiles files;
     private readonly IDatabaseManager databases;
     private readonly DatabaseNotificationSettings settings;
@@ -136,15 +140,15 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         {
             return await work(sql).ConfigureAwait(false);
         }
-        catch (CommandFailedException error) when (IsUnconfiguredTenantMissingTable(connection, error))
+        catch (CommandFailedException error) when (IsMissingInOtherDatabase(connection, error))
         {
-            throw new CommandFailedException(TenantSetupMessage, error.InnerException ?? error);
+            throw new CommandFailedException(settings.IsCentralTable ? TenantSetupMessage : CentralSetupMessage, error.InnerException);
         }
     }
 
-    private bool IsUnconfiguredTenantMissingTable(IDatabaseConnection connection, CommandFailedException error) =>
-        settings.IsCentralTable
-        && !ReferenceEquals(connection, databases.CentralConnection())
+    /// <summary>The commands of the package files help only when the folder belongs to the database that misses the table.</summary>
+    private bool IsMissingInOtherDatabase(IDatabaseConnection connection, CommandFailedException error) =>
+        settings.IsCentralTable != ReferenceEquals(connection, databases.CentralConnection())
         && error.InnerException is DbException dbError
         && connection.Driver.IsMissingTable(dbError);
 
