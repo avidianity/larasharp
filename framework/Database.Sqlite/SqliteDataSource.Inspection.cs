@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Connections;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Microsoft.Data.Sqlite;
@@ -7,6 +8,8 @@ namespace Larasharp.Framework.Database;
 
 public sealed partial class SqliteDataSource : IDeferredDatabase
 {
+    private string? ModeSource { get; init; }
+
     string? IDeferredDatabase.WriteProblem
     {
         get
@@ -20,12 +23,51 @@ public sealed partial class SqliteDataSource : IDeferredDatabase
                 return "The database directory does not exist.";
             if (File.GetAttributes(parent).HasFlag(FileAttributes.ReadOnly))
                 return "The database directory is not writable.";
-            return Directory.Exists(path) || (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
-                ? "The database file is not writable." : null;
+            try
+            {
+                var attributes = ExistingAttributes(path);
+                return attributes?.HasFlag(FileAttributes.ReadOnly) == true ? "The database file is not writable." : null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return "The database file is inaccessible.";
+            }
         }
     }
 
-    bool IDeferredDatabase.Exists => DatabaseFileExists;
+    private static FileAttributes? ExistingAttributes(string path)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if (attributes.HasFlag(FileAttributes.Directory))
+                throw new UnauthorizedAccessException("The database path is a directory.");
+            return attributes;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    bool IDeferredDatabase.Exists
+    {
+        get
+        {
+            if (settings.FilePath is not { } path || ExistingAttributes(path) is not null)
+                return true;
+            // A pooled connection can still write to the unlinked file.
+            lock (journalGate)
+            {
+                if (ExistingAttributes(path) is not null)
+                    return true;
+                ClearPool();
+                Volatile.Write(ref permissionsApplied, false);
+                Volatile.Write(ref journalInitialized, 0);
+                return false;
+            }
+        }
+    }
 
     bool IDeferredDatabase.IsMissingTable(DbException exception) => SqliteDatabaseDriver.MissingTable(exception);
 
@@ -39,10 +81,11 @@ public sealed partial class SqliteDataSource : IDeferredDatabase
             Mode = forReading || settings.IsReadOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
             Pooling = false,
         };
-        var connection = new SqliteConnection(builder.ConnectionString);
+        var connection = new SqliteDriverConnection(builder.ConnectionString);
         try
         {
             connection.Open();
+            ApplyPerConnectionPragmas(connection);
             return connection;
         }
         catch

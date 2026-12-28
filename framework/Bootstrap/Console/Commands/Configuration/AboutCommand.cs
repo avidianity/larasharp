@@ -66,12 +66,12 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         var drivers = Drivers(options, guard, database, display, telemetry);
         if (!readsState)
             return (Unknown, drivers);
-        return (await ReadStateAsync(host.Services, options.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), drivers);
+        return (await ReadStateAsync(host.Services, options.Get<AppOptions>().MaintenanceDriver, error, cancellationToken).ConfigureAwait(false), drivers);
     }
 
     /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure of the store means that the state is unknown.")]
-    private static async Task<string> ReadStateAsync(IServiceProvider services, string store, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<string> ReadStateAsync(IServiceProvider services, string driver, TextWriter error, CancellationToken cancellationToken)
     {
         string reason;
         try
@@ -83,10 +83,15 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         catch (Exception failure) when (failure is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
         {
             Trace.TraceError("The maintenance state could not be read: {0}", failure);
-            reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
+            reason = failure switch
+            {
+                TimeoutException => "did not answer in time",
+                UnauthorizedAccessException => "is inaccessible. Check file and directory permissions",
+                _ => "could not be read",
+            };
         }
 
-        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{services.DriverDisplay()("CACHE_STORE", store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The maintenance state is unknown, because the maintenance driver '{services.DriverDisplay()("MAINTENANCE_DRIVER", driver)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return Unknown;
     }
 

@@ -111,10 +111,48 @@ public sealed class SqliteCacheTests
         Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8"], counts.Order(StringComparer.Ordinal));
     }
 
-    private static async Task WithCacheAsync(TempWorkspace? workspace, Func<DatabaseCache, Task> test)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletedStorageIsRecreatedByTheNextWriter(bool readFirst)
+    {
+        using var workspace = new TempWorkspace();
+        var path = workspace.PathOf("app.cache.sqlite");
+        await WithCacheAsync(workspace, async cache =>
+        {
+            var put = new CacheOperation("data:test", "key", CacheVerb.Put, "old", TimeSpan.FromMinutes(1));
+            var get = new CacheOperation("data:test", "key", CacheVerb.Get);
+            await cache.ExecuteAsync(put, Token).ConfigureAwait(true);
+            File.Delete(path);
+            if (readFirst)
+                Assert.Null(await cache.ExecuteAsync(get, Token).ConfigureAwait(true));
+            await cache.ExecuteAsync(put with { Value = "new" }, Token).ConfigureAwait(true);
+            Assert.True(File.Exists(path));
+            Assert.Equal("new", (await cache.ExecuteAsync(get, Token).ConfigureAwait(true))?.Value);
+        });
+    }
+
+    [Fact]
+    public async Task ExistingDatabaseWaitsForTheConfiguredBusyTimeout()
+    {
+        using var workspace = new TempWorkspace();
+        await WithCacheAsync(workspace, async cache =>
+        {
+            await cache.ExecuteAsync(new("data:test", "key", CacheVerb.Put, "value", TimeSpan.FromMinutes(1)), Token).ConfigureAwait(true);
+            using var holder = new SqliteConnection($"Data Source={workspace.PathOf("app.cache.sqlite")};Pooling=False");
+            await holder.OpenAsync(Token).ConfigureAwait(true);
+            using var transaction = await holder.BeginTransactionAsync(Token).ConfigureAwait(true);
+            var forget = Task.Run(() => cache.ExecuteAsync(new("data:test", "key", CacheVerb.Forget), Token), Token);
+            await Task.Delay(TimeSpan.FromMilliseconds(2500), Token).ConfigureAwait(true);
+            await transaction.RollbackAsync(Token).ConfigureAwait(true);
+            Assert.NotNull(await forget.ConfigureAwait(true));
+        }, 5000);
+    }
+
+    private static async Task WithCacheAsync(TempWorkspace? workspace, Func<DatabaseCache, Task> test, int? busy = null)
     {
         var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
-            new SqliteConnectionOptions("default", workspace?.PathOf("app.sqlite") ?? ":memory:"));
+            new SqliteConnectionOptions("default", workspace?.PathOf("app.sqlite") ?? ":memory:") { BusyTimeoutMilliseconds = busy });
         await using var managerLifetime = manager.ConfigureAwait(true);
         var files = new PackageSqlFiles(manager, PackageSql.FindAll(DatabaseCacheServiceProvider.Package, typeof(DatabaseCache).Assembly, "Larasharp.Framework.Cache.Sql"));
         await using var filesLifetime = files.ConfigureAwait(true);

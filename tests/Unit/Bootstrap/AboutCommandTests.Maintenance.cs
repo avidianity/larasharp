@@ -68,4 +68,89 @@ public sealed partial class AboutCommandTests
         Assert.False(await mode.IsActiveAsync(TestContext.Current.CancellationToken));
         Assert.Equal((false, false), (probe.IsBooted, probe.IsStarted));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InaccessibleStorageDoesNotLookLikeAnEmptyStore(bool database)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var folder = workspace.CreateSubdirectory("private");
+        WriteEnv(("DB_CONNECTION", "sqlite"), ("DB_DATABASE", Path.Combine(folder.FullName, "app.sqlite")),
+            ("CACHE_STORE", "database"), ("MAINTENANCE_DRIVER", database ? "cache" : "file"));
+        if (!database)
+            folder = workspace.CreateSubdirectory("storage/framework");
+        var probe = new StartProbe(static _ => { });
+        Assert.Equal(0, (await RunAsync(probe, "down")).Exit);
+        var original = folder.UnixFileMode;
+        try
+        {
+            folder.UnixFileMode = UnixFileMode.None;
+            var report = await RunStreamsAsync(probe, "about");
+            var up = await RunStreamsAsync(probe, "up");
+            Assert.Contains("maintenance: unknown", report.Output, StringComparison.Ordinal);
+            Assert.Contains("inaccessible", report.Error, StringComparison.Ordinal);
+            Assert.Equal(1, up.Exit);
+            Assert.Contains("inaccessible", up.Error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.UnixFileMode = original;
+        }
+        Assert.Contains("maintenance: down", (await RunAsync(probe, "about")).Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedRegistrationPreservesKnownMaintenanceAndWarns(bool custom)
+    {
+        WriteEnv();
+        var mode = new FileMaintenanceMode(custom ? workspace.CreateSubdirectory("custom").FullName : workspace.FullName);
+        var probe = new StartProbe(services =>
+        {
+            if (custom)
+                services.AddSingleton<IMaintenanceMode>(mode);
+            throw new InvalidOperationException("secret");
+        });
+        foreach (var command in new[] { "down", "up" })
+        {
+            var result = await RunStreamsAsync(probe, command);
+            Assert.Equal(0, result.Exit);
+            Assert.Equal(command == "down", await mode.IsActiveAsync(TestContext.Current.CancellationToken));
+            Assert.Contains("registration failed", result.Error, StringComparison.Ordinal);
+            Assert.Contains("maintenance mode changed", result.Error, StringComparison.Ordinal);
+            Assert.DoesNotContain("secret", result.Error, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task AboutNamesTheBrokenMaintenanceDriver()
+    {
+        WriteEnv(("MAINTENANCE_DRIVER", "custom"));
+        var probe = new StartProbe(services => services.AddKeyedSingleton<IMaintenanceMode>("custom",
+            static (_, _) => throw new IOException("secret")));
+        var result = await RunStreamsAsync(probe, "about");
+        Assert.Contains("maintenance: unknown", result.Output, StringComparison.Ordinal);
+        Assert.Contains("maintenance driver 'custom'", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("cache store", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConfiguredCacheStillWorksAfterRegistrationFails()
+    {
+        WriteEnv(("DB_CONNECTION", "sqlite"), ("DB_DATABASE", Path.Combine(workspace.FullName, "app.sqlite")),
+            ("CACHE_STORE", "database"), ("MAINTENANCE_DRIVER", "cache"));
+        var broken = new StartProbe(static _ => throw new InvalidOperationException("broken registration"));
+        var normal = new StartProbe(static _ => { });
+        foreach (var command in new[] { "down", "up" })
+        {
+            var result = await RunStreamsAsync(broken, command);
+            Assert.True(result.Exit == 0, result.Error);
+            Assert.Contains("registration failed", result.Error, StringComparison.Ordinal);
+            Assert.Contains("maintenance: " + command, (await RunAsync(normal, "about")).Output, StringComparison.Ordinal);
+        }
+    }
 }

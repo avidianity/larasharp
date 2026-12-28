@@ -316,7 +316,7 @@ public sealed class RuntimeTests : IDisposable
         using var result = JsonDocument.Parse(output);
         Assert.Equal("unknown", result.RootElement.GetProperty("environment").GetProperty("maintenance").GetString());
         // Redis reports a closed port at once or only after its own time limit.
-        Assert.Matches($"^The maintenance state is unknown, because the cache store '{store}' (could not be read|did not answer in time)\\.$", error.Trim());
+        Assert.Matches("^The maintenance state is unknown, because the maintenance driver 'cache' (could not be read|did not answer in time)\\.$", error.Trim());
     }
 
     [Fact]

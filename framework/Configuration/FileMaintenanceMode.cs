@@ -20,14 +20,20 @@ public sealed class FileMaintenanceMode : IMaintenanceMode, ISingleServerOnly
     public ValueTask<bool> IsActiveAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(File.Exists(filePath));
+        try
+        {
+            _ = File.GetAttributes(filePath);
+            return ValueTask.FromResult(true);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return ValueTask.FromResult(false);
+        }
     }
 
     public async ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!File.Exists(filePath))
-            return null;
         try
         {
             var bytes = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
@@ -54,8 +60,14 @@ public sealed class FileMaintenanceMode : IMaintenanceMode, ISingleServerOnly
     public Task DeactivateAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (File.Exists(filePath))
+        try
+        {
             File.Delete(filePath);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // No maintenance marker has been written yet.
+        }
         return Task.CompletedTask;
     }
 }

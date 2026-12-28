@@ -2,55 +2,60 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.IO;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
 internal abstract class MaintenanceCommand(string root) : RuntimeCommand
 {
-    protected async Task ChangeAsync(Func<IMaintenanceMode, CancellationToken, Task> change, CancellationToken cancellationToken)
+    public sealed override Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
+        HandleAsync(arguments, new ConsoleOutput(output), cancellationToken);
+
+    internal abstract override Task HandleAsync(Arguments arguments, ConsoleOutput output, CancellationToken cancellationToken);
+
+    protected async Task ChangeAsync(Func<IMaintenanceMode, CancellationToken, Task> change, TextWriter error, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        using var host = BuildHost(options);
+        var recovering = false;
+        using var host = ConsoleHost.Build(Definition, root, options, Declaration, () => recovering = true);
         var scope = host.Services.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var mode = scope.ServiceProvider.GetRequiredService<IMaintenanceMode>();
-        if (mode is not CacheMaintenanceMode cache)
+        try
         {
-            await change(mode, cancellationToken).ConfigureAwait(false);
-            return;
+            if (mode is CacheMaintenanceMode cache)
+                await ChangeCacheAsync(host, options, cache, change, recovering, cancellationToken).ConfigureAwait(false);
+            else
+                await change(mode, cancellationToken).ConfigureAwait(false);
         }
+        catch (UnauthorizedAccessException)
+        {
+            throw SettingsError.Of("Maintenance storage", "is inaccessible. Check file and directory permissions.");
+        }
+        if (recovering)
+            await error.WriteLineAsync("Application registration failed, but maintenance mode changed using the available registrations.".AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task ChangeCacheAsync(IHost host, SettingsStore options, CacheMaintenanceMode cache,
+        Func<IMaintenanceMode, CancellationToken, Task> change, bool recovering, CancellationToken cancellationToken)
+    {
         // A sample can identify the driver, but must never authorize a shared write.
         if (options.FileName == Path.GetFileName(SettingsStore.SamplePath(root)))
             _ = Definition.LoadConfiguration(root);
 
-        // Cache providers may need their boot phase before they can accept writes.
-        await host.StartAsync(cancellationToken).ConfigureAwait(false);
+        // A failed registration leaves an incomplete host. Use the available services without starting it.
+        if (!recovering)
+            await host.StartAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureSharedCacheMaintenance(cache, options.Get<AppOptions>().MultiServer);
-            await change(mode, cancellationToken).ConfigureAwait(false);
+            await change(cache, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-    }
-
-    private IHost BuildHost(SettingsStore options)
-    {
-        try
-        {
-            return ConsoleHost.Build(Definition, root, options, Declaration);
-        }
-        catch (Exception error) when (error is not (OutOfMemoryException or OperationCanceledException))
-        {
-            // The built-in file driver still works when an application provider cannot register.
-            var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = root });
-            new ConfigurationServiceProvider(options).Register(builder.Services);
-            if (!builder.Services.DriverNames<IMaintenanceMode>().Contains(options.Get<AppOptions>().MaintenanceDriver, StringComparer.Ordinal))
-                throw;
-            return builder.Build();
+            if (!recovering)
+                await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
 

@@ -108,7 +108,7 @@ public sealed partial class AboutCommandTests : IDisposable
             var (exit, output, error) = await RunStreamsAsync(probe, "about", command);
             Assert.Equal(0, exit);
             Assert.Contains(state, output, StringComparison.Ordinal);
-            Assert.Equal($"The maintenance state is unknown, because the cache store 'shared' {reason}.", error.Trim());
+            Assert.Equal($"The maintenance state is unknown, because the maintenance driver 'cache' {reason}.", error.Trim());
         }
 
         var (_, _, quiet) = await RunStreamsAsync(probe, "about", "--only=drivers");
@@ -125,7 +125,7 @@ public sealed partial class AboutCommandTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains("maintenance: unknown", output, StringComparison.Ordinal);
-        Assert.Equal("The maintenance state is unknown, because the cache store 'shared' could not be read.", error.Trim());
+        Assert.Equal("The maintenance state is unknown, because the maintenance driver 'cache' could not be read.", error.Trim());
     }
 
     [Fact]

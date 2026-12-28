@@ -12,7 +12,7 @@ public sealed partial class SqliteDataSource : DbDataSource
     private readonly SqliteConnectionSettings settings;
     private readonly Lock journalGate = new();
     private readonly SqliteConnection? memorySentinel;
-    private string? modeSource;
+    private bool permissionsApplied;
     private int journalInitialized;
     private int disposed;
 
@@ -33,7 +33,7 @@ public sealed partial class SqliteDataSource : DbDataSource
     {
         var resolved = SqliteConnectionSettings.Resolve(options);
         if (resolved.FilePath is not null)
-            return new SqliteDataSource(resolved, memorySentinel: null) { modeSource = options.ModeSource };
+            return new SqliteDataSource(resolved, memorySentinel: null) { ModeSource = options.ModeSource };
 
         var sentinel = new SqliteConnection(resolved.ConnectionString);
         try
@@ -156,14 +156,14 @@ public sealed partial class SqliteDataSource : DbDataSource
     internal void EnsureReadable()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        if (!OperatingSystem.IsWindows() && Volatile.Read(ref modeSource) is { } source && settings.FilePath is { } path)
+        if (!OperatingSystem.IsWindows() && ModeSource is { } source && !Volatile.Read(ref permissionsApplied) && settings.FilePath is { } path)
         {
             lock (journalGate)
             {
-                if (modeSource is not null)
+                if (!permissionsApplied)
                 {
                     MatchPermissions(source, path);
-                    modeSource = null;
+                    Volatile.Write(ref permissionsApplied, true);
                 }
             }
         }

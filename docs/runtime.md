@@ -26,14 +26,19 @@ The loader takes each value of the file as it is written, and does not expand va
   It fails on a wrong setting with the same error as the server, but boots no provider and starts no worker.
   It opens no connection, except with `MAINTENANCE_DRIVER=cache`: then it reads the maintenance state from the cache store.
   A missing PostgreSQL cache table, SQLite cache file or SQLite cache table reports `maintenance: up` without creating storage.
-  A store that fails, or does not answer within 5 seconds, gives `maintenance: unknown`, and the reason goes to standard error.
+  If the maintenance driver fails or takes longer than 5 seconds, the command reports `maintenance: unknown`.
+  Standard error names the selected maintenance driver and gives the reason.
+  An inaccessible directory leaves the state unknown even when the maintenance file might be absent.
   The exit code stays `0`.
   A running server treats such a failure differently: it keeps the last known state, or serves requests when it knows none.
   Standard output holds only the result, so `--json` stays valid JSON; logs go to standard error.
 - `config:show [key]` identifies the selected file, lists parsed settings (optionally filtered by section or prefix) and masks secrets.
 - `env:encrypt` and `env:decrypt` encrypt and restore `.env` files with authenticated AES-256-GCM; see [configuration](configuration.md).
 - `down` and `up` toggle maintenance mode (backed by `MAINTENANCE_DRIVER=file` or `cache`) with optional secret bypass, `Retry-After`, and path exclusions.
-  Both commands resolve `IMaintenanceMode` and start the host only for `CacheMaintenanceMode`.
+  Both commands resolve `IMaintenanceMode` and normally start the host only for `CacheMaintenanceMode`.
+  If application registration fails, they use the services already registered without starting the host.
+  They warn on standard error after a successful change.
+  If they cannot access maintenance storage, they fail.
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.
   An array cache lives only in its own process.

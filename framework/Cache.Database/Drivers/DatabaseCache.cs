@@ -27,8 +27,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         {
             if (storage.WriteProblem is { } reason)
                 return HealthCheckResult.Unhealthy(reason);
-            if (storage.Exists)
-                await ExecuteAsync(new CacheOperation("data:health", "probe", CacheVerb.Get), cancellationToken).ConfigureAwait(false);
+            await ExecuteAsync(new CacheOperation("data:health", "probe", CacheVerb.Get), cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy();
         }
         var problem = await CheckSchemaAsync(cancellationToken).ConfigureAwait(false);
@@ -45,8 +44,16 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     private static InvalidDataException SchemaError(string problem) =>
         SettingsError.Of("The table", problem);
 
+    private bool StorageExists()
+    {
+        if (database.Storage?.Exists != false)
+            return true;
+        ready = false;
+        return false;
+    }
+
     private Task<string?> ProblemAsync(CancellationToken token) =>
-        ready ? Task.FromResult<string?>(null) : CheckSchemaAsync(token);
+        StorageExists() && ready ? Task.FromResult<string?>(null) : CheckSchemaAsync(token);
 
     private async Task<string?> CheckSchemaAsync(CancellationToken token)
     {
@@ -61,7 +68,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         cancellationToken.ThrowIfCancellationRequested();
         if (database.Storage is null)
             await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        else if (!database.Storage.Exists)
+        else if (!StorageExists())
             return 0;
         return await PruneTableAsync("prune", cancellationToken).ConfigureAwait(false)
             + await PruneTableAsync("lock_prune", cancellationToken).ConfigureAwait(false);
@@ -87,9 +94,9 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         ArgumentNullException.ThrowIfNull(operation);
         operation.Validate();
         cancellationToken.ThrowIfCancellationRequested();
-        if (database.Storage is { } storage && !CanInsert(operation))
+        if (database.Storage is not null && !CanInsert(operation))
         {
-            if (!storage.Exists)
+            if (!StorageExists())
                 return null;
         }
         else if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)

@@ -466,6 +466,9 @@ Handle an unknown maintenance state when the store cannot be read.
 If you override `IMaintenanceMode`, `about`, `down` and `up` now use your registration even with `MAINTENANCE_DRIVER=file`.
 Make the implementation available during registration.
 Only cache-backed `down` and `up` start the host.
+If registration fails, these commands use the available registrations without starting the host and warn after a successful change.
+Update scripts that parse `about` errors to expect the maintenance driver name instead of the cache store name.
+Inaccessible maintenance storage now gives `maintenance: unknown` and prevents `up` from reporting success.
 Use `config:show` for masked diagnostics even when application settings are invalid.
 
 Treat unexpected command failures as exit code 1.
