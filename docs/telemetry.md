@@ -67,7 +67,8 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 `JobPayload` carries optional W3C `TraceParent` and `TraceState` properties that serialize only when present for backward compatibility with older payloads.
 When a job is packaged and pushed onto a connection, `QueueManager` starts a `Producer` span on `Larasharp.Queue` and records the active W3C trace context on the payload.
 When a worker or sync driver runs the job, `JobRunner` parses `TraceParent` and `TraceState` with `ActivityContext.TryParse` and starts a `Consumer` span parented to the dispatch context so distributed traces stay linked across asynchronous queue boundaries.
-A job without a trace parent and a scheduled task each start a new root trace instead of inheriting the outer worker or scheduler command span.
+The commands `serve`, `queue:work` and `schedule:work` record command metrics without opening a span for the entire run.
+A job without a trace parent and a scheduled task each start a new root trace.
 A job dispatched by a scheduled task continues the trace of that task.
 
 ## Customizing telemetry

@@ -17,7 +17,9 @@ public static class ConsoleTelemetry
     {
         ArgumentNullException.ThrowIfNull(run);
         var started = Stopwatch.GetTimestamp();
-        using var activity = TraceSource.StartActivity($"console.command {commandName}", ActivityKind.Internal);
+        using var activity = commandName is "serve" or "queue:work" or "schedule:work"
+            ? null
+            : TraceSource.StartActivity($"console.command {commandName}", ActivityKind.Internal);
         activity?.SetTag("console.command", commandName);
         var tags = new TagList { { "console.command", commandName } };
         try

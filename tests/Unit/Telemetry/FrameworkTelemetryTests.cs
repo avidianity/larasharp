@@ -329,6 +329,23 @@ public sealed class FrameworkTelemetryTests
         Assert.Contains(capture.Activities, a => a.DisplayName == "filesystem.exists" && a.Status == ActivityStatusCode.Error);
     }
 
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("queue:work")]
+    [InlineData("schedule:work")]
+    public async Task LongRunningCommandsKeepMetricsWithoutAnOuterSpan(string name)
+    {
+        using var capture = new TelemetryCapture(ConsoleTelemetry.SourceName);
+        var registry = new CommandRegistry();
+        registry.Register(name, "Run until stopped.", _ => Task.FromResult(CommandExitCodes.Success));
+
+        var result = await registry.CallAsync(name, cancellationToken: Token);
+
+        Assert.Equal(CommandExitCodes.Success, result.ExitCode);
+        Assert.DoesNotContain(capture.Activities, activity => activity.DisplayName == $"console.command {name}");
+        Assert.True(capture.SumLong("console.commands.executed", "console.command", name) >= 1);
+    }
+
     [Fact]
     public async Task ConsoleRecordsRegistryAndRunnerExecutionsAndFailures()
     {
