@@ -30,8 +30,8 @@ internal record struct PackageListClass(string Namespace, string Name, ClassPosi
         foreach (var type in discovered)
             source.Append("    [").Append(analysis).Append("DynamicDependency(")
                 .Append(analysis).Append("DynamicallyAccessedMemberTypes.PublicConstructors | ")
-                .Append(analysis).Append("DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(")
-                .Append(type).Append("))]\n");
+                .Append(analysis).Append("DynamicallyAccessedMemberTypes.NonPublicConstructors, ")
+                .Append(type).Append(")]\n");
         source.Append("    internal static global::Larasharp.Framework.Foundation.Contracts.IServiceProviderModule[] All() =>\n    [\n");
         foreach (var provider in providers)
             source.Append("        new ").Append(provider).Append("(),\n");

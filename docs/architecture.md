@@ -70,8 +70,13 @@ The class with `[PackageList]` in `bootstrap/Packages.cs` receives the list of t
 `bootstrap/Application.cs` passes it to the host with `.WithPackages(Packages.All)`.
 The generated list creates package providers directly.
 The host also scans the application assembly for providers, commands and seeders.
-For Native AOT, the generator preserves constructors of concrete, non-generic implementations accessible from the package list.
-Keep these types internal or public and declare them outside file-local types.
+For Native AOT, the generator preserves constructors of application providers, commands, seeders, jobs, listeners, events, notifications, broadcast channels, policies, controllers and validators.
+This includes internal classes and private nested classes.
+Declare these classes in application source outside generic and file-local types.
+Discovery cannot construct open generic types.
+The generator cannot inspect types emitted by other source generators or preserve arbitrary application payloads for JSON serialization.
+Register JSON metadata separately for those payloads.
+Preserving a controller constructor does not make MVC actions compatible with Native AOT.
 
 - The providers register in this order: the framework, the installed packages, the application.
 - A package comes after every package that it uses.

@@ -62,6 +62,8 @@ python3 -B tools/verify_cells.py
 Run `python3 -B tools/verify_aot.py --timeout 1200` for trimming.
 Add `--native-aot` to publish the starter and the module checks with Native AOT.
 Both runs exercise SQLite migrations, application and package commands, and the structured 404 response from the HTTP server.
+The verifier counts every IL warning in the starter publish separately from the module smoke test.
+It rebuilds shared projects in a separate directory so the module build cannot hide warnings.
 The starter has no controllers.
 These checks do not establish Native AOT support for arbitrary MVC controllers or application JSON types.
 

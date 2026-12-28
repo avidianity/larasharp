@@ -183,6 +183,18 @@ class VerifyAotTests(unittest.TestCase):
             self.assertIn("<PublishAot>true</PublishAot>", props.read_text(encoding="utf-8"))
             self.assertIn("probe:starter", (scratch / "StarterCommand.cs").read_text(encoding="utf-8"))
 
+    def test_starter_rejects_new_publish_warnings_in_both_modes(self):
+        warning = "Host.cs(1,2): warning IL2026: Unsafe call [Larasharp.App.csproj]\n"
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(verify_aot, "publish_smoke_app", return_value=(warning * 500, 1)),
+            patch.object(aot_starter, "run_commands", return_value=1),
+            patch.object(aot_starter, "check_request"),
+        ):
+            for native in (True, False):
+                with self.assertRaisesRegex(SystemExit, "starter.*500"):
+                    verify_aot.verify_starter(Path(folder), native_aot=native)
+
     def test_publish_smoke_app_reports_timeout_and_failure(self):
         scratch = Path("/tmp/scratch")
         expired = subprocess.TimeoutExpired(cmd=["dotnet", "publish"], timeout=180)

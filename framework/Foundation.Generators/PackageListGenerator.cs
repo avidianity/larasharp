@@ -35,31 +35,11 @@ public sealed class PackageListGenerator : IIncrementalGenerator
         var providers = context.CompilationProvider.Select(static (compilation, token) =>
             string.Join("\n", InstalledPackages.Providers(compilation, token)));
 
-        var discovered = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is TypeDeclarationSyntax { BaseList: not null },
-            static (syntax, token) => DiscoveredType(syntax, token))
-            .Where(static name => name is not null)
-            .Collect()
-            .Select(static (names, _) => string.Join("\n", names.Distinct(StringComparer.Ordinal).OrderBy(static name => name, StringComparer.Ordinal)));
+        var discovered = context.CompilationProvider.Select(static (compilation, token) =>
+            DiscoveredTypes.Dependencies(compilation, token));
 
         context.RegisterSourceOutput(classes.Combine(providers).Combine(discovered), static (production, input) =>
             Write(production, input.Left.Left, input.Right, input.Left.Right.Split(['\n'], StringSplitOptions.RemoveEmptyEntries)));
-    }
-
-    private static string? DiscoveredType(GeneratorSyntaxContext syntax, CancellationToken token)
-    {
-        var compilation = syntax.SemanticModel.Compilation;
-        if (syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, token) is not INamedTypeSymbol
-            { TypeKind: TypeKind.Class, IsAbstract: false, IsGenericType: false, IsFileLocal: false } type
-            || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
-            return null;
-
-        return type.AllInterfaces.Any(static contract => contract.ToDisplayString() is
-            "Larasharp.Framework.Foundation.Contracts.IServiceProviderModule" or
-            "Larasharp.Framework.Console.Contracts.ICommand" or
-            "Larasharp.Framework.Database.Contracts.ISeeder")
-            ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            : null;
     }
 
     private static void Write(SourceProductionContext production, PackageListClass target, string discovered, string[] providers)

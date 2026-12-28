@@ -9,6 +9,8 @@ import time
 import urllib.error
 import urllib.request
 
+from aot_starter_probe import SOURCE
+
 PROJECT = "app/Larasharp.App.csproj"
 RUN_TIMEOUT = 30
 MIGRATION = "20260101000000_smoke.sql"
@@ -34,18 +36,7 @@ def write_package_targets(repo_root, scratch):
     """Returns a file that installs the package in the starter without changing its project."""
     project = repo_root / "framework" / PACKAGE / f"Larasharp.{PACKAGE}.csproj"
     command = scratch / "StarterCommand.cs"
-    command.write_text("""using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Contracts;
-
-namespace Larasharp.App.Console.Commands;
-
-[CommandSignature("probe:starter", "Run an application command.")]
-internal sealed class StarterCommand : ICommand
-{
-    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        output.WriteLineAsync("Starter command ran");
-}
-""", encoding="utf-8")
+    command.write_text(SOURCE, encoding="utf-8")
     targets = scratch / "package.targets"
     targets.write_text(
         "<Project>\n"

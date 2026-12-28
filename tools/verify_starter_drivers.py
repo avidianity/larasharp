@@ -1,10 +1,11 @@
 """Exercise the database, login and job queue of an installed starter application."""
 
+import os
 import secrets
 import subprocess
 
 from process import require, run
-from services import application_postgres, postgres_settings, runs_linux_containers
+from services import application_postgres, planned_services, postgres_settings, runs_linux_containers, services
 from verify_guide import require_not_installed
 
 FAILURE = """using Larasharp.Framework.Console;
@@ -85,7 +86,20 @@ internal sealed class ProbeJob : Job
 """
 
 
+def verify_redis_queue(installer, scratch):
+    app = installer.create("RedisShop", scratch, "--database", "sqlite", "--queue", "redis")
+    run(["dotnet", "build", "--no-restore"], cwd=app, env=installer.env)
+    command = ["dotnet", "run", "--project", "app", "--no-build", "--"]
+    with services(planned_services(["redis"])):
+        env = installer.env | {"REDIS_CONNECTION": os.environ["DRIVER_REDIS"]}
+        run([*command, "migrate"], cwd=app, env=env)
+        failed = subprocess.check_output([*command, "queue:failed"], cwd=app, env=env, text=True, timeout=60)
+        require("No failed jobs found." in failed, f"Redis queue lost its database store: {failed}")
+
+
 def verify_starters(installer, scratch):
+    if runs_linux_containers() or os.environ.get("DRIVER_REDIS"):
+        verify_redis_queue(installer, scratch)
     for database in ("sqlite", "postgres", "none"):
         folder = scratch / database
         folder.mkdir()

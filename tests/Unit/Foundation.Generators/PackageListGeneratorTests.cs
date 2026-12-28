@@ -78,11 +78,48 @@ public sealed class PackageListGeneratorTests
             }
             """;
         var generated = Assert.Single(Run(source).Sources);
-        Assert.Contains("typeof(global::Shop.Local)", generated, StringComparison.Ordinal);
-        Assert.Contains("typeof(global::Shop.Child)", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shop.Base", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shop.Generic", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shop.Other", generated, StringComparison.Ordinal);
+        foreach (var name in new[] { "Local", "Child" })
+            Assert.Contains($"typeof(global::Shop.{name})", generated, StringComparison.Ordinal);
+        foreach (var name in new[] { "Base", "Generic" })
+            Assert.DoesNotContain($"Shop.{name}", generated, StringComparison.Ordinal);
+        Assert.Contains("Shop.Other.Hidden", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(global::Shop.Other)", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void KeepsListenerEventsAndConcreteImplementations()
+    {
+        var source = Marked + """
+            internal interface IEvent;
+            internal sealed class Derived : IEvent;
+            internal sealed class Job : Larasharp.Framework.Queue.Job
+            {
+                public override System.Threading.Tasks.Task HandleAsync(Larasharp.Framework.Queue.JobContext context,
+                    System.Threading.CancellationToken token) => System.Threading.Tasks.Task.CompletedTask;
+            }
+            internal sealed class Notice : Larasharp.Framework.Notifications.Notification
+            {
+                public override System.Collections.Generic.IReadOnlyList<string> Via(Larasharp.Framework.Notifications.Recipient recipient) => [];
+            }
+            internal sealed class Policy : Larasharp.Framework.Authorization.Contracts.IPolicy<Derived>
+            {
+                public bool Allows(Larasharp.Framework.Authorization.AccessActor actor, Derived resource) => true;
+            }
+            internal sealed class Listener : Larasharp.Framework.Events.Contracts.IListener<IEvent>
+            {
+                public System.Threading.Tasks.Task HandleAsync(IEvent value, System.Threading.CancellationToken token) =>
+                    System.Threading.Tasks.Task.CompletedTask;
+            }
+            internal sealed class Seed : Larasharp.Framework.Tenancy.Contracts.ITenantSeeder
+            {
+                public System.Threading.Tasks.Task SeedAsync(Larasharp.Framework.Database.Contracts.IDatabaseConnection connection,
+                    System.Threading.CancellationToken token) => System.Threading.Tasks.Task.CompletedTask;
+            }
+            internal sealed class Handler : Larasharp.Framework.Http.Controllers.Controller;
+            """;
+        var generated = Assert.Single(Run(source, FirstParty).Sources);
+        foreach (var name in new[] { "Derived", "Listener", "Seed", "Handler", "Job", "Notice", "Policy" })
+            Assert.Contains($"typeof(global::Shop.{name})", generated, StringComparison.Ordinal);
     }
 
     [Fact]
