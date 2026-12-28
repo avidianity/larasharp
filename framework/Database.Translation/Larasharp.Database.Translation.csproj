@@ -6,6 +6,12 @@
     <Description>PostgreSQL SQL migration and query translator for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <SqliteSkip Include="../*/Sql/pgsql/migrations/*.sqlite-skip" />
     <PackageReference Include="pgsqlparser" />
   </ItemGroup>
+  <Target Name="IncludeSqliteSkips" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <AssemblyMetadata Include="SqliteSkip.%(SqliteSkip.Filename)" Value="$([System.IO.File]::ReadAllText('%(SqliteSkip.FullPath)').Trim())" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -17,6 +17,31 @@ public sealed class SqliteFrameworkMigrationTests
     private const string CacheMigration = "20261227000000_cache.sql";
     private const string Own = "20270101000000_invoices.sql";
 
+    [Theory]
+    [InlineData(CacheMigration)]
+    [InlineData(ReadyIndex)]
+    public async Task PublishedPackageMigrationsFollowTheirContents(string original)
+    {
+        using var project = new Project();
+        var published = "20271231010203" + original[14..];
+        File.Move(project.PathOf("pgsql", original), project.PathOf("pgsql", published));
+        var (code, stdout, stderr) = await project.TranslateAsync();
+        Assert.Equal((0, ""), (code, stderr));
+        Assert.Contains($"Skipped: database/migrations/sqlite/{published}", stdout, StringComparison.Ordinal);
+        await project.EditAsync(published, sql => sql + "\ncreate table extra (id integer);");
+        Assert.Equal(1, (await project.TranslateAsync()).Code);
+    }
+
+    [Fact]
+    public async Task PublishedNamesAloneNeverSkipApplicationSql()
+    {
+        using var project = new Project();
+        const string name = "20271231010203_cache.sql";
+        await File.WriteAllTextAsync(project.PathOf("pgsql", name), "create table own_cache (id int primary key);", TestContext.Current.CancellationToken);
+        Assert.Equal(0, (await project.TranslateAsync()).Code);
+        Assert.True(File.Exists(project.PathOf("sqlite", name)));
+    }
+
     [Fact]
     public async Task TheFrameworkFilesAreSkippedWithANote()
     {
@@ -58,7 +83,6 @@ public sealed class SqliteFrameworkMigrationTests
         Assert.Equal(0, (await project.TranslateAsync(configure: o => o.SkipFile("sqlite", name, "PostgreSQL only"))).Code);
     }
 
-    /// <summary>After an intended change of a framework migration, copy the new fingerprint into <see cref="SqliteFrameworkMigrations"/>.</summary>
     [Theory]
     [InlineData(History)]
     [InlineData(Jobs)]

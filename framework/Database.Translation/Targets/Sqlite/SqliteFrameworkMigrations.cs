@@ -1,30 +1,50 @@
 using Larasharp.Framework.Database.Files;
 using PgSqlParser;
+using System.Globalization;
+using System.Reflection;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>
-/// Recognizes the PostgreSQL migrations that the Larasharp installer copies into an application. Only a file with the tokens of the
-/// framework's own file is skipped. A test compares the fingerprints with the files in <c>database/migrations/pgsql</c>.
+/// Recognizes installer and published migrations by name and the SQL tokens of the original file.
 /// </summary>
 internal static class SqliteFrameworkMigrations
 {
+    private const string History = "20260101000000_history.sql";
     private const string CaptureFunctionFingerprint = "59dba8e5a260b96168b313835293bd1983219315565ec7328d7447be3a9ebe9b";
 
-    private static readonly Dictionary<string, (string Fingerprint, string Schema, string Reason)> Files = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, (string Fingerprint, string Schema, string Reason)> Files = LoadFiles();
+
+    private static Dictionary<string, (string Fingerprint, string Schema, string Reason)> LoadFiles()
     {
-        ["20260101000000_history.sql"] =
-            ("2d318659f3308c45fafebffe7de814e2c22c436f7f9820dc24011c92a20cc3d1", "history", "the change history needs PostgreSQL triggers and partitions"),
-        ["20260101000001_jobs.sql"] =
-            ("88c2dd6d7f7339c2e9069a2f17f03c2279107b79e23d46b1416491f3feba63cc", "framework", "SQLite has its own jobs migration"),
-        ["20261222000000_jobs_ready_index.sql"] =
-            ("b30bdcd2dd4a0a4c4a84897ceba24baed6a04771e0622137987e9570bafbdf6f", "framework", "SQLite has its own jobs migration"),
-        ["20261227000000_cache.sql"] =
-            ("90d036802116efcc52af2931110de6fe7fc8f5af4f554f64a47cc6017f60ac88", "framework", "the SQLite cache manages its own file"),
-    };
+        var files = new Dictionary<string, (string, string, string)>(StringComparer.Ordinal)
+        {
+            [History] =
+                ("2d318659f3308c45fafebffe7de814e2c22c436f7f9820dc24011c92a20cc3d1", "history", "the change history needs PostgreSQL triggers and partitions"),
+        };
+        const string prefix = "SqliteSkip.";
+        foreach (var entry in typeof(SqliteFrameworkMigrations).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (!entry.Key.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            if (entry.Value?.Split(' ', 3) is not [var fingerprint, var schema, var reason])
+                throw new InvalidDataException($"Invalid migration metadata for {entry.Key}.");
+            files.Add(entry.Key[prefix.Length..] + ".sql", (fingerprint, schema, reason));
+        }
+        return files;
+    }
+
+    private static string Key(string name)
+    {
+        if (name == History)
+            return name;
+        return name.Length > 15 && name[14] == '_' &&
+            DateTime.TryParseExact(name.AsSpan(0, 14), "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            ? name[15..] : string.Empty;
+    }
 
     internal static string? ExplainSkip(ParsedSqlFile file) =>
-        file.Kind == SqlFileKind.Migration && Files.TryGetValue(file.FileName, out var known) && IsUnedited(file, known.Fingerprint)
+        file.Kind == SqlFileKind.Migration && Files.TryGetValue(Key(file.FileName), out var known) && IsUnedited(file, known.Fingerprint)
             ? known.Reason
             : null;
 
@@ -34,7 +54,7 @@ internal static class SqliteFrameworkMigrations
     /// </summary>
     internal static SqlTranslationDiagnostic? RefuseEdited(ParsedSqlFile file)
     {
-        if (file.Kind != SqlFileKind.Migration || !Files.TryGetValue(file.FileName, out var known) || IsUnedited(file, known.Fingerprint))
+        if (file.Kind != SqlFileKind.Migration || !Files.TryGetValue(Key(file.FileName), out var known) || IsUnedited(file, known.Fingerprint))
             return null;
         var isFrameworkFile = file.UpStatements.Concat(file.DownStatements).Any(s =>
             !s.SkipDirectives.ContainsKey("sqlite") && NamesOf(s.RawStmt.Stmt?.Unwrap()).Any(name => IsInSchema(name, known.Schema)));

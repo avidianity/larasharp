@@ -45,13 +45,15 @@ return await SqlTranslation.RunAsync(args, options =>
 }).ConfigureAwait(false);
 ```
 
-The SQLite target recognizes the four migrations that the installer copies into your application, and skips them with a note:
+The SQLite target skips unchanged installer migrations and published package migrations that need no translated file.
+It checks the migration name and SQL against the original, so the timestamp from `migrations:publish` can differ.
+For example, the translator reports this skip.
 
 ```text
 Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this Larasharp migration, because SQLite has its own jobs migration.
 ```
 
-- The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, `20261222000000_jobs_ready_index.sql`, and `20261227000000_cache.sql`.
+- The installer files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, `20261222000000_jobs_ready_index.sql`, and `20261227000000_cache.sql`.
 - A handwritten SQLite version of such a file is used instead.
 - Only an unedited file is skipped automatically.
   Whitespace and comments may differ.
@@ -59,6 +61,11 @@ Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this L
   Skip it with `options.SkipFile(...)`, or write the SQLite version by hand.
 - A file from an older Larasharp version counts as edited too.
 - Your own file with the same name is translated when it does not touch the schema `history` or `framework`.
+
+For framework package authors, declare each PostgreSQL migration that needs no SQLite output in the owning package.
+Create `Sql/pgsql/migrations/<name>.sqlite-skip` without the timestamp or sequence number.
+Write the SQL fingerprint, schema and explanation on one line, separated by spaces.
+Check the fingerprint against the original migration in `SqliteFrameworkMigrationTests`.
 
 Because `app/Larasharp.App.csproj` never references `Larasharp.Database.Translation`, `dotnet restore app --locked-mode` and `dotnet publish app --no-restore -c Release` never include `Larasharp.Database.Translation`, `pgsqlparser`, or its native libraries.
 
