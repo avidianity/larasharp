@@ -268,7 +268,7 @@ def install_cells(app_dir, version, env, steps):
 
 def run_cells(app_dir, version, env, steps):
     """Create the tables and a tenant, and check that a process of a missing cell is refused."""
-    run_steps(app_dir, version, env, [*steps, "dotnet run --project app -- tenant:create acme"])
+    run_steps(app_dir, version, env, ["dotnet add app package Larasharp.Cache.Database", *steps, "dotnet run --project app -- tenant:create acme"])
     cell = {
         "APP_INSTANCE": "cell-a",
         "APP_MULTI_SERVER": "true",

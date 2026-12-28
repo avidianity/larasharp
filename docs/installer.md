@@ -8,6 +8,13 @@ dotnet tool install -g Larasharp.Installer
 larasharp new DemoApp
 ```
 
+The application references `Larasharp.Bootstrap`, JWT authentication, BCrypt hashing and the drivers you select.
+The array cache, synchronous queue and all mail transports need no extra package.
+To use database cache and queue, run `larasharp new Shop --database sqlite --cache database --queue database`.
+Run `dotnet run --project app -- migrate` inside the new directory before using the queue.
+PostgreSQL uses the same command after you configure database credentials.
+With `--database none`, choose array or Redis cache and sync or Redis queue.
+
 ## Commands
 
 - `larasharp new <name> [options]` scaffolds a new application into `<name>` (or the current directory when `<name>` is `.`).

@@ -20,6 +20,8 @@ Then add the package to the application project:
 
 ```sh
 dotnet add app package Larasharp.Tenancy.Cells
+dotnet add app package Larasharp.Queue.Database
+dotnet add app package Larasharp.Cache.Redis
 ```
 
 The application [registers the package by itself](architecture.md#installed-packages), always after `Larasharp.Tenancy`.
@@ -68,7 +70,7 @@ FILESYSTEM_SHARED=true
 Start the workers with `queue:work --tries=3` or [set the attempts in the job](jobs.md).
 With the default of one attempt, a job fails when its worker was killed.
 
-For `CACHE_STORE=database`, grant each cell login read and write access to the central cache tables after migration.
+For `CACHE_STORE=database`, install `Larasharp.Cache.Database` and grant each cell login read and write access to the central cache tables after migration.
 
 A cell can keep its tenant databases on another PostgreSQL server.
 Set `TENANCY_DB_HOST` and `TENANCY_DB_PORT` to the server that the central database names for this cell.

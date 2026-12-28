@@ -92,6 +92,8 @@ Add the packages for tenants and cells:
 cd Shop
 dotnet add app package Larasharp.Tenancy
 dotnet add app package Larasharp.Tenancy.Cells
+dotnet add app package Larasharp.Queue.Database
+dotnet add app package Larasharp.Cache.Redis
 dotnet run --project app -- tenant:install
 dotnet run --project app -- cell:install
 cd ..

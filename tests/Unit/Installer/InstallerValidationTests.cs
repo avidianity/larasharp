@@ -12,7 +12,7 @@ public sealed class InstallerValidationTests
     [InlineData("none")]
     public void ApplicationInstallsOnlyItsDatabase(string database)
     {
-        var project = ProjectTemplates.AppProject("Example", database);
+        var project = ProjectTemplates.AppProject("Example", new InstallerOptions { Database = database });
         Assert.Equal(database == "sqlite", project.Contains("Larasharp.Database.Sqlite", StringComparison.Ordinal));
         Assert.Equal(database == "postgres", project.Contains("Larasharp.Database.Postgres", StringComparison.Ordinal));
         Assert.Contains("Larasharp.Authentication.Jwt", project, StringComparison.Ordinal);
@@ -161,7 +161,7 @@ public sealed class InstallerValidationTests
     [Fact]
     public void TemplatesEscapeXmlAndUseNet11TestRunCommand()
     {
-        var packages = ProjectTemplates.PackagesProps("1.0.0-a&b", "postgres");
+        var packages = ProjectTemplates.PackagesProps(new InstallerOptions { FrameworkVersion = "1.0.0-a&b" });
         Assert.Contains("Version=\"1.0.0-a&amp;b\"", packages, StringComparison.Ordinal);
 
         var nuget = ProjectTemplates.NuGetConfig("https://example.test/feed?a=1&b=2");

@@ -28,7 +28,9 @@ CHECK = """using DemoApp.App.Bootstrap;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Queue;
 using Xunit;
@@ -54,39 +56,57 @@ public sealed class DriverTests
         var credentials = new Dictionary<string, string>(StringComparer.Ordinal) { ["id"] = "tester", ["password"] = password };
         Assert.NotNull(await services.GetRequiredService<IAuthManager>().AttemptAsync(credentials, cancellationToken: token));
 
-        var driver = services.GetRequiredService<QueueManager>().Connection("database").Driver;
-        var job = new JobPayload { Id = Guid.NewGuid(), Job = "demo", Data = "{}" };
-        await driver.PushAsync(job, TimeSpan.Zero, token);
-        var claimed = await driver.PopAsync(["default"], TimeSpan.FromMinutes(1), token);
-        Assert.NotNull(claimed);
-        Assert.Equal(job.Id, claimed.Payload.Id);
-        Assert.True(await driver.DeleteOwnedAsync(claimed, token));
+        var cache = services.GetRequiredService<CacheManager>().Store();
+        await cache.PutAsync("starter", "ready", TimeSpan.FromMinutes(1));
+        Assert.Equal("ready", await cache.GetAsync("starter"));
+        var queue = services.GetRequiredService<QueueManager>();
+        var marker = Path.Combine(root, "handled");
+        Assert.True(await queue.DispatchAsync(new DemoApp.App.ProbeJob { Marker = marker }, token));
+        if (queue.Connection(null).Name != "sync")
+            Assert.Equal(JobOutcome.Succeeded, await new Worker(queue, new WorkerOptions()).RunNextAsync(token));
+        Assert.Equal("done", await File.ReadAllTextAsync(marker, token));
         await app.StopAsync(token);
     }
 }
 """
 
 
+JOB = """using Larasharp.Framework.Queue;
+
+namespace DemoApp.App;
+
+public sealed class ProbeJob : Job
+{
+    public required string Marker { get; init; }
+
+    public override Task HandleAsync(JobContext context, CancellationToken cancellationToken) =>
+        File.WriteAllTextAsync(Marker, "done", cancellationToken);
+}
+"""
+
+
 def verify_starters(installer, scratch):
-    for database in ("sqlite", "postgres"):
+    for database in ("sqlite", "postgres", "none"):
         folder = scratch / database
         folder.mkdir()
-        app = installer.create("DemoApp", folder, "--database", database, "--queue", "database")
+        choices = [] if database == "none" else ["--cache", "database", "--queue", "database"]
+        app = installer.create("DemoApp", folder, "--database", database, *choices)
+        (app / "app/ProbeJob.cs").write_text(JOB, encoding="utf-8")
         require_not_installed(app, "Larasharp.Database.Postgres" if database == "sqlite" else "Larasharp.Database.Sqlite")
         (app / "tests/Feature/DriverTests.cs").write_text(CHECK, encoding="utf-8")
         install_failure_probes(app)
         run(["dotnet", "build", "--no-restore"], cwd=app, env=installer.env)
-        if database == "sqlite":
-            exercise(app, installer.env)
+        if database != "postgres":
+            exercise(app, installer.env, migrate=database != "none")
         elif runs_linux_containers():
             key = "STARTER_DATABASE_URL"
             with application_postgres(key):
                 exercise(app, installer.env | postgres_settings(key))
 
 
-def exercise(app, environment):
+def exercise(app, environment, migrate=True):
     env = environment | {"JWT_SECRET": secrets.token_hex(32)}
-    for command in ("migrate", "about"):
+    for command in (["migrate"] if migrate else []) + ["about", "config:show"]:
         run(["dotnet", "run", "--no-build", "--project", "app", "--", command], cwd=app, env=env)
     run(["dotnet", "run", "--no-build", "--project", "tests", "--", "-class", "DemoApp.Tests.Feature.DriverTests"],
         cwd=app, env=env)

@@ -25,35 +25,29 @@ internal static class ProjectTemplates
         </Project>
         """;
 
-    private static IEnumerable<string> Packages(string database)
+    private static IEnumerable<string> Packages(InstallerOptions options)
     {
         yield return "Larasharp.Bootstrap";
         yield return "Larasharp.Authentication.Jwt";
         yield return "Larasharp.Hashing.Bcrypt";
-        yield return "Larasharp.Hashing.Argon2";
-        yield return "Larasharp.Broadcasting.Pusher";
-        yield return "Larasharp.Broadcasting.Redis";
-        yield return "Larasharp.Filesystem.Azure";
-        yield return "Larasharp.Telemetry";
-        yield return "Larasharp.Cache.Redis";
-        yield return "Larasharp.Queue.Redis";
-        if (database == "none")
-            yield break;
-        yield return database == "sqlite" ? "Larasharp.Database.Sqlite" : "Larasharp.Database.Postgres";
-        yield return "Larasharp.Cache.Database";
-        yield return "Larasharp.Queue.Database";
+        if (options.Database != "none")
+            yield return options.Database == "sqlite" ? "Larasharp.Database.Sqlite" : "Larasharp.Database.Postgres";
+        if (options.Cache != "array")
+            yield return options.Cache == "redis" ? "Larasharp.Cache.Redis" : "Larasharp.Cache.Database";
+        if (options.Queue != "sync")
+            yield return options.Queue == "redis" ? "Larasharp.Queue.Redis" : "Larasharp.Queue.Database";
     }
 
-    public static string PackagesProps(string frameworkVersion, string database)
+    public static string PackagesProps(InstallerOptions options)
     {
-        var escaped = System.Security.SecurityElement.Escape(frameworkVersion);
+        var escaped = System.Security.SecurityElement.Escape(options.FrameworkVersion);
         return $"""
         <Project>
           <PropertyGroup>
             <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
           </PropertyGroup>
           <ItemGroup>
-            {string.Join("\n    ", Packages(database).Select(package => $"<PackageVersion Include=\"{package}\" Version=\"{escaped}\" />"))}
+            {string.Join("\n    ", Packages(options).Select(package => $"<PackageVersion Include=\"{package}\" Version=\"{escaped}\" />"))}
             <PackageVersion Include="Larasharp.Testing" Version="{escaped}" />
             <PackageVersion Include="xunit.v3" Version="4.0.4" />
           </ItemGroup>
@@ -61,7 +55,7 @@ internal static class ProjectTemplates
         """;
     }
 
-    public static string AppProject(string name, string database) =>
+    public static string AppProject(string name, InstallerOptions options) =>
         $"""
         <Project Sdk="Microsoft.NET.Sdk.Web">
           <PropertyGroup>
@@ -75,7 +69,7 @@ internal static class ProjectTemplates
             <Compile Include="../database/seeders/**/*.cs" Link="Database/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../database/tenant/seeders/**/*.cs" Link="Database/Tenant/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <InternalsVisibleTo Include="{name}.Tests" />
-            {string.Join("\n    ", Packages(database).Select(static package => $"<PackageReference Include=\"{package}\" />"))}
+            {string.Join("\n    ", Packages(options).Select(static package => $"<PackageReference Include=\"{package}\" />"))}
             <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

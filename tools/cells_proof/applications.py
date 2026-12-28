@@ -61,7 +61,7 @@ class Applications:
         return self._programs.run(" ".join(command[:3]), ["dotnet", *command], self._installer.env | (env or {}), folder, BUILD_LIMIT)
 
     def _create_application(self):
-        application = self._installer.create(APPLICATION, self._folder)
+        application = self._installer.create(APPLICATION, self._folder, "--cache", "redis", "--queue", "database")
         for package in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells"):
             self._run("add", "app", "package", package, "--version", self._installer.version, folder=application)
         for command in ("tenant:install", "cell:install"):
