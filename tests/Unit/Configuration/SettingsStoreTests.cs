@@ -228,7 +228,33 @@ public sealed class SettingsStoreTests
             .AddSettings<SampleSettings>()
             .BuildServiceProvider();
 
+        Assert.Same(options.Settings, provider.GetRequiredService<SettingsStore>());
         Assert.Equal("redis", provider.GetRequiredService<SampleSettings>().Host);
+    }
+
+    [Fact]
+    public void TwoDifferentStoresAreRefusedWhileProvidersRegister()
+    {
+        var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
+        var services = new ServiceCollection().AddSingleton(options).AddSingleton(Store("other"));
+        var error = Assert.Throws<InvalidOperationException>(services.AddSettings<SampleSettings>);
+        Assert.Contains("would read different settings", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFactoryThatGivesAnotherStoreIsRefusedWhenTheSettingsAreRead(bool storeFactory)
+    {
+        var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
+        var services = new ServiceCollection();
+        if (storeFactory)
+            services.AddSingleton(options).AddSingleton(static _ => Store("other"));
+        else
+            services.AddSingleton(Store("other")).AddSingleton(_ => options);
+        using var provider = services.AddSettings<SampleSettings>().BuildServiceProvider();
+        var error = Assert.Throws<InvalidOperationException>(provider.GetRequiredService<SampleSettings>);
+        Assert.Contains("would read different settings", error.Message, StringComparison.Ordinal);
     }
 
     private static SettingsStore Store(string host) =>

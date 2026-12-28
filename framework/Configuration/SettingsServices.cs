@@ -56,7 +56,7 @@ public static class SettingsServices
             var settings = store.Get<T>();
             checkFormat?.Invoke(settings);
         }
-        return services.AddSingleton(_ => store.Get<T>())
+        return services.AddSingleton(provider => ReadFrom<T>(provider, store))
             .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }
 
@@ -73,7 +73,7 @@ public static class SettingsServices
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
-        return services.AddSingleton(_ => store.Get<T>())
+        return services.AddSingleton(provider => ReadFrom<T>(provider, store))
             .AddSingleton(new SettingsCheck(typeof(T), provider => { if (isSelected(provider)) provider.GetRequiredService<T>().Check(provider); }));
     }
 
@@ -124,6 +124,8 @@ public static class SettingsServices
         ArgumentNullException.ThrowIfNull(services);
         var store = Instance<SettingsStore>(services, out var hasStore);
         var options = Instance<ApplicationOptions>(services, out var hasOptions);
+        if (store is not null && options is not null && options.Settings != store)
+            throw Conflict();
         if ((store ?? options?.Settings) is { } found)
             return found;
         if (!hasStore && !hasOptions)
@@ -131,6 +133,18 @@ public static class SettingsServices
         throw new InvalidOperationException(
             $"{(hasStore ? nameof(SettingsStore) : nameof(ApplicationOptions))} is registered with a factory or a type, so the providers cannot read the settings. Register the instance with services.AddSingleton(options) before the other service providers.");
     }
+
+    /// <summary>A factory gives its store or options only now, so this is the first moment that shows whether they are the ones the providers used.</summary>
+    private static T ReadFrom<T>(IServiceProvider services, SettingsStore store)
+        where T : class, ISettings<T>
+    {
+        var other = services.GetService<SettingsStore>();
+        var options = services.GetService<ApplicationOptions>();
+        return (other is null || other == store) && (options is null || options.Settings == store) ? store.Get<T>() : throw Conflict();
+    }
+
+    private static InvalidOperationException Conflict() => new(
+        $"The registered {nameof(SettingsStore)} is not the one of the registered {nameof(ApplicationOptions)}, so parts of the application would read different settings. Register options.Settings, or only the options.");
 
     private static T? Instance<T>(IServiceCollection services, out bool registered)
         where T : class
