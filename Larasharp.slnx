@@ -3,7 +3,7 @@
   <Project Path="framework/Authentication/Larasharp.Authentication.csproj" />
   <Project Path="framework/Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
   <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
-  <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
+  <Project Path="framework/Bootstrap/Larasharp.Bootstrap.csproj" />
   <Project Path="framework/Broadcasting/Larasharp.Broadcasting.csproj" />
   <Project Path="framework/Broadcasting.Encryption/Larasharp.Broadcasting.Encryption.csproj" />
   <Project Path="framework/Broadcasting.Pusher/Larasharp.Broadcasting.Pusher.csproj" />

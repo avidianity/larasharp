@@ -18,6 +18,6 @@
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
   </ItemGroup>
 </Project>

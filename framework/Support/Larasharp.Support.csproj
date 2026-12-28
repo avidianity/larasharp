@@ -11,6 +11,6 @@
     <InternalsVisibleTo Include="Larasharp.Notifications" />
     <InternalsVisibleTo Include="Larasharp.Telemetry" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
   </ItemGroup>
 </Project>

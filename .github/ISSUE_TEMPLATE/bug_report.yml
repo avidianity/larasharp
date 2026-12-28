@@ -20,7 +20,7 @@ body:
         - Larasharp.Events
         - Larasharp.Filesystem
         - Larasharp.Foundation
-        - Larasharp.Framework
+        - Larasharp.Bootstrap
         - Larasharp.Http
         - Larasharp.Installer
         - Larasharp.Logging

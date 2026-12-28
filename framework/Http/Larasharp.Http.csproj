@@ -14,7 +14,7 @@
     <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <InternalsVisibleTo Include="Larasharp.Validation" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
     <InternalsVisibleTo Include="Larasharp.Mcp" />
     <EmbeddedResource Include="Lang/*.json" LogicalName="Larasharp.Framework.Http.Lang.%(Filename).json" />
   </ItemGroup>

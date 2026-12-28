@@ -6,7 +6,7 @@ Each tenant of [`Larasharp.Tenancy`](tenancy.md) belongs to one cell, and only t
 All cells share one central database.
 The processes of a cell can run on several machines.
 
-The package is optional and is not part of `Larasharp.Framework`.
+The package is optional and is not part of `Larasharp.Bootstrap`.
 An application without it, or without `APP_INSTANCE`, serves all tenants as before.
 The package contains the part that runs inside the application.
 The [router](cells-router.md) and the [control tool](cells-control.md) are not part of it, and an application must not reference them.

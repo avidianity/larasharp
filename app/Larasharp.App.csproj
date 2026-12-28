@@ -14,7 +14,7 @@
     <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
     <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
     <InternalsVisibleTo Include="Larasharp.Tests.Integration" />
-    <ProjectReference Include="../framework/Bootstrap/Larasharp.Framework.csproj" />
+    <ProjectReference Include="../framework/Bootstrap/Larasharp.Bootstrap.csproj" />
     <ProjectReference Include="../framework/Hashing.Argon2/Larasharp.Hashing.Argon2.csproj" />
     <ProjectReference Include="../framework/Hashing.Bcrypt/Larasharp.Hashing.Bcrypt.csproj" />
     <ProjectReference Include="../framework/Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />

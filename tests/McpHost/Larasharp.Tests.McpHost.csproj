@@ -7,7 +7,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
     <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
-    <ProjectReference Include="../../framework/Bootstrap/Larasharp.Framework.csproj" />
+    <ProjectReference Include="../../framework/Bootstrap/Larasharp.Bootstrap.csproj" />
     <ProjectReference Include="../../framework/Mcp/Larasharp.Mcp.csproj" />
   </ItemGroup>
 </Project>

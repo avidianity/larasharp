@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <PackageId>Larasharp.Framework</PackageId>
-    <AssemblyName>Larasharp.Framework</AssemblyName>
+    <PackageId>Larasharp.Bootstrap</PackageId>
+    <AssemblyName>Larasharp.Bootstrap</AssemblyName>
     <RootNamespace>Larasharp.Framework.Bootstrap</RootNamespace>
     <Description>Web and console hosts for Larasharp applications.</Description>
   </PropertyGroup>

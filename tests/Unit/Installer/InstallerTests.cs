@@ -103,7 +103,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "storage", "logs", ".gitignore")));
         Assert.True(File.Exists(Path.Combine(appDir, "tests", "Unit", "ExampleUnitTests.cs")));
         Assert.Empty(Directory.GetFiles(Path.Combine(appDir, "app", "Console", "Commands"), "*.cs", SearchOption.AllDirectories));
-        Assert.Contains("Larasharp.Framework\" Version=\"2.3.4\"", await File.ReadAllTextAsync(Path.Combine(appDir, "Directory.Packages.props"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("Larasharp.Bootstrap\" Version=\"2.3.4\"", await File.ReadAllTextAsync(Path.Combine(appDir, "Directory.Packages.props"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("/tmp/feed", await File.ReadAllTextAsync(Path.Combine(appDir, "NuGet.Config"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("namespace MyShop.App.Bootstrap;", await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
 

@@ -6,7 +6,7 @@ SQL inside C# interpolated strings (`SqlQuery`) is not translated by this packag
 
 ## Standalone tool project setup
 
-`Larasharp.Framework`, `Larasharp.Installer`, and `app/Larasharp.App.csproj` never reference `Larasharp.Database.Translation`.
+`Larasharp.Bootstrap`, `Larasharp.Installer`, and `app/Larasharp.App.csproj` never reference `Larasharp.Database.Translation`.
 Instead, a small console project at `tools/SqlTranslate/` references `Larasharp.Database.Translation` and runs without your application, configuration file, database, or `APP_KEY`.
 The installer does not create this project, and the Larasharp repository does not contain a copy of it.
 Create it in your own application once, with the two files below, and commit it.

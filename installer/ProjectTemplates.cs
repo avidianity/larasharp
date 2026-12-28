@@ -27,7 +27,7 @@ internal static class ProjectTemplates
 
     private static IEnumerable<string> Packages(string database)
     {
-        yield return "Larasharp.Framework";
+        yield return "Larasharp.Bootstrap";
         yield return "Larasharp.Authentication.Jwt";
         yield return "Larasharp.Hashing.Bcrypt";
         yield return "Larasharp.Hashing.Argon2";

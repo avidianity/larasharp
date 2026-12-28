@@ -73,7 +73,7 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "ModelContextProtocol*", "Larasharp.Mcp");
         AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly, "ModelContextProtocol*", "Larasharp.Mcp");
         AssertNoClosureReference(typeof(Larasharp.Framework.Mcp.McpServiceProvider).Assembly,
-            "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Authentication.Jwt", "Larasharp.Framework");
+            "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Authentication.Jwt", "Larasharp.Bootstrap");
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class PackageDependencyTests
     {
         AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.OAuth");
         AssertNoClosureReference(typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly,
-            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Framework");
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap");
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.Tenancy");
         AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly, "Larasharp.Tenancy");
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider).Assembly,
-            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Framework");
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap");
     }
 
     /// <summary>A cell must not be able to start containers or to move tenants, so it does not know the tools that do.</summary>
@@ -107,12 +107,12 @@ public sealed class PackageDependencyTests
     public void CellsStayOptionalAndIndependentOfTheirTools()
     {
         string[] tools = ["Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "Yarp.ReverseProxy", "pgsqlparser"];
-        string[] optional = ["Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.OAuth", "Larasharp.Framework"];
+        string[] optional = ["Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.OAuth", "Larasharp.Bootstrap"];
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellsTenancyServiceProvider).Assembly, [.. tools, .. optional]);
         foreach (var type in new[] { typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider), typeof(Larasharp.App.Bootstrap.Application) })
             AssertNoClosureReference(type.Assembly, "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control");
-        AssertNoClosureReference(Assembly.Load("Larasharp.Tenancy.Cells.Router"), "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "pgsqlparser", "Larasharp.Framework");
-        AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellControl).Assembly, "Larasharp.Tenancy.Cells.Router", "Yarp.ReverseProxy", "Larasharp.Framework");
+        AssertNoClosureReference(Assembly.Load("Larasharp.Tenancy.Cells.Router"), "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "pgsqlparser", "Larasharp.Bootstrap");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellControl).Assembly, "Larasharp.Tenancy.Cells.Router", "Yarp.ReverseProxy", "Larasharp.Bootstrap");
     }
 
     /// <summary>The router is a program of its own. An application that references it by mistake must not turn into a router.</summary>
@@ -134,7 +134,7 @@ public sealed class PackageDependencyTests
         {
             AssertNoClosureReference(core, "Larasharp.Database.Translation", "pgsqlparser");
         }
-        AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Framework", "Larasharp.Console", "Larasharp.Foundation");
+        AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap", "Larasharp.Console", "Larasharp.Foundation");
     }
 
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
