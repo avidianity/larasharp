@@ -2,12 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-framework/Notifications/NotificationTransports.cs | Create | array
-framework/Notifications/NotificationTransports.cs | Create | log
-framework/Configuration/ConfigurationServiceProvider.cs | Register | file
-framework/Queue/QueueServiceProvider.cs | BootAsync | null
-framework/Queue/QueueServiceProvider.cs | BootAsync | sync
-framework/Testing/QueueFakeRecorder.cs | CreateSetup | database
-framework/Testing/QueueFakeRecorder.cs | CreateSetup | null
-framework/Testing/QueueFakeRecorder.cs | CreateSetup | sync
