@@ -87,12 +87,14 @@ public sealed class RuntimeBoundaryTests : IDisposable
             new NpgsqlException("private"),
             new RedisException("private"),
             new TimeoutException("private"),
+            new TaskCanceledException("private"),
+            new InvalidDataException("PRIVATE_SECRET"),
             new OverflowException("private"),
         ];
         foreach (var failure in failures)
         {
-            using var error = new StringWriter(CultureInfo.InvariantCulture);
             using var writer = new FailingWriter(failure);
+            using var error = new StringWriter(CultureInfo.InvariantCulture);
             Assert.Equal(1, await kernel.RunAsync(["about"], writer, error));
             Assert.Equal(RuntimeCommands.Message("failed"), error.ToString().Trim());
         }
@@ -104,14 +106,19 @@ public sealed class RuntimeBoundaryTests : IDisposable
     public async Task CancellationAndMemoryExhaustionPropagate(Type type)
     {
         var failure = (Exception)Activator.CreateInstance(type)!;
-        using var writer = new FailingWriter(failure);
-        var actual = await Record.ExceptionAsync(() => kernel.RunAsync(["about"], writer, TextWriter.Null));
+        using var cancellation = new CancellationTokenSource();
+        using var writer = new FailingWriter(failure, cancellation);
+        var actual = await Record.ExceptionAsync(() => kernel.RunAsync(["about"], writer, TextWriter.Null, null, cancellation.Token));
         Assert.Same(failure, actual);
     }
 
-    private sealed class FailingWriter(Exception failure) : StringWriter(CultureInfo.InvariantCulture)
+    private sealed class FailingWriter(Exception failure, CancellationTokenSource? cancellation = null) : StringWriter(CultureInfo.InvariantCulture)
     {
-        public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
-            Task.FromException(failure);
+        public override async Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            if (cancellation is not null)
+                await cancellation.CancelAsync().ConfigureAwait(false);
+            throw failure;
+        }
     }
 }

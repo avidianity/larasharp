@@ -31,10 +31,10 @@ public sealed record ArgonOptions(int Memory = 65536, int Threads = 1, int Time 
     {
         ArgumentNullException.ThrowIfNull(services);
         if (Memory is <= 0 or > MaxMemory)
-            throw new InvalidDataException("ARGON_MEMORY");
+            throw SettingsError.Invalid("ARGON_MEMORY");
         if (Threads is <= 0 or > MaxThreads)
-            throw new InvalidDataException("ARGON_THREADS");
+            throw SettingsError.Invalid("ARGON_THREADS");
         if (Time is <= 0 or > MaxTime)
-            throw new InvalidDataException("ARGON_TIME");
+            throw SettingsError.Invalid("ARGON_TIME");
     }
 }

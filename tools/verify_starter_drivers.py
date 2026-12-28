@@ -1,10 +1,28 @@
 """Exercise the database, login and job queue of an installed starter application."""
 
 import secrets
+import subprocess
 
-from process import run
+from process import require, run
 from services import application_postgres, postgres_settings, runs_linux_containers
 from verify_guide import require_not_installed
+
+FAILURE = """using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
+
+namespace DemoApp.App.Console.Commands;
+
+[CommandSignature("probe:fail {kind}", "Exercise the command failure boundary.")]
+internal sealed class FailureCommand : ICommand
+{
+    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
+    {
+        if (arguments.Get("kind") == "timeout")
+            throw new TaskCanceledException("PRIVATE_TIMEOUT");
+        throw new InvalidDataException("PRIVATE_SECRET");
+    }
+}
+"""
 
 CHECK = """using DemoApp.App.Bootstrap;
 using Larasharp.Framework.Authentication;
@@ -56,6 +74,7 @@ def verify_starters(installer, scratch):
         app = installer.create("DemoApp", folder, "--database", database, "--queue", "database")
         require_not_installed(app, "Larasharp.Database.Postgres" if database == "sqlite" else "Larasharp.Database.Sqlite")
         (app / "tests/Feature/DriverTests.cs").write_text(CHECK, encoding="utf-8")
+        (app / "app/FailureCommand.cs").write_text(FAILURE, encoding="utf-8")
         run(["dotnet", "build", "--no-restore"], cwd=app, env=installer.env)
         if database == "sqlite":
             exercise(app, installer.env)
@@ -71,3 +90,16 @@ def exercise(app, environment):
         run(["dotnet", "run", "--no-build", "--project", "app", "--", command], cwd=app, env=env)
     run(["dotnet", "run", "--no-build", "--project", "tests", "--", "-class", "DemoApp.Tests.Feature.DriverTests"],
         cwd=app, env=env)
+
+    for kind, secret in (("timeout", "PRIVATE_TIMEOUT"), ("invalid", "PRIVATE_SECRET")):
+        result = subprocess.run(
+            ["dotnet", "run", "--no-build", "--project", "app", "--", "probe:fail", kind],
+            cwd=app, env=env | {"LOG_CHANNEL": "stack", "LOG_STACK": "daily,stderr"},
+            capture_output=True, text=True, timeout=90, check=False,
+        )
+        require(result.returncode == 1 and "Runtime command failed." in result.stderr, f"Unexpected failure: {result}")
+        require(secret not in result.stdout + result.stderr, "Private command error reached the console.")
+        logs = (app / "storage/logs").glob("*.log")
+        require(any(secret in line and "FailureCommand.HandleAsync" in line
+                    for path in logs for line in path.read_text(encoding="utf-8").splitlines()),
+                "Command exited before writing its exception and stack trace to the daily log.")

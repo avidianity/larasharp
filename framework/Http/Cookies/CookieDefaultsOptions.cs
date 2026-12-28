@@ -38,7 +38,7 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
         ValidateDomain(Domain);
         var sameSite = ValidateSameSite(SameSite);
         if (sameSite == "none" && !EffectiveSecure(ResolveEnvironment(services)))
-            throw new InvalidDataException("COOKIE_SAME_SITE");
+            throw SettingsError.Invalid("COOKIE_SAME_SITE");
     }
 
     /// <summary>Returns the effective <c>Secure</c> flag for <paramref name="environment"/>.</summary>
@@ -54,7 +54,7 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
     private static void ValidatePath(string path)
     {
         if (string.IsNullOrEmpty(path) || path[0] != '/' || HasForbiddenAttributeChars(path))
-            throw new InvalidDataException("COOKIE_PATH");
+            throw SettingsError.Invalid("COOKIE_PATH");
     }
 
     private static void ValidateDomain(string? domain)
@@ -62,7 +62,7 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
         if (domain is null)
             return;
         if (HasForbiddenAttributeChars(domain) || domain.Any(char.IsWhiteSpace))
-            throw new InvalidDataException("COOKIE_DOMAIN");
+            throw SettingsError.Invalid("COOKIE_DOMAIN");
     }
 
     private static string NormalizeSameSite(string sameSite)
@@ -84,7 +84,7 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
         var normalized = NormalizeSameSite(sameSite);
         return normalized is "lax" or "strict" or "none" or "unspecified"
             ? normalized
-            : throw new InvalidDataException("COOKIE_SAME_SITE");
+            : throw SettingsError.Invalid("COOKIE_SAME_SITE");
     }
 
     private static bool HasForbiddenAttributeChars(string value) =>

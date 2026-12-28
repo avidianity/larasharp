@@ -42,7 +42,7 @@ public static class EnvironmentSelection
     internal static string SelectFile(string root, string? target)
     {
         if (target is not (null or "local" or "testing" or "staging" or "production"))
-            throw new InvalidDataException("APP_ENV");
+            throw SettingsError.Invalid("APP_ENV");
 
         var path = Path.Combine(root, ".env");
         if (target is not null && File.Exists(path + "." + target))

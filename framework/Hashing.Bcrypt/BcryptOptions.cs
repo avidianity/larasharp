@@ -24,8 +24,8 @@ public sealed record BcryptOptions(int Rounds = 12, bool? Verify = null, int? Li
     {
         ArgumentNullException.ThrowIfNull(services);
         if (Rounds is < MinRounds or > MaxRounds)
-            throw new InvalidDataException("BCRYPT_ROUNDS");
+            throw SettingsError.Invalid("BCRYPT_ROUNDS");
         if (Limit is <= 0)
-            throw new InvalidDataException("BCRYPT_LIMIT");
+            throw SettingsError.Invalid("BCRYPT_LIMIT");
     }
 }

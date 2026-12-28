@@ -58,7 +58,7 @@ public sealed partial class SettingsStore
         var sample = new SettingsStore(new Dictionary<string, string>(raw, StringComparer.Ordinal), basePath);
         var options = Read(SamplePath(root), overrides: null, sample);
         if (options.Get<AppOptions>().Environment != "local")
-            throw new InvalidDataException("APP_ENV");
+            throw SettingsError.Invalid("APP_ENV");
         return options;
     }
 

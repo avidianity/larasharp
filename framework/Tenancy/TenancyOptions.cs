@@ -52,7 +52,7 @@ public sealed record TenancyOptions : ISettings<TenancyOptions>
         }
         catch (InvalidDataException error)
         {
-            throw new InvalidDataException(name, error);
+            throw SettingsError.Invalid(name, error);
         }
     }
 

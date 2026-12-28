@@ -20,6 +20,14 @@ Use stable event names containing ASCII letters, digits, dots, underscores and h
 Only attach trusted diagnostic values.
 Never include private payloads or raw credentials.
 
+## Failed console commands
+
+A hosted command writes its exception and stack trace to the configured `daily` or `single` channels before it exits.
+Look for `console.failed` under `storage/logs`.
+These details can contain secrets, so restrict access to the files.
+The console shows only a safe message.
+Failures before the host exists can be inspected with a debugger or a trace listener.
+
 ## Built-in channels
 
 - `daily` rotates files on the first write after UTC midnight and keeps `LOG_DAILY_DAYS` days.

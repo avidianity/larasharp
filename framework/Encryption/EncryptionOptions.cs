@@ -21,7 +21,7 @@ public sealed record EncryptionOptions : ISettings<EncryptionOptions>
         ArgumentNullException.ThrowIfNull(env);
         var rawCipher = env.OptionalString("APP_CIPHER") ?? DefaultCipher;
         if (!TryNormalizeCipher(rawCipher, out var cipher, out var expectedKeySize))
-            throw new InvalidDataException("APP_CIPHER");
+            throw SettingsError.Invalid("APP_CIPHER");
 
         Secret? key = null;
         if (env.OptionalSecret("APP_KEY") is { } primary)
@@ -40,7 +40,7 @@ public sealed record EncryptionOptions : ISettings<EncryptionOptions>
     public void Check(IServiceProvider services)
     {
         if (!TryNormalizeCipher(Cipher, out _, out var size))
-            throw new InvalidDataException("APP_CIPHER");
+            throw SettingsError.Invalid("APP_CIPHER");
         if (Key is not null)
             ValidateKey(Key.Reveal(), size, "APP_KEY");
         foreach (var previous in PreviousKeys)
@@ -111,10 +111,10 @@ public sealed record EncryptionOptions : ISettings<EncryptionOptions>
     private static void ValidateKey(string rawKey, int expectedKeySize, string settingName)
     {
         if (!TryParseKey(rawKey, out var bytes))
-            throw new InvalidDataException(settingName);
+            throw SettingsError.Invalid(settingName);
         var validLength = bytes.Length == expectedKeySize;
         CryptographicOperations.ZeroMemory(bytes);
         if (!validLength)
-            throw new InvalidDataException(settingName);
+            throw SettingsError.Invalid(settingName);
     }
 }

@@ -82,13 +82,13 @@ public sealed record JwtOptions : ISettings<JwtOptions>
         if (key.Kind != Algorithm.KeyKind()
             || (key.Kind == JwtKeyKind.Symmetric && key.SymmetricBytes.Length < Algorithm.MinimumSymmetricKeyBytes())
             || (key.Kind == JwtKeyKind.Ecdsa && !Algorithm.MatchesEcdsaCurve(key.CurveOid, key.AsymmetricKeySize)))
-            throw new InvalidDataException(setting);
+            throw SettingsError.Invalid(setting);
     }
 
     private static int MinutesOrSeconds(Env env, string name, int fallback)
     {
         if (env.OptionalString(name) is ['+' or '-', ..])
-            throw new InvalidDataException(name);
+            throw SettingsError.Invalid(name);
         return env.Int(name, fallback);
     }
 
@@ -99,7 +99,7 @@ public sealed record JwtOptions : ISettings<JwtOptions>
             return JwtAlgorithm.HS256;
         return JwtAlgorithms.TryParse(raw, out var algorithm)
             ? algorithm
-            : throw new InvalidDataException("JWT_ALGORITHM");
+            : throw SettingsError.Invalid("JWT_ALGORITHM");
     }
 
     private static JwtSigningKey? ReadSigningKey(
@@ -114,14 +114,14 @@ public sealed record JwtOptions : ISettings<JwtOptions>
         if (algorithm.KeyKind() == JwtKeyKind.Symmetric)
         {
             if (privatePem is not null)
-                throw new InvalidDataException("JWT_PRIVATE_KEY");
+                throw SettingsError.Invalid("JWT_PRIVATE_KEY");
             if (publicPem is not null)
-                throw new InvalidDataException("JWT_PUBLIC_KEY");
+                throw SettingsError.Invalid("JWT_PUBLIC_KEY");
             return secret is null ? null : CreateSymmetricKey(secret, keyId, "JWT_SECRET");
         }
 
         if (secret is not null && privatePem is null && publicPem is null)
-            throw new InvalidDataException("JWT_SECRET");
+            throw SettingsError.Invalid("JWT_SECRET");
 
         if (privatePem is not null)
             return CreateAsymmetricPrivateKey(algorithm, privatePem, publicPem, keyId);
@@ -138,13 +138,13 @@ public sealed record JwtOptions : ISettings<JwtOptions>
             return [];
 
         if (algorithm.KeyKind() != JwtKeyKind.Symmetric)
-            throw new InvalidDataException("JWT_PREVIOUS_SECRETS");
+            throw SettingsError.Invalid("JWT_PREVIOUS_SECRETS");
 
         var keys = new JwtSigningKey[entries.Count];
         for (var i = 0; i < entries.Count; i++)
         {
             if (entries[i].IsEmpty)
-                throw new InvalidDataException("JWT_PREVIOUS_SECRETS");
+                throw SettingsError.Invalid("JWT_PREVIOUS_SECRETS");
             keys[i] = CreateSymmetricKey(entries[i], keyId: null, "JWT_PREVIOUS_SECRETS");
         }
 
@@ -159,7 +159,7 @@ public sealed record JwtOptions : ISettings<JwtOptions>
         }
         catch (ArgumentException error)
         {
-            throw new InvalidDataException(setting, error);
+            throw SettingsError.Invalid(setting, error);
         }
     }
 
@@ -177,7 +177,7 @@ public sealed record JwtOptions : ISettings<JwtOptions>
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         {
-            throw new InvalidDataException("JWT_PRIVATE_KEY", error);
+            throw SettingsError.Invalid("JWT_PRIVATE_KEY", error);
         }
     }
 
@@ -191,7 +191,7 @@ public sealed record JwtOptions : ISettings<JwtOptions>
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         {
-            throw new InvalidDataException("JWT_PUBLIC_KEY", error);
+            throw SettingsError.Invalid("JWT_PUBLIC_KEY", error);
         }
     }
 }

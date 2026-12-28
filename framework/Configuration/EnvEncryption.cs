@@ -162,7 +162,7 @@ public static class EnvEncryption
     private static void ValidateEnvironment(string? environment)
     {
         if (environment is not (null or "local" or "testing" or "staging" or "production"))
-            throw new InvalidDataException("APP_ENV");
+            throw SettingsError.Invalid("APP_ENV");
     }
 
     private static string EnvFileName(string? environment) =>

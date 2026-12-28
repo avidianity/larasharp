@@ -3,12 +3,11 @@ using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Database.Commands;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
 /// <summary>Registers built-in runtime commands and discovered application console commands.</summary>
-public static partial class RuntimeCommands
+public static class RuntimeCommands
 {
     /// <summary>The file in <c>lang/en</c> that lets an application replace these texts.</summary>
     internal const string TextsFile = "runtime.txt";
@@ -16,7 +15,7 @@ public static partial class RuntimeCommands
     private static readonly Lazy<Dictionary<string, string>> DefaultTexts = new(() =>
         new(FrameworkProviders.Commands.Select(static command => KeyValuePair.Create(command.Signature.Name, command.Signature.Description)), StringComparer.Ordinal)
         {
-            ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
+            ["failed"] = "Runtime command failed. Check configuration, permissions and service availability. Check the application log if available.",
         });
 
     /// <summary>The help text of every built-in command, and the message of a failure.</summary>
@@ -50,7 +49,7 @@ public static partial class RuntimeCommands
             {
                 await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
-            })));
+            }), context.CancellationToken));
         }
     }
 
@@ -67,7 +66,7 @@ public static partial class RuntimeCommands
         if (command.Type == typeof(MigrationsPublishCommand))
         {
             line.Register(attribute.Signature, description, context =>
-                RunWithExitCodeAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context)));
+                RunWithExitCodeAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context), context.CancellationToken));
             return;
         }
         var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
@@ -78,7 +77,7 @@ public static partial class RuntimeCommands
         line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(reserved, () =>
             ConsoleHost.RunAsync(
                 definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
-                attribute, context.CancellationToken, reserved))),
+                attribute, context.CancellationToken, reserved)), context.CancellationToken),
             options);
     }
 
@@ -115,26 +114,21 @@ public static partial class RuntimeCommands
             ? Framework.Configuration.SettingsError.From(error)
             : new InvalidDataException(Message("failed"), error);
 
-    private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
+    private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run, CancellationToken cancellationToken)
     {
         try
         {
             return await run().ConfigureAwait(false);
         }
-        catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+        catch (Exception error) when (error is not OutOfMemoryException
+            && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             Trace.TraceError("Console command failed: {0}", error);
-            if (error is CommandFailedException || NamesSetting(error) || (error is InvalidDataException && error.Data["larasharp.config.safe"] is true))
+            if (error is CommandFailedException || (error is InvalidDataException && error.Data["larasharp.config.safe"] is true))
                 throw;
             if (ProviderRegistry.FindFailedProvider(error) is { } provider)
                 throw new CommandFailedException($"The provider {provider} failed in Register with {error.GetType().FullName}.", error);
             throw StartupFailure(error);
         }
     }
-
-    /// <summary>The readers of settings use the bare name of a wrong setting as the message. A name is safe to show, a value is not.</summary>
-    private static bool NamesSetting(Exception error) => error is InvalidDataException && SettingName().IsMatch(error.Message);
-
-    [GeneratedRegex("^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex SettingName();
 }

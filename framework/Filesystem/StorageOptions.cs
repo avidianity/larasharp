@@ -40,10 +40,10 @@ public sealed record StorageOptions(string Disk) : ISettings<StorageOptions>
         if (FileKey.IsEmpty)
             throw SettingsError.Missing("FILESYSTEM_KEY");
         if (FileKeyGenerated && services.GetRequiredService<AppOptions>().Environment is not ("local" or "testing"))
-            throw new InvalidDataException("FILESYSTEM_KEY");
+            throw SettingsError.Invalid("FILESYSTEM_KEY");
         var key = FileKey.Reveal();
         if (key.Length != 64 || !key.All(char.IsAsciiHexDigit))
-            throw new InvalidDataException("FILESYSTEM_KEY");
+            throw SettingsError.Invalid("FILESYSTEM_KEY");
         services.CheckDriver<IFilesystemDriver>("FILESYSTEM_DISK", Disk);
     }
 
@@ -54,6 +54,6 @@ public sealed record StorageOptions(string Disk) : ISettings<StorageOptions>
         return origin.IsAbsoluteUri && origin.Scheme == Uri.UriSchemeHttps && origin.UserInfo.Length == 0 && origin.Query.Length == 0
             && origin.Fragment.Length == 0 && origin.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
             ? origin
-            : throw new InvalidDataException("FILESYSTEM_URL");
+            : throw SettingsError.Invalid("FILESYSTEM_URL");
     }
 }

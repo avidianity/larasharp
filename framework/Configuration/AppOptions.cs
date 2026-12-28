@@ -39,12 +39,12 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
         ArgumentNullException.ThrowIfNull(env);
         var timezone = env.String("APP_TIMEZONE", "UTC");
         if (timezone != "UTC" && !TryFindTimeZone(timezone))
-            throw new InvalidDataException("APP_TIMEZONE");
+            throw SettingsError.Invalid("APP_TIMEZONE");
         var address = env.OptionalString("APP_URL");
         Uri? url = null;
         if (address is not null && (!Uri.TryCreate(address, UriKind.Absolute, out url)
             || url.Scheme is not ("http" or "https") || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0))
-            throw new InvalidDataException("APP_URL");
+            throw SettingsError.Invalid("APP_URL");
         return new(env.String("APP_NAME", ""), env.String("APP_ENV", ""))
         {
             Debug = env.Bool("APP_DEBUG", false),
@@ -65,9 +65,9 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
         if (string.IsNullOrWhiteSpace(Environment))
             throw SettingsError.Missing("APP_ENV");
         if (Environment is not ("local" or "testing" or "staging" or "production"))
-            throw new InvalidDataException("APP_ENV");
+            throw SettingsError.Invalid("APP_ENV");
         if (!IsMaintenanceDriver(MaintenanceDriver))
-            throw new InvalidDataException("MAINTENANCE_DRIVER");
+            throw SettingsError.Invalid("MAINTENANCE_DRIVER");
     }
 
     internal static bool IsMaintenanceDriver(string name) => name is "file" or "cache";
@@ -79,7 +79,7 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
         var valid = value.Length == 0
             || (value.Length is >= 2 and <= 31 && char.IsAsciiLetterLower(value[0])
                 && value.All(static character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-'));
-        return valid ? value : throw new InvalidDataException(key);
+        return valid ? value : throw SettingsError.Invalid(key);
     }
 
     private static bool TryFindTimeZone(string id)

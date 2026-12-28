@@ -24,9 +24,9 @@ internal sealed record SqliteConnectionSettings(
         var journalMode = NormalizeMode(options.JournalMode, JournalModes, "DB_JOURNAL_MODE");
         var synchronous = NormalizeMode(options.Synchronous, SynchronousModes, "DB_SYNCHRONOUS");
         if (options.BusyTimeoutMilliseconds is < 0)
-            throw new InvalidDataException("DB_BUSY_TIMEOUT");
+            throw SettingsError.Invalid("DB_BUSY_TIMEOUT");
         if (options.CommandTimeoutSeconds is < 0)
-            throw new InvalidDataException("DB_TIMEOUT");
+            throw SettingsError.Invalid("DB_TIMEOUT");
 
         return !string.IsNullOrWhiteSpace(options.ConnectionString)
             ? FromConnectionString(options, journalMode, synchronous)
@@ -179,6 +179,6 @@ internal sealed record SqliteConnectionSettings(
         if (string.IsNullOrWhiteSpace(value))
             return null;
         var matched = allowed.FirstOrDefault(mode => string.Equals(mode, value.Trim(), StringComparison.OrdinalIgnoreCase));
-        return matched ?? throw new InvalidDataException(key);
+        return matched ?? throw SettingsError.Invalid(key);
     }
 }

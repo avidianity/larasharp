@@ -101,7 +101,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
             && services.GetKeyedService<IDatabaseDriver>(driverName) is { } sampleDriverImpl
             && sampleDriverImpl.IsConfigured(sample))
         {
-            throw new InvalidDataException("APP_ENV");
+            throw SettingsError.Invalid("APP_ENV");
         }
     }
 

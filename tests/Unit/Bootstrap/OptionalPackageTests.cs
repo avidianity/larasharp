@@ -55,6 +55,7 @@ public sealed class OptionalPackageTests
     [InlineData("AUTH_GUARD=private", "about", "Registered: null.")]
     [InlineData("DB_CONNECTION=private", "make:migration items", "DB_CONNECTION names a driver that no installed package registers.")]
     [InlineData("", "queue:work private --once", "Registered: ")]
+    [InlineData("APP_TIMEZONE=private", "about", "APP_TIMEZONE")]
     public async Task SettingErrorsKeepNamesAndHideUnknownValues(string setting, string input, string expected)
     {
         using var fixture = new Fixture();
@@ -66,6 +67,24 @@ public sealed class OptionalPackageTests
         Assert.Equal(1, await Bare.CreateConsole(fixture.Root).RunAsync(input.Split(' '), TextWriter.Null, error, null, token));
         Assert.Contains(expected, error.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("private", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnexpectedFailuresArePrivateAndLogged(bool timeout)
+    {
+        using var fixture = new Fixture();
+        Exception failure = timeout ? new TaskCanceledException("PRIVATE_SECRET") : new InvalidDataException("PRIVATE_SECRET");
+        var console = Bare.WithProviders(() => [new FailingBoot(failure)]).CreateConsole(fixture.Root);
+        using var error = new StringWriter();
+        Assert.Equal(1, await console.RunAsync(["cache:clear"], TextWriter.Null, error, null, TestContext.Current.CancellationToken));
+        Assert.Contains("Runtime command failed.", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_SECRET", error.ToString(), StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Root, "storage", "logs"), "*.log"));
+        var logged = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+        Assert.Contains("PRIVATE_SECRET", logged, StringComparison.Ordinal);
+        Assert.Contains("FailingBoot.BootAsync", logged, StringComparison.Ordinal);
     }
 
     [Fact]

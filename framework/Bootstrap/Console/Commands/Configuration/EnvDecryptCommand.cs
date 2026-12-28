@@ -10,7 +10,7 @@ internal sealed class EnvDecryptCommand(string root) : RuntimeCommand
     {
         var key = arguments.Get("key") ?? Environment.GetEnvironmentVariable(EnvEncryption.KeyEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(key))
-            throw new InvalidDataException(EnvEncryption.KeyEnvironmentVariable);
+            throw SettingsError.Invalid(EnvEncryption.KeyEnvironmentVariable);
 
         var target = EnvEncryption.DecryptFile(
             root,
