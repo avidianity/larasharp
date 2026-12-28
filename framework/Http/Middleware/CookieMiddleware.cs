@@ -72,7 +72,7 @@ internal sealed class CookieMiddleware
     }
 
     /// <summary>Keeps the scope of the request, because code that sets a cookie can run in another scope.</summary>
-    private static IEncrypter? FixScope(IEncrypter? encrypter) => encrypter is ScopedEncrypter scoped ? scoped.Current : encrypter;
+    private static IEncrypter? FixScope(IEncrypter? encrypter) => encrypter is null ? null : Encrypter.ForCurrentScope(encrypter);
 
     internal static CookieEncryptionOptions ResolveOptions(
         IServiceProvider services,

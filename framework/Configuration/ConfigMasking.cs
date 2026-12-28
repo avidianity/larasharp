@@ -1,6 +1,7 @@
 namespace Larasharp.Framework.Configuration;
 
-internal static class ConfigMasking
+/// <summary>Protects configuration values shown by commands.</summary>
+public static class ConfigMasking
 {
     internal const string Hidden = "***";
 
@@ -59,8 +60,12 @@ internal static class ConfigMasking
 
     internal static string Mask(string key, string value) =>
         IsSensitiveKey(key) || (key.EndsWith("connection", StringComparison.OrdinalIgnoreCase) && value.Contains('=', StringComparison.Ordinal))
-            ? Hidden : MaskUrl(value);
+            ? Hidden : MaskCredentials(value);
 
-    internal static string MaskUrl(string value) =>
-        HasSensitiveUrlParts(value) || HasConnectionCredentials(value) ? Hidden : value;
+    /// <summary>Hides credentials in addresses embedded in display text.</summary>
+    public static string MaskCredentials(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return HasSensitiveUrlParts(value) || HasConnectionCredentials(value) ? Hidden : value;
+    }
 }

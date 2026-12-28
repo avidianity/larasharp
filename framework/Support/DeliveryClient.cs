@@ -2,9 +2,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Support;
 
-internal static class DeliveryClient
+/// <summary>Registers HTTP clients for outbound deliveries.</summary>
+public static class DeliveryClient
 {
-    internal static void Register(IServiceCollection services, string name)
+    /// <summary>Creates a named client without cookies or redirects.</summary>
+    public static void Register(IServiceCollection services, string name)
     {
         services.TryAddKeyedSingleton<SocketsHttpHandler>(name, (_, _) => new()
         {

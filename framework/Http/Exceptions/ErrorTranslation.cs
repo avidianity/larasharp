@@ -7,19 +7,24 @@ using Toon.Format;
 namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>Turns any exception that reaches the HTTP root into an <see cref="HttpException"/>.</summary>
-internal static partial class ErrorTranslation
+public static partial class ErrorTranslation
 {
+    /// <summary>Names the message for an invalid field type.</summary>
     public const string InvalidTypeKey = "http-validation.InvalidType";
-    public const string UnknownFieldKey = "http-validation.UnknownField";
+    internal const string UnknownFieldKey = "http-validation.UnknownField";
+    /// <summary>Names the message for malformed JSON.</summary>
     public const string InvalidJsonKey = "http-validation.InvalidJson";
-    public const string InvalidToonKey = "http-validation.InvalidToon";
+    internal const string InvalidToonKey = "http-validation.InvalidToon";
 
     /// <summary>Returns the HTTP error for an exception; anything unknown becomes a 500.</summary>
     public static HttpException Translate(
         Exception exception,
         MessageCatalog messages,
-        IApplicationExceptionHandler? handler = null) =>
-        TranslateMapped(handler is not null ? handler.Map(exception) : exception, messages);
+        IApplicationExceptionHandler? handler = null)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        return TranslateMapped(handler is not null ? handler.Map(exception) : exception, messages);
+    }
 
     private static HttpException TranslateMapped(Exception mapped, MessageCatalog messages) => mapped switch
     {
@@ -44,8 +49,11 @@ internal static partial class ErrorTranslation
     public static string FieldKey(string path) =>
         Indexer().Replace(path, ".$1").TrimStart('$').TrimStart('.');
 
-    internal static HttpException Json(JsonException json, MessageCatalog messages)
+    /// <summary>Translates a JSON failure into an HTTP client error.</summary>
+    public static HttpException Json(JsonException json, MessageCatalog messages)
     {
+        ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(messages);
         var field = FieldKey(json.Path ?? string.Empty);
         if (field.Length == 0 || IsReaderException(json))
             return Field("body", messages.Get(InvalidJsonKey));

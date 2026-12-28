@@ -6,7 +6,7 @@ using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue.Workers;
 
-internal sealed class JobRuntime(QueueSetup setup)
+internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs
 {
     public JobRegistry Registry => setup.Registry;
 

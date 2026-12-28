@@ -4,10 +4,12 @@ using System.Runtime.ExceptionServices;
 namespace Larasharp.Framework.Foundation;
 
 /// <summary>Runs work with the services of a new scope, now or detached from its caller.</summary>
-internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isolation)
+public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isolation)
 {
-    internal async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work)
+    /// <summary>Runs work with fresh services in the captured isolation scope.</summary>
+    public async Task<T> RunAsync<T>(Func<IServiceProvider, Task<T>> work)
     {
+        ArgumentNullException.ThrowIfNull(work);
         var scope = scopes.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var services = scope.ServiceProvider;
@@ -22,7 +24,7 @@ internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope is
     /// Starts work that outlives its caller. It keeps the isolation scope of the caller, but not its transaction,
     /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds, unless the handler itself fails.
     /// </summary>
-    internal Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
+    public Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
     {
         var enter = isolation.Capture();
         var hold = isolation.Hold();

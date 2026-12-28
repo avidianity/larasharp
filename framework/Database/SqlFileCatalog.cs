@@ -36,7 +36,8 @@ public static class SqlFileCatalog
             + "If the file exists in your source tree, the project file must copy 'database/queries/**/*.sql' to the output directory.", file));
     }
 
-    internal static string NormalizeDriver(string driver, string paramName)
+    /// <summary>Validates and normalizes a driver folder name.</summary>
+    public static string NormalizeDriver(string driver, string paramName)
     {
         ValidateSegment(driver, "Expected a database driver name.", paramName);
         return DatabaseOptions.NormalizeDriverName(driver);

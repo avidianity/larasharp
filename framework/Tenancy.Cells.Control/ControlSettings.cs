@@ -11,11 +11,11 @@ internal sealed record ControlSettings
 {
     private readonly Env env;
 
-    private ControlSettings(IReadOnlyDictionary<string, string> values, PostgresConnectionOptions central)
+    private ControlSettings(Env environment, PostgresConnectionOptions central)
     {
-        env = new Env(values);
+        env = environment;
         Central = central;
-        Servers = DatabaseServers.Read(env, values.Keys, central);
+        Servers = DatabaseServers.Read(env, env.Keys("CONTROL_"), central);
         Tenancy = ReadTenancy(env);
     }
 
@@ -28,22 +28,13 @@ internal sealed record ControlSettings
     /// <summary>Gets the hostnames that the application reserves. They are empty when the operator does not repeat these settings here.</summary>
     internal TenancyOptions Tenancy { get; }
 
-    internal static ControlSettings Read(string root)
-    {
-        var path = Path.Combine(root, ".env");
-        Dictionary<string, string> values = new(StringComparer.Ordinal);
-        if (File.Exists(path))
-        {
-            FileProtection.Check(path);
-            values = new(SettingsStore.ReadFileRaw(path), StringComparer.Ordinal);
-        }
+    internal static ControlSettings Read(string root) =>
+        From(SettingsStore.LoadWithEnvironment(Path.Combine(root, ".env")).CreateEnv());
 
-        foreach (var (name, value) in SettingsStore.ReadProcessEnvironment())
-            values[name] = value;
-        return From(values);
-    }
+    internal static ControlSettings From(IReadOnlyDictionary<string, string> values) =>
+        From(new SettingsStore(values).CreateEnv());
 
-    internal static ControlSettings From(IReadOnlyDictionary<string, string> values) => new(values, ReadCentral(values));
+    private static ControlSettings From(Env env) => new(env, ReadCentral(env));
 
     /// <summary>Finds a secret of one part, such as the password of a login. Never write it to a table or to the output.</summary>
     internal Secret? FindSecret(string name) =>
@@ -74,10 +65,9 @@ internal sealed record ControlSettings
         }
     }
 
-    private static PostgresConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
+    private static PostgresConnectionOptions ReadCentral(Env env)
     {
-        var env = new Env(values);
-        var hasDatabaseSettings = values.Keys.Any(static key => key.StartsWith("DB_", StringComparison.Ordinal));
+        var hasDatabaseSettings = env.Keys("DB_").Any();
         if (!hasDatabaseSettings)
             throw new TenancyException("The control tool needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
 

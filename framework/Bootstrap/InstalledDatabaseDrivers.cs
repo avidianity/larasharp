@@ -21,32 +21,8 @@ internal static class InstalledDatabaseDrivers
         catch (Exception error) when (IsSettingsProblem(error))
         {
         }
-        return options is null ? ReadEnvironmentDriver(root) : options.Get<DatabaseOptions>().Driver;
+        return options is null ? SettingsStore.ReadEnvironmentValue(root, "DB_CONNECTION") : options.Get<DatabaseOptions>().Driver;
     }
-
-    private static string? ReadEnvironmentDriver(string root)
-    {
-        var processEnv = SettingsStore.ReadProcessEnvironment();
-        if (TryGetNonEmpty(processEnv, "DB_CONNECTION") is { } fromProcess)
-            return fromProcess;
-        var path = SelectFallbackEnvironmentFile(root, processEnv);
-        return path is null ? null : TryGetNonEmpty(SettingsStore.ReadFileRaw(path), "DB_CONNECTION");
-    }
-
-    private static string? SelectFallbackEnvironmentFile(string root, Dictionary<string, string> processEnv)
-    {
-        var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
-        var selected = EnvironmentSelection.SelectFile(root, target);
-        if (File.Exists(selected))
-            return selected;
-        if (processEnv.ContainsKey("APP_NAME") || target is not (null or "local"))
-            return null;
-        var sample = Path.Combine(root, ".env.example");
-        return File.Exists(sample) ? sample : null;
-    }
-
-    private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
-        values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
     internal static async Task<int> PublishAsync(ApplicationDefinition definition, string root, ConsoleContext context)
     {

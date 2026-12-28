@@ -7,5 +7,5 @@ public sealed record CommandOptions(
     bool Isolatable = false)
 {
     /// <summary>True when the command handler records <see cref="ConsoleTelemetry"/> inside its booted host.</summary>
-    internal bool RecordsOwnTelemetry { get; init; }
+    public bool RecordsOwnTelemetry { get; init; }
 }

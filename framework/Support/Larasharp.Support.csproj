@@ -5,12 +5,4 @@
     <RootNamespace>Larasharp.Framework.Support</RootNamespace>
     <Description>Core primitives, clock, money, entity IDs, secrets, string and number helpers, URLs, timeboxes, lotteries, and HTTP delivery client for Larasharp.</Description>
   </PropertyGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Larasharp.Logging" />
-    <InternalsVisibleTo Include="Larasharp.Mail" />
-    <InternalsVisibleTo Include="Larasharp.Notifications" />
-    <InternalsVisibleTo Include="Larasharp.Telemetry" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
-  </ItemGroup>
 </Project>

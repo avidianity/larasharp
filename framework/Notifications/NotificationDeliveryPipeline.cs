@@ -1,7 +1,7 @@
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Notifications.Channels;
 using Larasharp.Framework.Notifications.Contracts;
-using Larasharp.Framework.Queue.Workers;
+using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -27,7 +27,7 @@ internal static class NotificationDeliveryPipeline
     }
 
     public static Task DeliverAsync(
-        JobRuntime runtime,
+        IPackageJobs runtime,
         IServiceProvider? services,
         Recipient recipient,
         Notification notification,
@@ -43,7 +43,7 @@ internal static class NotificationDeliveryPipeline
     }
 
     private static async Task<bool> DeliverChannelAsync(
-        JobRuntime runtime,
+        IPackageJobs runtime,
         IServiceProvider? services,
         Recipient recipient,
         Notification notification,

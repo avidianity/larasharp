@@ -4,7 +4,7 @@ using Larasharp.Framework.Database.Contracts;
 namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Finds the SQL files of this package, which exist only for PostgreSQL.</summary>
-internal static class CellsSql
+public static class CellsSql
 {
     internal const string Driver = "pgsql";
 
@@ -24,5 +24,6 @@ internal static class CellsSql
             NextStep = TenantApplication.NextStep,
         };
 
-    internal static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
+    /// <summary>Binds the cell directory queries to a database connection.</summary>
+    public static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
 }

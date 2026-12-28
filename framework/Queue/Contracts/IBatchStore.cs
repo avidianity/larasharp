@@ -39,12 +39,16 @@ public interface IBatchStore
         return work(cancellationToken);
     }
 
-    internal Task CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken);
+    /// <summary>Creates a batch with the initial job count.</summary>
+    public Task CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken);
 
-    internal Task<JobBatch?> AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
+    /// <summary>Adds jobs to an open batch.</summary>
+    public Task<JobBatch?> AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
         Task.FromResult<JobBatch?>(null);
 
-    internal Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken);
+    /// <summary>Records a successful job and returns updated counts.</summary>
+    public Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken);
 
-    internal Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken);
+    /// <summary>Records a failed job and optionally cancels the batch.</summary>
+    public Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken);
 }

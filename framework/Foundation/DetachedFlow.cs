@@ -1,9 +1,10 @@
 namespace Larasharp.Framework.Foundation;
 
 /// <summary>Starts work that outlives its caller, without the caller's transaction, request, or isolation scope.</summary>
-internal static class DetachedFlow
+public static class DetachedFlow
 {
-    internal static Task Run(Func<Task> work)
+    /// <summary>Runs work without inheriting the caller's execution context.</summary>
+    public static Task Run(Func<Task> work)
     {
         if (ExecutionContext.IsFlowSuppressed())
             return Task.Run(work);
@@ -12,7 +13,7 @@ internal static class DetachedFlow
     }
 
     /// <summary>Starts work like <see cref="Run"/>, but on its own thread until its first real wait. Use it for work that can block.</summary>
-    internal static Task RunOnOwnThread(Func<Task> work)
+    public static Task RunOnOwnThread(Func<Task> work)
     {
         if (ExecutionContext.IsFlowSuppressed())
             return Start(work);

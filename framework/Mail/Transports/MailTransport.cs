@@ -13,7 +13,8 @@ public abstract class MailTransport : IMailTransport
     public async Task SendAsync(Email email, CancellationToken cancellationToken) =>
         _ = await TrySendAsync(email, cancellationToken).ConfigureAwait(false);
 
-    internal Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
+    /// <summary>Returns whether the transport sent the message.</summary>
+    public Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(email);
         if (Globals is not null)
@@ -30,7 +31,7 @@ public abstract class MailTransport : IMailTransport
             await DeliverAsync(email, null, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        if (ActiveScope.Current.Value?.Provider is { } current)
+        if (ActiveScope.Current?.Provider is { } current)
             return await SubmitAsync(current, email, cancellationToken).ConfigureAwait(false);
 
         var scope = Scopes.CreateAsyncScope();

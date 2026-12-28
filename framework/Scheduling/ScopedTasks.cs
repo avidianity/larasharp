@@ -11,10 +11,10 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
 {
     private readonly ScheduleLocks locks = new(queue, schedule);
 
-    private IScheduleScopes Scopes => queue.Runtime.Services?.GetService<IScheduleScopes>()
+    private IScheduleScopes Scopes => queue.Jobs.Services?.GetService<IScheduleScopes>()
         ?? throw new InvalidOperationException("A scheduled task runs in each isolation scope, but no registered package provides isolation scopes.");
 
-    private IMissedTasks? MissedTasks => queue.Runtime.Services?.GetService<IMissedTasks>();
+    private IMissedTasks? MissedTasks => queue.Jobs.Services?.GetService<IMissedTasks>();
 
     internal string Label => Scopes.Label;
 
@@ -154,7 +154,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
     private async Task<IReadOnlyList<ScheduleRun>> FailAsync(
         ScheduledJob[] jobs, ScheduleScope? scope, DateTimeOffset tick, Exception error, CancellationToken cancellationToken)
     {
-        var runtime = queue.Runtime;
+        var runtime = queue.Jobs;
         await Worker.ReportSafelyAsync(runtime.Services, exceptions, runtime.Logger, "scheduler", error, cancellationToken).ConfigureAwait(false);
         foreach (var job in jobs)
             JobsLog.ScheduleFailed(runtime.Logger, scope is null ? job.Name : $"{job.Name} ({scope.Name})", tick, error);

@@ -32,7 +32,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options) : INot
         ArgumentNullException.ThrowIfNull(defaults);
         cancellationToken.ThrowIfCancellationRequested();
         var notificationName = JobRegistry.NameOf(notification.GetType());
-        _ = queue.Runtime.Registry.Resolve(notificationName);
+        _ = queue.Jobs.Registry.Resolve(notificationName);
 
         var dispatches = PlanDispatches(recipients, notification, defaults);
         var data = JobRegistry.Serialize(notification);
@@ -76,7 +76,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options) : INot
             foreach (var channel in channels)
             {
                 await NotificationDeliveryPipeline.DeliverAsync(
-                    queue.Runtime, queue.Runtime.Services, recipient, notification, channel, cancellationToken).ConfigureAwait(false);
+                    queue.Jobs, queue.Jobs.Services, recipient, notification, channel, cancellationToken).ConfigureAwait(false);
             }
         }
     }

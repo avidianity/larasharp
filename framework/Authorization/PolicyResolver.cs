@@ -5,15 +5,16 @@ using System.Reflection;
 namespace Larasharp.Framework.Authorization;
 
 /// <summary>Resolves registered or <see cref="UsePolicyAttribute"/>-declared resource policies and dispatches type-level checks.</summary>
-internal static class PolicyResolver
+public static class PolicyResolver
 {
     private static readonly ConcurrentDictionary<Type, Func<IGate, string, CancellationToken, ValueTask<AuthorizationResponse>>> TypeAuthorizers = new();
     private static readonly MethodInfo GenericAuthorizeMethod = typeof(PolicyResolver)
         .GetMethod(nameof(AuthorizeGenericAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    public static IResourcePolicy<T>? ResolveResourcePolicy<T>(IServiceProvider services, out bool owned)
+    internal static IResourcePolicy<T>? ResolveResourcePolicy<T>(IServiceProvider services, out bool owned)
         where T : notnull
     {
+        ArgumentNullException.ThrowIfNull(services);
         owned = false;
         var registered = services.GetService<IResourcePolicy<T>>();
         if (registered is not null)
@@ -30,7 +31,7 @@ internal static class PolicyResolver
         return (IResourcePolicy<T>)ActivatorUtilities.CreateInstance(services, policyType);
     }
 
-    public static bool HasPolicy<T>(IServiceProvider services, string? ability)
+    internal static bool HasPolicy<T>(IServiceProvider services, string? ability)
         where T : notnull
     {
         if (!string.IsNullOrWhiteSpace(ability))
@@ -62,6 +63,7 @@ internal static class PolicyResolver
         return attribute.PolicyType;
     }
 
+    /// <summary>Checks an ability against the resource type.</summary>
     public static ValueTask<AuthorizationResponse> AuthorizeResourceTypeAsync(
         IGate gate,
         Type resourceType,

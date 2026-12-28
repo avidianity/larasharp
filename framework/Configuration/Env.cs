@@ -74,7 +74,7 @@ public sealed class Env
     }
 
     /// <summary>Preserves surrounding spaces when they are part of a password.</summary>
-    internal Secret? ExactSecret(string key)
+    public Secret? ExactSecret(string key)
     {
         if (!raw.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
             return null;

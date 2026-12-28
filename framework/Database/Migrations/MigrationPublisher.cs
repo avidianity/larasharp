@@ -6,7 +6,7 @@ using System.Globalization;
 namespace Larasharp.Framework.Database.Migrations;
 
 /// <summary>Writes the migrations of packages into the application.</summary>
-internal static class MigrationPublisher
+public static class MigrationPublisher
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
@@ -43,7 +43,7 @@ internal static class MigrationPublisher
     /// <summary>Finds the file of a migration, whatever its time is.</summary>
     /// <param name="path">The folder of the migrations.</param>
     /// <param name="name">The name of the migration, without its time.</param>
-    internal static string? Find(string path, string name) => Directory.Exists(path)
+    public static string? Find(string path, string name) => Directory.Exists(path)
         ? Directory.EnumerateFiles(path, "*.sql").Select(static file => Path.GetFileName(file))
             .FirstOrDefault(file => file.AsSpan(file.IndexOf('_', StringComparison.Ordinal) + 1).SequenceEqual($"{name}.sql"))
         : null;

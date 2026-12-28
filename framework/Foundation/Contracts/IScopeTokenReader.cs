@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>Reads the isolation scope in a kind of access token, for packages that know nothing about tokens.</summary>
-internal interface IScopeTokenReader
+public interface IScopeTokenReader
 {
     /// <summary>
     /// Returns the scope that issued the token, or null.

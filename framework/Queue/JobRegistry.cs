@@ -17,7 +17,8 @@ public sealed class JobRegistry
     /// <summary>Gets every registered type.</summary>
     public IEnumerable<Type> Types => types.Values;
 
-    internal int Version => Volatile.Read(ref version);
+    /// <summary>Gets the revision of the registered types.</summary>
+    public int Version => Volatile.Read(ref version);
 
     /// <summary>Registers types explicitly.</summary>
     /// <param name="registered">The types to add.</param>
@@ -65,9 +66,15 @@ public sealed class JobRegistry
             ? type
             : throw new KeyNotFoundException($"Unregistered job type: {name}");
 
-    internal static string Serialize(object value) => JsonSerializer.Serialize(value, value.GetType(), PayloadJson.Options);
+    /// <summary>Serializes an object using the job format.</summary>
+    public static string Serialize(object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return JsonSerializer.Serialize(value, value.GetType(), PayloadJson.Options);
+    }
 
-    internal object Deserialize(string name, string json) =>
+    /// <summary>Reads an object of a registered type.</summary>
+    public object Deserialize(string name, string json) =>
         JsonSerializer.Deserialize(json, Resolve(name), PayloadJson.Options)
             ?? throw new JsonException($"Empty data for {name}.");
 }

@@ -20,34 +20,34 @@ public sealed class QueuedListenerJob : Job
     /// <summary>Gets the optional maximum attempts for this listener.</summary>
     public int? MaxTries { get; init; }
 
+    protected override int? Tries => MaxTries;
+
     /// <summary>Gets the optional maximum unhandled exceptions before this listener fails.</summary>
     public int? MaxExceptionsLimit { get; init; }
+
+    protected override int? MaxExceptions => MaxExceptionsLimit;
 
     /// <summary>Gets the optional per-attempt timeout in seconds.</summary>
     public int? TimeoutSeconds { get; init; }
 
+    protected override TimeSpan? Timeout =>
+        TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
+
     /// <summary>Gets a value indicating whether a timeout fails the listener immediately.</summary>
     public bool FailOnTimeoutFlag { get; init; }
+
+    protected override bool FailOnTimeout => FailOnTimeoutFlag;
 
     /// <summary>Gets optional retry backoff delays in milliseconds.</summary>
     public IReadOnlyList<long>? BackoffMilliseconds { get; init; }
 
+    protected override IReadOnlyList<TimeSpan>? Backoff =>
+        BackoffMilliseconds is { Count: > 0 } values ? [.. values.Select(static ms => TimeSpan.FromMilliseconds(ms))] : null;
+
     /// <summary>Gets an optional retry deadline in UTC.</summary>
     public DateTimeOffset? RetryUntilAt { get; init; }
 
-    protected internal override int? Tries => MaxTries;
-
-    protected internal override int? MaxExceptions => MaxExceptionsLimit;
-
-    protected internal override TimeSpan? Timeout =>
-        TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
-
-    protected internal override bool FailOnTimeout => FailOnTimeoutFlag;
-
-    protected internal override IReadOnlyList<TimeSpan>? Backoff =>
-        BackoffMilliseconds is { Count: > 0 } values ? [.. values.Select(static ms => TimeSpan.FromMilliseconds(ms))] : null;
-
-    protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => RetryUntilAt;
+    protected override DateTimeOffset? RetryUntil(DateTimeOffset now) => RetryUntilAt;
 
     /// <inheritdoc />
     public override Task HandleAsync(JobContext context, CancellationToken cancellationToken)
@@ -101,8 +101,8 @@ public sealed class QueuedListenerJob : Job
 
     private (object Listener, Type Contract, object Payload) Resolve(JobContext context)
     {
-        var registry = context.Runtime.Registry;
-        var listener = context.Runtime.Create(registry.Resolve(Listener));
+        var registry = context.Jobs.Registry;
+        var listener = context.Jobs.Create(registry.Resolve(Listener));
         var contract = registry.Resolve(Contract ?? Event);
         var payload = registry.Deserialize(Event, Data);
         return (listener, contract, payload);

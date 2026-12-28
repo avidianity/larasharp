@@ -1,8 +1,9 @@
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>Lists keyed drivers registered in the container so errors and <c>config:show</c> never leak unknown values.</summary>
-internal sealed class DriverCatalog(IServiceCollection services)
+public sealed class DriverCatalog(IServiceCollection services)
 {
+    /// <summary>Lists registered driver names for the service.</summary>
     public string[] NamesOf(Type serviceType) =>
         [.. RegisteredNames(serviceType).Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
@@ -28,8 +29,10 @@ internal sealed class DriverCatalog(IServiceCollection services)
     internal static string Undeclared(string key, string value) =>
         DriverPackages.IsDriverSetting(key) ? ConfigMasking.Hidden : value;
 
+    /// <summary>Hides unknown driver names and credentials for display.</summary>
     public string MaskDisplay(string key, string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         var driverSetting = services
             .Where(static descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == typeof(Setting))
             .Select(static descriptor => descriptor.ImplementationInstance as Setting)
@@ -40,7 +43,7 @@ internal sealed class DriverCatalog(IServiceCollection services)
         var known = driverSetting.List
             ? value.Split(',', StringSplitOptions.TrimEntries).All(IsKnown)
             : IsKnown(value);
-        return known ? ConfigMasking.MaskUrl(value) : ConfigMasking.Hidden;
+        return known ? ConfigMasking.MaskCredentials(value) : ConfigMasking.Hidden;
 
         bool IsKnown(string candidate) => candidate == driverSetting.Fallback || names.Contains(candidate, StringComparer.Ordinal);
     }

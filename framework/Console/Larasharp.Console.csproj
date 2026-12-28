@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
     <EmbeddedResource Include="Stubs/*.stub" LogicalName="Larasharp.Framework.Console.Stubs.%(Filename).stub" />
     <EmbeddedResource Include="Lang/cli.txt" LogicalName="Larasharp.Framework.Console.cli.txt" />
   </ItemGroup>

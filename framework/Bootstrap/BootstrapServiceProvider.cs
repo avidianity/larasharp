@@ -1,20 +1,13 @@
-using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
-using Larasharp.Framework.Cache.Contracts;
-using Larasharp.Framework.Http.Idempotency;
-using Larasharp.Framework.Http.RateLimiting;
-using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
-using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -56,27 +49,6 @@ public sealed class BootstrapServiceProvider(
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
-        services.TryAddSingleton<HttpCacheShutdown>();
-        services.AddHostedService(provider => provider.GetRequiredService<HttpCacheShutdown>());
-        var prefix = HttpCacheKeys.Prefix(options.Get<AppOptions>());
-        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Get<CacheOptions>().Store);
-        services.TryAddSingleton<IThrottleStore>(provider =>
-        {
-            var driver = Driver(provider);
-            var time = provider.GetRequiredService<TimeProvider>();
-            return driver is ArrayCache or NullCache
-                ? new MemoryThrottleStore(time)
-                : provider.GetRequiredService<HttpCacheShutdown>().Track(new CacheThrottleStore(driver, prefix, time));
-        });
-        services.TryAddSingleton<IIdempotencyClaimStore>(provider =>
-        {
-            var driver = Driver(provider);
-            var http = provider.GetRequiredService<IOptions<HttpOptions>>().Value;
-            return driver is ArrayCache or NullCache
-                ? new MemoryIdempotencyClaimStore(provider.GetRequiredService<TimeProvider>(), http.IdempotencyLifetime,
-                    http.MaxIdempotencyEntries, http.MaxIdempotencyBodyBytes)
-                : provider.GetRequiredService<HttpCacheShutdown>().Track(new CacheIdempotencyClaimStore(
-                    driver, prefix, http.IdempotencyLifetime, provider.GetService<ILogger<CacheIdempotencyClaimStore>>()));
-        });
+        services.AddHttpCacheStores(options);
     }
 }

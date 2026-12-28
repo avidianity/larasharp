@@ -44,7 +44,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             return;
         }
 
-        await writer.WriteLineAsync($"{ConfigMasking.MaskUrl(options.Get<AppOptions>().Name)} ({options.Get<AppOptions>().Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await writer.WriteLineAsync($"{ConfigMasking.MaskCredentials(options.Get<AppOptions>().Name)} ({options.Get<AppOptions>().Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("environment"))
             await WriteSectionAsync(writer, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("drivers"))
@@ -124,9 +124,9 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
 
     private static KeyValuePair<string, string>[] EnvironmentEntries(SettingsStore options, string maintenance) =>
     [
-        new("name", ConfigMasking.MaskUrl(options.Get<AppOptions>().Name)),
+        new("name", ConfigMasking.MaskCredentials(options.Get<AppOptions>().Name)),
         new("environment", options.Get<AppOptions>().Environment),
-        .. options.Get<AppOptions>().Instance.Length == 0 ? Array.Empty<KeyValuePair<string, string>>() : [new("instance", ConfigMasking.MaskUrl(options.Get<AppOptions>().Instance))],
+        .. options.Get<AppOptions>().Instance.Length == 0 ? Array.Empty<KeyValuePair<string, string>>() : [new("instance", ConfigMasking.MaskCredentials(options.Get<AppOptions>().Instance))],
         new("file", options.FileName),
         new("debug", options.Get<AppOptions>().Debug ? "enabled" : "disabled"),
         new("timezone", options.Get<AppOptions>().Timezone),

@@ -31,8 +31,11 @@ public static class IsolationKey
     }
 
     /// <summary>Returns the key that <see cref="Scope"/> received.</summary>
-    internal static string Unscope(string key) =>
-        key.StartsWith(Marker, StringComparison.Ordinal) ? key.Split(':', 3)[2] : key;
+    public static string Unscope(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return key.StartsWith(Marker, StringComparison.Ordinal) ? key.Split(':', 3)[2] : key;
+    }
 
     /// <summary>Returns a storage path prefix for the scope, or null when unscoped.</summary>
     /// <remarks>Application paths cannot contain a tilde, so none can reach the prefix of a scope.</remarks>
@@ -40,11 +43,16 @@ public static class IsolationKey
         isolationScope is null ? null : $"~iso/{Encode(isolationScope)}";
 
     /// <summary>Returns whether a path is in the reserved area of the scopes, also when it names none.</summary>
-    internal static bool IsScopePath(string path) => path == "~iso" || path.StartsWith("~iso/", StringComparison.Ordinal);
+    public static bool IsScopePath(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return path == "~iso" || path.StartsWith("~iso/", StringComparison.Ordinal);
+    }
 
     /// <summary>Returns the scope of a path below <see cref="PathPrefix"/>, or null for every other path.</summary>
-    internal static string? ScopeOfPath(string path)
+    public static string? ScopeOfPath(string path)
     {
+        ArgumentNullException.ThrowIfNull(path);
         if (path.Split('/', 3) is not ["~iso", var token, not ""] || !Base64Url.IsValid(token))
             return null;
         var scope = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(token));

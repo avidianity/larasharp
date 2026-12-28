@@ -108,8 +108,11 @@ public sealed class Schedule
         Command(CommandSignatureAttribute.Of(typeof(TCommand)).Name, arguments);
 
     /// <summary>Gets the name of a task with its number among the tasks of the same name, because each of them needs its own claim.</summary>
-    internal string KeyOf(ScheduledJob job) =>
-        $"{job.Name}:{jobs.Take(job.Position).Count(other => string.Equals(other.Name, job.Name, StringComparison.Ordinal))}";
+    public string KeyOf(ScheduledJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return $"{job.Name}:{jobs.Take(job.Position).Count(other => string.Equals(other.Name, job.Name, StringComparison.Ordinal))}";
+    }
 
     private ScheduledJob Add(ScheduledJob entry)
     {

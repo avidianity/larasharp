@@ -33,7 +33,7 @@ internal sealed class SchedulePruner(QueueManager queue)
         limit.CancelAfter(Budget);
         try
         {
-            await queue.Runtime.Atomics.PruneAsync(limit.Token).ConfigureAwait(false);
+            await queue.Jobs.Atomics.PruneAsync(limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -41,7 +41,7 @@ internal sealed class SchedulePruner(QueueManager queue)
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            JobsLog.SchedulePruneFailed(queue.Runtime.Logger, error);
+            JobsLog.SchedulePruneFailed(queue.Jobs.Logger, error);
         }
     }
 }

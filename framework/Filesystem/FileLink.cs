@@ -6,11 +6,13 @@ namespace Larasharp.Framework.Filesystem;
 /// <param name="Address">The address with the configured host, which the signature covers.</param>
 /// <param name="Disk">The name of the disk, or null for the default one.</param>
 /// <param name="Scope">The isolation scope that owns the file, or null when the address is broken.</param>
-internal sealed record FileLink(Uri Address, string? Disk, string? Scope)
+public sealed record FileLink(Uri Address, string? Disk, string? Scope)
 {
     /// <summary>Returns the link, or null for an address outside the reserved paths of the scopes.</summary>
-    internal static FileLink? Read(HttpRequest request, Uri origin)
+    public static FileLink? Read(HttpRequest request, Uri origin)
     {
+        ArgumentNullException.ThrowIfNull(origin);
+        ArgumentNullException.ThrowIfNull(request);
         if (AddressOf(request, origin) is not { } address || !address.AbsoluteUri.StartsWith(origin.AbsoluteUri, StringComparison.Ordinal))
             return null;
 

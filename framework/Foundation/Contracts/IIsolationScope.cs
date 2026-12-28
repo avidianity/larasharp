@@ -11,5 +11,5 @@ public interface IIsolationScope
     Func<Func<Task>, Task> Capture();
 
     /// <summary>Keeps the work of the current scope open until the result is disposed, for work that starts a moment later.</summary>
-    internal IDisposable? Hold() => null;
+    IDisposable? Hold() => null;
 }

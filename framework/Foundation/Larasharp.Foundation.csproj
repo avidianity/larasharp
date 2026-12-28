@@ -9,23 +9,5 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Foundation.Generators/Larasharp.Foundation.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="../Foundation.Generators/bin/$(Configuration)/netstandard2.0/Larasharp.Foundation.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    <InternalsVisibleTo Include="Larasharp.Authentication" />
-    <InternalsVisibleTo Include="Larasharp.Authentication.Jwt" />
-    <InternalsVisibleTo Include="Larasharp.Broadcasting" />
-    <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
-    <InternalsVisibleTo Include="Larasharp.Cache" />
-    <InternalsVisibleTo Include="Larasharp.Database" />
-    <InternalsVisibleTo Include="Larasharp.Encryption" />
-    <InternalsVisibleTo Include="Larasharp.Filesystem" />
-    <InternalsVisibleTo Include="Larasharp.Http" />
-    <InternalsVisibleTo Include="Larasharp.Mcp" />
-    <InternalsVisibleTo Include="Larasharp.OAuth" />
-    <InternalsVisibleTo Include="Larasharp.Redis" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
-    <InternalsVisibleTo Include="Larasharp.Testing" />
-    <InternalsVisibleTo Include="Larasharp.Validation" />
   </ItemGroup>
 </Project>

@@ -9,7 +9,5 @@
     <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Testing" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
   </ItemGroup>
 </Project>

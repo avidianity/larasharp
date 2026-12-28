@@ -123,5 +123,6 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         });
     }
 
-    internal static string NormalizeDriverName(string value) => NormalizeDriver(value) ?? "";
+    /// <summary>Returns the canonical database driver name.</summary>
+    public static string NormalizeDriverName(string value) => NormalizeDriver(value) ?? "";
 }

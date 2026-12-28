@@ -9,7 +9,12 @@ public sealed class Access(AccessActor actor, IGrants grants, IServiceProvider s
     private readonly IGrants grants = grants ?? throw new ArgumentNullException(nameof(grants));
     private readonly IServiceProvider services = services ?? throw new ArgumentNullException(nameof(services));
 
-    internal static bool IsDenial(UnauthorizedAccessException exception) => exception.Data.Contains(Denial);
+    /// <summary>Checks whether an authorization policy refused access.</summary>
+    public static bool IsDenial(UnauthorizedAccessException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Data.Contains(Denial);
+    }
 
     internal static void MarkDenial(UnauthorizedAccessException exception) => exception.Data[Denial] = true;
 

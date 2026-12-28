@@ -45,13 +45,13 @@ public sealed class ScheduledJob
     internal bool HasOwnZone { get; private set; }
 
     /// <summary>Gets a value indicating whether the task runs once in each isolation scope.</summary>
-    internal bool IsPerScope { get; private set; }
+    public bool IsPerScope { get; private set; }
 
     /// <summary>Gets the place of the task in the schedule.</summary>
     internal int Position { get; set; }
 
     /// <summary>Gets the console command that the task runs, or null.</summary>
-    internal string? CommandName { get; init; }
+    public string? CommandName { get; internal init; }
 
     /// <summary>Gets the lock lifetime when overlap prevention is on, or null when off.</summary>
     public TimeSpan? OverlapExpiry { get; private set; }
@@ -141,7 +141,8 @@ public sealed class ScheduledJob
         return this;
     }
 
-    internal ScheduledJob InEachScope()
+    /// <summary>Runs the task separately for each isolation scope.</summary>
+    public ScheduledJob InEachScope()
     {
         IsPerScope = true;
         return this;

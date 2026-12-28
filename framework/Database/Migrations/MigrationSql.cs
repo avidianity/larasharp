@@ -7,20 +7,22 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <param name="assembly">The assembly of the driver package.</param>
 /// <param name="driver">The name of the driver, which is also the name of its folder.</param>
 /// <remarks>The statements do not go through <see cref="EmbeddedSql"/>, because the query listeners of the application see migrations.</remarks>
-internal sealed class MigrationSql(Assembly assembly, string driver)
+public sealed class MigrationSql(Assembly assembly, string driver)
 {
     private readonly PackageSql files = new(assembly.GetName().Name!, driver, assembly, "Larasharp.Framework.Database.Sql");
 
     /// <summary>Gives the text of one embedded file as a query without parameters.</summary>
-    internal SqlQuery Read(string name) => SqlQuery.Raw(Text(name));
+    public SqlQuery Read(string name) => SqlQuery.Raw(Text(name));
 
-    internal Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken)
+    /// <summary>Creates the migration history table.</summary>
+    public Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return connection.ExecuteAsync(Read("bootstrap"), cancellationToken);
     }
 
-    internal Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken)
+    /// <summary>Reads the recorded migrations.</summary>
+    public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return DatabaseConnection.QueryObservedAsync(
@@ -31,7 +33,8 @@ internal sealed class MigrationSql(Assembly assembly, string driver)
             cancellationToken);
     }
 
-    internal Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken)
+    /// <summary>Records an applied migration.</summary>
+    public Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(migration);
@@ -42,5 +45,6 @@ internal sealed class MigrationSql(Assembly assembly, string driver)
             cancellationToken);
     }
 
-    internal string Text(string name) => files.Read(name);
+    /// <summary>Reads a named SQL resource of this driver.</summary>
+    public string Text(string name) => files.Read(name);
 }

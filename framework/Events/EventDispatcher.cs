@@ -43,22 +43,22 @@ public sealed class EventDispatcher : IEventDispatcher
         this.queue = queue;
         this.interceptors = [.. interceptors];
         this.runtimeListeners = runtimeListeners;
-        scope = queue.Runtime.Services?.GetService(typeof(DispatchScope)) as DispatchScope;
-        if (queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
+        scope = queue.Jobs.Services?.GetService(typeof(DispatchScope)) as DispatchScope;
+        if (queue.Jobs.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
             runtimeListeners.AttachSubscribers(subscribers, this);
     }
 
     private static IEnumerable<IEventDispatchInterceptor> ResolveInterceptors(QueueManager queue)
     {
         ArgumentNullException.ThrowIfNull(queue);
-        return queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventDispatchInterceptor>)) as IEnumerable<IEventDispatchInterceptor>
+        return queue.Jobs.Services?.GetService(typeof(IEnumerable<IEventDispatchInterceptor>)) as IEnumerable<IEventDispatchInterceptor>
             ?? [];
     }
 
     private static RuntimeListeners ResolveRuntimeListeners(QueueManager queue)
     {
         ArgumentNullException.ThrowIfNull(queue);
-        return queue.Runtime.Services?.GetService(typeof(RuntimeListeners)) as RuntimeListeners
+        return queue.Jobs.Services?.GetService(typeof(RuntimeListeners)) as RuntimeListeners
             ?? new RuntimeListeners();
     }
 
@@ -66,7 +66,7 @@ public sealed class EventDispatcher : IEventDispatcher
     public IReadOnlyList<ListenerEntry> Entries =>
         Array.AsReadOnly(Catalog.Entries);
 
-    private ListenerCatalog Catalog => ListenerCatalog.For(queue.Runtime.Registry);
+    private ListenerCatalog Catalog => ListenerCatalog.For(queue.Jobs.Registry);
 
     /// <summary>Registers a runtime async closure listener for <typeparamref name="TEvent"/>.</summary>
     public EventDispatcher Listen<TEvent>(Func<TEvent, CancellationToken, Task> handler)
@@ -162,8 +162,8 @@ public sealed class EventDispatcher : IEventDispatcher
         {
             if (!entry.Queued)
                 continue;
-            _ = queue.Runtime.Registry.Resolve(JobRegistry.NameOf(concrete));
-            _ = queue.Runtime.Registry.Resolve(JobRegistry.NameOf(entry.Event));
+            _ = queue.Jobs.Registry.Resolve(JobRegistry.NameOf(concrete));
+            _ = queue.Jobs.Registry.Resolve(JobRegistry.NameOf(entry.Event));
         }
     }
 
@@ -216,8 +216,8 @@ public sealed class EventDispatcher : IEventDispatcher
 
     /// <summary>Delivers after the commit in the isolation scope of the dispatch. A dispatch whose services ended by then gets new ones.</summary>
     private void AfterCommit(ITransactionContext transaction, Func<EventDispatcher, CancellationToken, Task> deliver) =>
-        transaction.AfterCommit(queue.Runtime.KeepIsolation(token => scope is { Ended: true }
-            ? queue.Runtime.RunAsync(queue, live => deliver(live.Runtime.Services!.GetRequiredService<EventDispatcher>(), token))
+        transaction.AfterCommit(queue.Jobs.KeepIsolation(token => scope is { Ended: true }
+            ? queue.Jobs.RunAsync(queue, live => deliver(live.Jobs.Services!.GetRequiredService<EventDispatcher>(), token))
             : deliver(this, token)));
 
     private Task EnqueueAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
@@ -229,14 +229,14 @@ public sealed class EventDispatcher : IEventDispatcher
         DateTimeOffset? retryUntil = null;
         if (entry.HasQueuedHooks)
         {
-            var listener = queue.Runtime.Create(entry.Listener);
+            var listener = queue.Jobs.Create(entry.Listener);
             if (!ListenerTypes.ShouldQueue(listener, entry.Event, value))
                 return Task.CompletedTask;
             dynamicConnection = ListenerTypes.ViaConnection(listener, entry.Event, value);
             dynamicQueue = ListenerTypes.ViaQueue(listener, entry.Event, value);
             dynamicDelay = ListenerTypes.Delay(listener, entry.Event, value);
             backoff = ListenerTypes.Backoff(listener, entry.Event);
-            retryUntil = ListenerTypes.RetryUntil(listener, entry.Event, value, queue.Runtime.Time.GetUtcNow());
+            retryUntil = ListenerTypes.RetryUntil(listener, entry.Event, value, queue.Jobs.Time.GetUtcNow());
         }
 
         if (dynamicDelay < TimeSpan.Zero)
@@ -254,5 +254,5 @@ public sealed class EventDispatcher : IEventDispatcher
     }
 
     private Task InvokeAsync(ListenerEntry entry, object value, CancellationToken cancellationToken) =>
-        ListenerTypes.InvokeAsync(queue.Runtime.Create(entry.Listener), entry.Event, value, cancellationToken);
+        ListenerTypes.InvokeAsync(queue.Jobs.Create(entry.Listener), entry.Event, value, cancellationToken);
 }

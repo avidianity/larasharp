@@ -7,5 +7,6 @@ namespace Larasharp.Framework.Queue.Contracts;
 /// <param name="ReservedAt">When the reservation started.</param>
 public sealed record ReservedJob(JobPayload Payload, string Raw, long Id, DateTimeOffset ReservedAt)
 {
-    internal long? ReservationTimestamp { get; init; }
+    /// <summary>Gets the exact driver timestamp used to match the reservation.</summary>
+    public long? ReservationTimestamp { get; init; }
 }

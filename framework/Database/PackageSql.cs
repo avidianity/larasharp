@@ -72,9 +72,10 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     }
 
     /// <summary>Runs the files on connections that the caller opens.</summary>
-    internal EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) => new(this, driver, open);
+    public EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) => new(this, driver, open);
 
-    internal bool Supports(string driver) => DatabaseOptions.NormalizeDriverName(driver) == Driver;
+    /// <summary>Checks whether these files target the given driver.</summary>
+    public bool Supports(string driver) => DatabaseOptions.NormalizeDriverName(driver) == Driver;
 
     /// <summary>Gives the text of one file.</summary>
     internal string Read(string name)

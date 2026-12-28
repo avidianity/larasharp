@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Foundation;
 /// The operating system drops the lock when its process ends, so a file that stays behind never blocks a later run.
 /// The file stays, because removing it could give two processes a lock on two different files.
 /// </remarks>
-internal static class FileLock
+public static class FileLock
 {
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(50);
 
@@ -16,7 +16,7 @@ internal static class FileLock
     /// <param name="patience">The longest time to wait for another process.</param>
     /// <param name="cancellationToken">Stops the wait.</param>
     /// <returns>The open file, or null when another process holds the lock for longer than the patience.</returns>
-    internal static async Task<FileStream?> TryAcquireAsync(string path, TimeSpan patience, CancellationToken cancellationToken)
+    public static async Task<FileStream?> TryAcquireAsync(string path, TimeSpan patience, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
         while (true)

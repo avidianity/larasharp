@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>Reaches a tenant by its code, for packages that do not depend on the tenancy package.</summary>
-internal interface ITenantGateway
+public interface ITenantGateway
 {
     /// <summary>
     /// Returns the headers that send a request to the tenant, and throws when the tenant does not exist or cannot be reached.

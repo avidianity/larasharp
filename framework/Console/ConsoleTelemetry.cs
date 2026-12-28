@@ -3,15 +3,19 @@ using System.Diagnostics.Metrics;
 
 namespace Larasharp.Framework.Console;
 
-internal static class ConsoleTelemetry
+/// <summary>Records command spans and metrics.</summary>
+public static class ConsoleTelemetry
 {
-    internal const string SourceName = "Larasharp.Console";
+    /// <summary>Identifies the command telemetry source.</summary>
+    public const string SourceName = "Larasharp.Console";
 
     private static readonly ActivitySource TraceSource = new(SourceName);
     private static readonly Meter Metrics = new(SourceName);
 
+    /// <summary>Records the duration and outcome of a command.</summary>
     public static async Task<int> ExecuteAsync(string commandName, Func<Task<int>> run)
     {
+        ArgumentNullException.ThrowIfNull(run);
         var started = Stopwatch.GetTimestamp();
         using var activity = TraceSource.StartActivity($"console.command {commandName}", ActivityKind.Internal);
         activity?.SetTag("console.command", commandName);

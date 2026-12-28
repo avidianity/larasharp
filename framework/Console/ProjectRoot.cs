@@ -18,7 +18,8 @@ public static class ProjectRoot
         return workingDirectory;
     }
 
-    internal static (string App, string Tests) Namespaces(string root)
+    /// <summary>Reads application and test namespaces for code generation.</summary>
+    public static (string App, string Tests) Namespaces(string root)
     {
         var appDir = Path.Combine(root, "app");
         var project = Directory.Exists(appDir) ? Directory.EnumerateFiles(appDir, "*.csproj").FirstOrDefault() : null;

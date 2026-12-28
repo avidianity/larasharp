@@ -4,13 +4,15 @@ using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Foundation;
 
-internal sealed class DriverLifecycle
+/// <summary>Coordinates initialization and disposal of shared drivers.</summary>
+public sealed class DriverLifecycle
 {
     private static readonly ConditionalWeakTable<IInitializable, DriverLifecycle> Drivers = new();
     private readonly Lock gate = new();
     private Task? setup;
 
-    internal static Task InitializeAsync(object driver, CancellationToken token)
+    /// <summary>Shares one initialization attempt among concurrent callers.</summary>
+    public static Task InitializeAsync(object driver, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(driver);
         return driver is IInitializable initializable
@@ -18,7 +20,8 @@ internal sealed class DriverLifecycle
             : Task.CompletedTask;
     }
 
-    internal static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
+    /// <summary>Disposes all resources before reporting failures.</summary>
+    public static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
     {
         ArgumentNullException.ThrowIfNull(resources);
         List<Exception>? errors = null;

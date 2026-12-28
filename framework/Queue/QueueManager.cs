@@ -42,6 +42,9 @@ public sealed class QueueManager
     /// <summary>Gets the batch store, if configured.</summary>
     public IBatchStore? Batches => Runtime.Batches;
 
+    /// <summary>Gets the services available to packages that dispatch jobs.</summary>
+    public Contracts.IPackageJobs Jobs => Runtime;
+
     internal JobRuntime Runtime { get; }
 
     internal JobRunner Runner { get; }
@@ -203,8 +206,13 @@ public sealed class QueueManager
     internal Task<long?> RestartSignalAsync(CancellationToken cancellationToken) =>
         Runtime.Atomics.GetAsync(Runtime.ForInstance(RestartKey), cancellationToken);
 
-    internal JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false) =>
-        JobPackager.Package(job, connection, queue, Runtime, deferRetryUntil);
+    /// <summary>Builds a payload for a package job before dispatch.</summary>
+    public JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(job);
+        return JobPackager.Package(job, connection, queue, Runtime, deferRetryUntil);
+    }
 
     internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
         job is null ? null : Package(job, connection, router.ResolveQueue(job, connection, queue, Connection), deferRetryUntil: true);
@@ -213,10 +221,13 @@ public sealed class QueueManager
     /// Sends a job now or after the commit. <paramref name="onStart"/> runs directly before the job can be stored or can run,
     /// and stops the dispatch when it throws.
     /// </summary>
-    internal async Task<bool> SendAsync(
+    public async Task<bool> SendAsync(
         JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,
         JobLock? onReject = null, Action? onStart = null)
     {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(payload);
         var transaction = AmbientTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {
@@ -301,8 +312,10 @@ public sealed class QueueManager
         return true;
     }
 
-    internal async Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks)
+    /// <summary>Releases all supplied job locks before reporting errors.</summary>
+    public async Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks)
     {
+        ArgumentNullException.ThrowIfNull(locks);
         List<Exception>? errors = null;
         foreach (var held in locks)
         {
@@ -323,9 +336,13 @@ public sealed class QueueManager
             throw new AggregateException(errors);
     }
 
-    internal bool LockRollsBack(QueueConnection connection, Exception error) =>
-        LockRollsBackOverride?.Invoke(connection, error)
+    /// <summary>Checks whether a failed dispatch rolls back its lock.</summary>
+    public bool LockRollsBack(QueueConnection connection, Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return LockRollsBackOverride?.Invoke(connection, error)
         ?? connection.Driver.LockRollsBack(Runtime.Atomics, AmbientTransaction.Current, error);
+    }
 
     internal async Task RunSyncChainAsync(
         JobPayload initial, QueueConnection connection, CancellationToken cancellationToken, Action? onStart = null)

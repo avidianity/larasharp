@@ -4,43 +4,48 @@ using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Events;
 
-internal static class ListenerTypes
+/// <summary>Discovers listener subscriptions.</summary>
+public static class ListenerTypes
 {
     private static readonly ConcurrentDictionary<Type, IEventInvoker> Invokers = new();
 
-    public static IEnumerable<Type> EventsOf(Type type) =>
-        type.GetInterfaces()
+    /// <summary>Lists the events handled by a listener type.</summary>
+    public static IEnumerable<Type> EventsOf(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.GetInterfaces()
             .Where(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IListener<>))
             .Select(contract => contract.GetGenericArguments()[0]);
+    }
 
-    public static bool HasQueuedHooks(Type listenerType, Type handled) =>
+    internal static bool HasQueuedHooks(Type listenerType, Type handled) =>
         typeof(IQueuedListener<>).MakeGenericType(handled).IsAssignableFrom(listenerType);
 
-    public static Task InvokeAsync(object listener, Type handled, object value, CancellationToken cancellationToken) =>
+    internal static Task InvokeAsync(object listener, Type handled, object value, CancellationToken cancellationToken) =>
         InvokerFor(handled).InvokeAsync(listener, value, cancellationToken);
 
-    public static bool ShouldQueue(object listener, Type handled, object value) =>
+    internal static bool ShouldQueue(object listener, Type handled, object value) =>
         InvokerFor(handled).ShouldQueue(listener, value);
 
-    public static string? ViaConnection(object listener, Type handled, object value) =>
+    internal static string? ViaConnection(object listener, Type handled, object value) =>
         InvokerFor(handled).ViaConnection(listener, value);
 
-    public static string? ViaQueue(object listener, Type handled, object value) =>
+    internal static string? ViaQueue(object listener, Type handled, object value) =>
         InvokerFor(handled).ViaQueue(listener, value);
 
-    public static TimeSpan? Delay(object listener, Type handled, object value) =>
+    internal static TimeSpan? Delay(object listener, Type handled, object value) =>
         InvokerFor(handled).Delay(listener, value);
 
-    public static IReadOnlyList<TimeSpan>? Backoff(object listener, Type handled) =>
+    internal static IReadOnlyList<TimeSpan>? Backoff(object listener, Type handled) =>
         InvokerFor(handled).Backoff(listener);
 
-    public static DateTimeOffset? RetryUntil(object listener, Type handled, object value, DateTimeOffset now) =>
+    internal static DateTimeOffset? RetryUntil(object listener, Type handled, object value, DateTimeOffset now) =>
         InvokerFor(handled).RetryUntil(listener, value, now);
 
-    public static IReadOnlyList<IJobMiddleware> Middleware(object listener, Type handled, object value) =>
+    internal static IReadOnlyList<IJobMiddleware> Middleware(object listener, Type handled, object value) =>
         InvokerFor(handled).Middleware(listener, value);
 
-    public static Task FailedAsync(object listener, Type handled, object value, Exception exception, CancellationToken cancellationToken) =>
+    internal static Task FailedAsync(object listener, Type handled, object value, Exception exception, CancellationToken cancellationToken) =>
         InvokerFor(handled).FailedAsync(listener, value, exception, cancellationToken);
 
     private static IEventInvoker InvokerFor(Type handled) =>

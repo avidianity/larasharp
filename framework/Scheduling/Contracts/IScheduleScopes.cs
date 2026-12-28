@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Scheduling.Contracts;
 
 /// <summary>Lists the isolation scopes of the application and runs scheduled work inside one of them.</summary>
-internal interface IScheduleScopes
+public interface IScheduleScopes
 {
     /// <summary>Gets the word that the application uses for a scope, such as <c>tenant</c>.</summary>
     string Label { get; }

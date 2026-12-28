@@ -21,7 +21,6 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Cells.Sql.pgsql.%(Filename).sql" />
     <EmbeddedResource Include="Sql/pgsql/migrations/*.sql" LogicalName="Larasharp.Framework.Tenancy.Cells.Sql.pgsql.migrations.%(Filename).sql" />
     <EmbeddedResource Include="Sql/pgsql/migrations/tenant/*.sql" LogicalName="Larasharp.Framework.Tenancy.Cells.Sql.Tenant.pgsql.migrations.%(Filename).sql" />

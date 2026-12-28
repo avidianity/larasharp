@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Foundation;
 /// </remarks>
 /// <param name="opener">The call that adds the middleware of the package, such as <c>UseTenancy</c>.</param>
 /// <param name="label">The word that the application uses for a scope, such as <c>tenant</c>.</param>
-internal sealed class ScopePipeline(string opener, string label)
+public sealed class ScopePipeline(string opener, string label)
 {
     private const string Mark = "Larasharp.IsolationScope";
 
@@ -20,8 +20,9 @@ internal sealed class ScopePipeline(string opener, string label)
     private bool isVerified;
 
     /// <summary>Marks a pipeline whose next middleware runs inside the scope of the request.</summary>
-    internal void Open(IApplicationBuilder app)
+    public void Open(IApplicationBuilder app)
     {
+        ArgumentNullException.ThrowIfNull(app);
         if (IsOpen(app))
             return;
         foreach (var (mark, name) in HostMiddleware)
@@ -34,17 +35,22 @@ internal sealed class ScopePipeline(string opener, string label)
     }
 
     /// <summary>Remembers middleware or an endpoint in a pipeline that has no scope yet.</summary>
-    internal void Require(IApplicationBuilder app, string name)
+    public void Require(IApplicationBuilder app, string name)
     {
+        ArgumentNullException.ThrowIfNull(app);
         if (!IsOpen(app))
             Refuse(name);
     }
 
     /// <summary>Remembers whether the rate limits, idempotency keys and routes that follow run inside the scope.</summary>
-    internal void CloseMiddleware(IApplicationBuilder app) => coversRoutes = IsOpen(app);
+    public void CloseMiddleware(IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        coversRoutes = IsOpen(app);
+    }
 
     /// <summary>Stops the start of a server that would work outside of the scope of a request.</summary>
-    internal void Verify()
+    public void Verify()
     {
         if (!coversRoutes)
             throw new InvalidOperationException(

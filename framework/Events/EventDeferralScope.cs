@@ -1,17 +1,21 @@
 namespace Larasharp.Framework.Events;
 
-internal sealed class EventDeferralScope
+/// <summary>Buffers selected events while an operation runs.</summary>
+public sealed class EventDeferralScope
 {
     private readonly AsyncLocal<Deferral?> current = new();
 
+    /// <summary>Buffers an event when the active scope accepts it.</summary>
     public bool TryCapture(object value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         var concrete = value.GetType();
         if (concrete.IsDefined(typeof(InlineEventAttribute), true))
             return false;
         return current.Value?.TryCapture(concrete, value) ?? false;
     }
 
+    /// <summary>Dispatches captured events after successful completion.</summary>
     public Task DeferAsync(Func<Task> work, Func<object, CancellationToken, Task> dispatch, Type[] events, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(work);
@@ -22,12 +26,14 @@ internal sealed class EventDeferralScope
         }, dispatch, events, cancellationToken);
     }
 
+    /// <summary>Dispatches captured events after successful completion.</summary>
     public async Task<TResult> DeferAsync<TResult>(
         Func<Task<TResult>> work,
         Func<object, CancellationToken, Task> dispatch,
         Type[] events,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(dispatch);
         ArgumentNullException.ThrowIfNull(work);
         ArgumentNullException.ThrowIfNull(events);
         if (events.Any(type => type is null))
@@ -60,6 +66,7 @@ internal sealed class EventDeferralScope
         private readonly List<object> events = [];
         private bool completed;
 
+        /// <summary>Buffers an event when the active scope accepts it.</summary>
         public bool TryCapture(Type concrete, object value)
         {
             if (Captures(concrete) && TryAdd(value))

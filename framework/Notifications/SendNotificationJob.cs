@@ -28,25 +28,25 @@ public sealed class SendNotificationJob : Job
     internal Notification? Instance { get; init; }
 
     /// <inheritdoc />
-    protected internal override int? Tries => Instance?.Tries;
+    protected override int? Tries => Instance?.Tries;
 
     /// <inheritdoc />
-    protected internal override int? MaxExceptions => Instance?.MaxExceptions;
+    protected override int? MaxExceptions => Instance?.MaxExceptions;
 
     /// <inheritdoc />
-    protected internal override IReadOnlyList<TimeSpan>? Backoff => Instance?.Backoff;
+    protected override IReadOnlyList<TimeSpan>? Backoff => Instance?.Backoff;
 
     /// <inheritdoc />
-    protected internal override TimeSpan? Timeout => Instance?.Timeout;
+    protected override TimeSpan? Timeout => Instance?.Timeout;
 
     /// <inheritdoc />
-    protected internal override bool FailOnTimeout => Instance?.FailOnTimeout ?? false;
+    protected override bool FailOnTimeout => Instance?.FailOnTimeout ?? false;
 
     /// <inheritdoc />
-    protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => Instance?.RetryUntil(now);
+    protected override DateTimeOffset? RetryUntil(DateTimeOffset now) => Instance?.RetryUntil(now);
 
     /// <inheritdoc />
-    protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now, JobRegistry registry)
+    protected override DateTimeOffset? RetryUntil(DateTimeOffset now, JobRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
         var notification = Instance ?? (Notification)registry.Deserialize(Notification, Data);
@@ -60,7 +60,7 @@ public sealed class SendNotificationJob : Job
     public override async Task HandleAsync(JobContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (ActiveScope.Current.Value?.Provider is { } current)
+        if (ActiveScope.Current?.Provider is { } current)
         {
             await DeliverAsync(context, current, cancellationToken).ConfigureAwait(false);
             return;
@@ -78,10 +78,10 @@ public sealed class SendNotificationJob : Job
 
     private Task DeliverAsync(JobContext context, IServiceProvider? services, CancellationToken cancellationToken)
     {
-        var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
+        var notification = (Notification)context.Jobs.Registry.Deserialize(Notification, Data);
         var middlewares = notification.Middleware(Recipient, Channel);
         var id = NotificationId ?? DeriveNotificationId(context.Payload.Id, Recipient.Id, Channel);
-        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken, id);
+        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Jobs, services, Recipient, notification, Channel, cancellationToken, id);
         if (middlewares.Count == 0)
             return Invoke();
 
@@ -108,7 +108,7 @@ public sealed class SendNotificationJob : Job
     public override Task FailedAsync(JobContext context, Exception exception, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
+        var notification = (Notification)context.Jobs.Registry.Deserialize(Notification, Data);
         return notification.FailedAsync(context, exception, cancellationToken);
     }
 }

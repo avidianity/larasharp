@@ -36,12 +36,15 @@ public sealed partial class DatabaseConnection
         return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(Driver, command, values), map, cancellationToken);
     }
 
-    internal static Task<int> ExecuteObservedAsync(
+    /// <summary>Executes a statement with query observation when supported.</summary>
+    public static Task<int> ExecuteObservedAsync(
         Contracts.IDatabaseConnection connection,
         string sql,
         object?[] parameters,
-        CancellationToken cancellationToken) =>
-        connection is DatabaseConnection concrete
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection is DatabaseConnection concrete
             ? concrete.ExecuteRawObservedAsync(sql, parameters, cancellationToken)
             : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
             {
@@ -49,14 +52,18 @@ public sealed partial class DatabaseConnection
                 await using (command.ConfigureAwait(false))
                     return await SqlCommandExecutor.ExecuteNonQueryAsync(command, ct).ConfigureAwait(false);
             }, useReadReplica: false, cancellationToken);
+    }
 
-    internal static Task<IReadOnlyList<T>> QueryObservedAsync<T>(
+    /// <summary>Maps rows with query observation when supported.</summary>
+    public static Task<IReadOnlyList<T>> QueryObservedAsync<T>(
         Contracts.IDatabaseConnection connection,
         string sql,
         object?[] parameters,
         Func<DbDataReader, T> map,
-        CancellationToken cancellationToken) =>
-        connection is DatabaseConnection concrete
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection is DatabaseConnection concrete
             ? concrete.QueryRawObservedAsync(sql, parameters, map, cancellationToken)
             : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
             {
@@ -64,9 +71,11 @@ public sealed partial class DatabaseConnection
                 await using (command.ConfigureAwait(false))
                     return await SqlCommandExecutor.ExecuteReaderAsync(command, reader => SqlCommandExecutor.ReadRowsAsync(reader, map, ct), ct).ConfigureAwait(false);
             }, useReadReplica: false, cancellationToken);
+    }
 
     internal Task<int> ExecuteRawObservedAsync(string sql, IReadOnlyList<object?> parameters, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(parameters);
         MarkWrite();
         return RunCommandAsync(sql, parameters.Count, useReadReplica: false,
             command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
@@ -75,6 +84,7 @@ public sealed partial class DatabaseConnection
 
     internal Task<IReadOnlyList<T>> QueryRawObservedAsync<T>(string sql, IReadOnlyList<object?> parameters, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(parameters);
         MarkWrite();
         return RunCommandAsync(sql, parameters.Count, useReadReplica: false,
             command => SqlCommandExecutor.BindPositional(Driver, command, parameters),

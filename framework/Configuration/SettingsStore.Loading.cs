@@ -5,7 +5,8 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed partial class SettingsStore
 {
-    internal string FileName { get; private init; } = "environment";
+    /// <summary>Gets the source name for diagnostic output.</summary>
+    public string FileName { get; private init; } = "environment";
     private SettingsStore? LocalDefaults { get; init; }
 
     /// <summary>Checks original sample values before process overrides can hide unsafe defaults.</summary>
@@ -27,6 +28,10 @@ public sealed partial class SettingsStore
         configure(copy);
         return copy;
     }
+
+    /// <summary>Loads an optional file with process settings taking precedence.</summary>
+    public static SettingsStore LoadWithEnvironment(string path) =>
+        File.Exists(path) ? Load(path, ReadProcessEnvironment()) : FromEnvironment();
 
     public static SettingsStore Load(string path) => Load(path, overrides: null);
 
@@ -69,7 +74,8 @@ public sealed partial class SettingsStore
         return Read(SamplePath(root), overrides, sample.LocalDefaults);
     }
 
-    internal static string SamplePath(string root) => Path.Combine(root, ".env.example");
+    /// <summary>Locates the example environment file.</summary>
+    public static string SamplePath(string root) => Path.Combine(root, ".env.example");
 
     internal static Dictionary<string, string> ReadProcessEnvironment()
     {
@@ -128,4 +134,29 @@ public sealed partial class SettingsStore
         }
         return result;
     }
+
+    /// <summary>Reads one setting without parsing unrelated sections, preferring the process environment.</summary>
+    public static string? ReadEnvironmentValue(string root, string key)
+    {
+        var processEnv = SettingsStore.ReadProcessEnvironment();
+        if (TryGetNonEmpty(processEnv, key) is { } fromProcess)
+            return fromProcess;
+        var path = SelectFallbackEnvironmentFile(root, processEnv);
+        return path is null ? null : TryGetNonEmpty(SettingsStore.ReadFileRaw(path), key);
+    }
+
+    private static string? SelectFallbackEnvironmentFile(string root, Dictionary<string, string> processEnv)
+    {
+        var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
+        var selected = EnvironmentSelection.SelectFile(root, target);
+        if (File.Exists(selected))
+            return selected;
+        if (processEnv.ContainsKey("APP_NAME") || target is not (null or "local"))
+            return null;
+        var sample = Path.Combine(root, ".env.example");
+        return File.Exists(sample) ? sample : null;
+    }
+
+    private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 }

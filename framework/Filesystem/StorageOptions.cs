@@ -17,6 +17,7 @@ public sealed record StorageOptions(string Disk) : ISettings<StorageOptions>
     public Secret FileKey { get; init; } = new("");
     public bool FileKeyGenerated => ReferenceEquals(FileKey, GeneratedKey);
 
+    /// <summary>Validates the public origin used by signed file links.</summary>
     public Uri FileOrigin => RequireOrigin(Origin);
 
     public static StorageOptions Read(Env env)
@@ -47,7 +48,8 @@ public sealed record StorageOptions(string Disk) : ISettings<StorageOptions>
         services.CheckDriver<IFilesystemDriver>("FILESYSTEM_DISK", Disk);
     }
 
-    internal static Uri RequireOrigin(Uri? origin)
+    /// <summary>Validates the public origin used by signed file links.</summary>
+    public static Uri RequireOrigin(Uri? origin)
     {
         if (origin is null)
             throw SettingsError.Missing("FILESYSTEM_URL");

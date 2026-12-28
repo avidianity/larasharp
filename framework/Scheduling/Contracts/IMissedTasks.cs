@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Scheduling.Contracts;
 /// Stores the tasks that were due while their isolation scope was held. All schedulers of an application share the store.
 /// Without this service, a held scope skips its tasks.
 /// </summary>
-internal interface IMissedTasks
+public interface IMissedTasks
 {
     /// <summary>Reads the names of the stored tasks of each scope.</summary>
     Task<ILookup<string, string>> ListAsync(CancellationToken cancellationToken);

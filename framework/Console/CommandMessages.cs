@@ -2,7 +2,8 @@ using System.Reflection;
 
 namespace Larasharp.Framework.Console;
 
-internal static class CommandMessages
+/// <summary>Reads localized command messages.</summary>
+public static class CommandMessages
 {
     private static readonly Lazy<Dictionary<string, string>> Embedded =
         new(() => LoadEmbedded(typeof(CommandRegistry).Assembly, "Larasharp.Framework.Console.cli.txt"));
@@ -10,8 +11,10 @@ internal static class CommandMessages
     internal static string Get(string key, string baseDirectory) =>
         Get(key, baseDirectory, "cli.txt", Embedded.Value);
 
-    internal static string Get(string key, string baseDirectory, string fileName, IReadOnlyDictionary<string, string> fallback)
+    /// <summary>Looks up a message with the package defaults as fallback.</summary>
+    public static string Get(string key, string baseDirectory, string fileName, IReadOnlyDictionary<string, string> fallback)
     {
+        ArgumentNullException.ThrowIfNull(fallback);
         var prefix = key + " ";
         var path = Path.Combine(baseDirectory, "lang", "en", fileName);
         if (File.Exists(path) && FindDiskMessage(path, prefix) is { } disk)

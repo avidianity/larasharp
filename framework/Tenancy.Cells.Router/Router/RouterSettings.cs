@@ -19,26 +19,19 @@ internal sealed record RouterSettings(
 {
     private const int MaxSeconds = 3600;
 
-    internal static RouterSettings Read(string root)
-    {
-        var path = Path.Combine(root, ".env");
-        var values = SettingsStore.ReadProcessEnvironment();
-        if (!File.Exists(path))
-            return From(values);
-        FileProtection.Check(path);
-        foreach (var (name, value) in SettingsStore.ReadFileRaw(path))
-            values.TryAdd(name, value);
-        return From(values);
-    }
+    internal static RouterSettings Read(string root) =>
+        From(SettingsStore.LoadWithEnvironment(Path.Combine(root, ".env")).CreateEnv());
 
-    internal static RouterSettings From(IReadOnlyDictionary<string, string> values)
+    internal static RouterSettings From(IReadOnlyDictionary<string, string> values) =>
+        From(new SettingsStore(values).CreateEnv());
+
+    private static RouterSettings From(Env env)
     {
         try
         {
-            var env = new Env(values);
             var tenancy = TenancyOptions.Read(env).Validated();
             return new RouterSettings(
-                ReadCentral(values, env),
+                ReadCentral(env),
                 tenancy,
                 tenancy.SharedHosts.Count > 0 ? ReadFileOrigin(env) : null,
                 [.. env.List("ROUTER_TLS_PROXIES").Select(ReadNetwork)],
@@ -51,9 +44,9 @@ internal sealed record RouterSettings(
         }
     }
 
-    private static PostgresConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values, Env env)
+    private static PostgresConnectionOptions ReadCentral(Env env)
     {
-        if (!values.Keys.Any(static key => key.StartsWith("DB_", StringComparison.Ordinal)))
+        if (!env.Keys("DB_").Any())
             throw new TenancyException("The router needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
         var database = DatabaseOptions.Read(env);
         if (database.Driver is not (null or CellsSql.Driver))

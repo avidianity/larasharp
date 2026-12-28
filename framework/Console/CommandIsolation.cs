@@ -5,7 +5,8 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Console;
 
-internal static class CommandIsolation
+/// <summary>Prevents concurrent runs of an isolated command.</summary>
+public static class CommandIsolation
 {
     internal const string OptionName = "isolated";
 
@@ -19,13 +20,15 @@ internal static class CommandIsolation
         Description: "Do not run the command if another instance of this command is already running",
         OptionalValue: true);
 
-    internal static async Task<int> ExecuteAsync(
+    /// <summary>Runs the command under its isolation lock when requested.</summary>
+    public static async Task<int> ExecuteAsync(
         ICommand instance,
         string name,
         ConsoleContext context,
         IAtomicStore? fallbackAtomics,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(context);
         if (instance is not IIsolatableCommand isolatable || !context.Arguments.Has(OptionName))
             return await ConsoleCommand.RunAsync(instance, context).ConfigureAwait(false);
         var blockedExitCode = ResolveExitCode(isolatable, context.Arguments.Get(OptionName));

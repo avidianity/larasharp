@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Scheduling;
 
 /// <summary>Says whether an isolation scope runs scheduled tasks.</summary>
-internal enum ScheduleScopeState
+public enum ScheduleScopeState
 {
     /// <summary>The scope runs no tasks, and tasks that are due now are skipped.</summary>
     Inactive,

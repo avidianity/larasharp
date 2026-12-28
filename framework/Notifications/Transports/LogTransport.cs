@@ -1,6 +1,5 @@
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
-using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Notifications.Transports;
 

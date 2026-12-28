@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>Reads the isolation scope from links that a package created, so a host that all scopes share can serve them.</summary>
-internal interface ILinkScopes
+public interface ILinkScopes
 {
     /// <summary>Returns whether the address of a request has the form of such a link, which no address of the application has.</summary>
     /// <param name="request">The request.</param>

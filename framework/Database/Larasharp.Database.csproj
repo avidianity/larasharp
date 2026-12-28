@@ -13,11 +13,5 @@
     <ProjectReference Include="../Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="../Database.Generators/bin/$(Configuration)/netstandard2.0/Larasharp.Database.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
-    <InternalsVisibleTo Include="Larasharp.Database.Postgres" />
-    <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
   </ItemGroup>
 </Project>

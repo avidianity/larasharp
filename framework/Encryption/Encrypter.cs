@@ -8,6 +8,9 @@ namespace Larasharp.Framework.Encryption;
 /// <summary>Authenticated symmetric encrypter supporting AES-GCM and AES-CBC with HMAC-SHA256 and key rotation.</summary>
 public sealed class Encrypter : IEncrypter
 {
+    /// <summary>Captures the current scope for work that finishes after the scope changes.</summary>
+    public static IEncrypter ForCurrentScope(IEncrypter encrypter) => encrypter is ScopedEncrypter scoped ? scoped.Current : encrypter;
+
     public const string DefaultCipher = "AES-256-GCM";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

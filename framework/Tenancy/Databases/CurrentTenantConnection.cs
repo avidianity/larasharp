@@ -11,7 +11,7 @@ internal sealed class CurrentTenantConnection(TenancyManager tenancy) : ICurrent
     {
         if (tenancy.Current is not { } tenant)
             return null;
-        var services = ActiveScope.Current.Value?.Provider
+        var services = ActiveScope.Current?.Provider
             ?? throw new NoTenantConnectionException(tenant.Code, "there is no active service scope");
         return services.GetRequiredService<TenantScope>().Tenant?.Id == tenant.Id
             ? services.GetRequiredService<IDatabaseConnection>()

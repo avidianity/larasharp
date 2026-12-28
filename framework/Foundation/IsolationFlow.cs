@@ -6,21 +6,22 @@ namespace Larasharp.Framework.Foundation;
 /// Holds the isolation scope of each asynchronous flow for the values that <see cref="IsolatedFlow{T}"/> keeps apart.
 /// Only a package that changes the scope inside a flow sets it, so it is null in every other application.
 /// </summary>
-internal static class IsolationFlow
+public static class IsolationFlow
 {
     /// <summary>The key in the items of a request that holds the scope of that request.</summary>
-    internal static readonly object RequestItem = new();
+    public static readonly object RequestItem = new();
     private static readonly AsyncLocal<string?> Scope = new();
     private static readonly ConditionalWeakTable<Exception, string> Failures = new();
 
-    internal static string? Current
+    /// <summary>Gets or sets the isolation scope of this asynchronous flow.</summary>
+    public static string? Current
     {
         get => Scope.Value;
         set => Scope.Value = value;
     }
 
     /// <summary>Remembers the innermost scope that an error leaves, because it is often reported outside. Returns false to act as an exception filter.</summary>
-    internal static bool Remember(Exception error, string? scope)
+    public static bool Remember(Exception error, string? scope)
     {
         if (scope is not null)
             Failures.TryAdd(error, scope);
@@ -28,13 +29,13 @@ internal static class IsolationFlow
     }
 
     /// <summary>Gives the scope of an error to the error that replaces it.</summary>
-    internal static void CopyScope(Exception error, Exception replacement)
+    public static void CopyScope(Exception error, Exception replacement)
     {
         if (Failures.TryGetValue(error, out var scope))
             Failures.TryAdd(replacement, scope);
     }
 
     /// <summary>Adds the scope of an error to the key that limits how often it is reported.</summary>
-    internal static string ReportKey(Exception error, string key) =>
+    public static string ReportKey(Exception error, string key) =>
         (Failures.TryGetValue(error, out var scope) ? scope : Current) is { } found ? $"{found}|{key}" : key;
 }

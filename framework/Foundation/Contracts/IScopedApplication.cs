@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>Describes an application that keeps isolation scopes apart, for packages that know nothing else about scopes.</summary>
-internal interface IScopedApplication
+public interface IScopedApplication
 {
     /// <summary>Gets the folder, relative to the project, of the migrations that create the tables of every scope.</summary>
     string MigrationFolder { get; }

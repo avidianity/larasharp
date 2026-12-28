@@ -12,6 +12,5 @@
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
   </ItemGroup>
 </Project>

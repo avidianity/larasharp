@@ -70,7 +70,8 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         Message = "No failed-job store is configured for queue connection '{Connection}'; failed jobs will be discarded. Configure a database or register a custom IFailedJobStore.")]
     private static partial void LogMissingFailedJobStore(ILogger logger, string connection);
 
-    internal static string DefaultConnection(IServiceProvider provider) =>
+    /// <summary>Finds the configured queue connection.</summary>
+    public static string DefaultConnection(IServiceProvider provider) =>
         provider.FindSettings<QueueOptions>()?.Connection ?? "sync";
 
     private static QueueSetup CreateQueueSetup(IServiceProvider provider)

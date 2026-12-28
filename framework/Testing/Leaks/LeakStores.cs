@@ -52,7 +52,7 @@ internal sealed class LeakStores(CacheFake cache, FilesystemFake files, QueueFak
 
     private static LeakAccess FromCache(CacheOperation operation, string? result)
     {
-        var isLock = operation.Scope.StartsWith(CacheStore.LocksScopePrefix, StringComparison.Ordinal);
+        var isLock = operation.IsLock;
         var isWrite = operation.Verb != CacheVerb.Get && !(operation.Verb == CacheVerb.Add && result is null);
         return new LeakAccess(
             isLock ? "cache lock" : "cache key",

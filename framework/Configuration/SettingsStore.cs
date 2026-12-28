@@ -14,11 +14,12 @@ public sealed partial class SettingsStore
     private IReadOnlyDictionary<string, string>? selectedKeys;
 
     /// <summary>Only config:show selects sections. A normal host reads every registered section.</summary>
-    internal Func<string, bool>? SelectSection { get; set; }
+    public Func<string, bool>? SelectSection { get; set; }
 
     /// <summary>A key prefix can differ from the name of its section. Let readers see only that family of variables.</summary>
-    internal void SelectKeys(string filter)
+    public void SelectKeys(string filter)
     {
+        ArgumentNullException.ThrowIfNull(filter);
         var separator = filter.IndexOf('_', StringComparison.Ordinal);
         if (separator < 0 && filter.Any(char.IsLower))
             return;
@@ -98,7 +99,7 @@ public sealed partial class SettingsStore
     }
 
     /// <summary>Lists the keys that a section and its subsections read, with masked secrets, or <see langword="null"/> when no package has this section.</summary>
-    internal IReadOnlyDictionary<string, string>? SectionDisplay(string section)
+    public IReadOnlyDictionary<string, string>? SectionDisplay(string section)
     {
         lock (gate)
         {

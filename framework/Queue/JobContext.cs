@@ -42,6 +42,9 @@ public sealed class JobContext
     /// <summary>Gets the exception requested by <see cref="Fail"/>, or null.</summary>
     public Exception? FailedWith { get; private set; }
 
+    /// <summary>Gets the services available to packages that dispatch jobs.</summary>
+    public Contracts.IPackageJobs Jobs => Runtime;
+
     internal JobRuntime Runtime { get; }
 
     internal bool CanRelease { get; }

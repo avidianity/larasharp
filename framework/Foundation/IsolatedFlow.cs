@@ -4,12 +4,13 @@ namespace Larasharp.Framework.Foundation;
 /// An ambient value that belongs to the isolation scope that entered it.
 /// Work of another scope inside the same flow does not see it, and work that returns to the first scope sees it again.
 /// </summary>
-internal sealed class IsolatedFlow<T>
+public sealed class IsolatedFlow<T>
     where T : class
 {
     private readonly AsyncLocal<Frame?> frames = new();
 
-    internal T? Current
+    /// <summary>Gets the value visible in the current scope.</summary>
+    public T? Current
     {
         get
         {
@@ -25,10 +26,10 @@ internal sealed class IsolatedFlow<T>
     }
 
     /// <summary>Sets the value for the current scope until the result is disposed.</summary>
-    internal IDisposable Enter(T? value) => Replace(new Frame(value, IsolationFlow.Current, frames.Value));
+    public IDisposable Enter(T? value) => Replace(new Frame(value, IsolationFlow.Current, frames.Value));
 
     /// <summary>Hides the values of every scope until the result is disposed.</summary>
-    internal IDisposable Suppress() => Replace(null);
+    public IDisposable Suppress() => Replace(null);
 
     private Restore Replace(Frame? frame)
     {

@@ -14,7 +14,8 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public StoreReach Reach { get; internal init; } = StoreReach.Process;
 
-    internal static MemoryAtomicStore ForTests(TimeProvider time) => new(time) { Reach = StoreReach.Everywhere };
+    /// <summary>Creates a test store that simulates a shared backend in one process.</summary>
+    public static MemoryAtomicStore ForTests(TimeProvider time) => new(time) { Reach = StoreReach.Everywhere };
 
     internal int Count
     {

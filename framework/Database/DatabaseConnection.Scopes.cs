@@ -28,7 +28,8 @@ public sealed partial class DatabaseConnection
     internal static IDatabaseConnection ScopeOf(IDatabaseConnection connection) =>
         connection is DatabaseConnection shared ? shared.CreateScope() : connection;
 
-    internal DatabaseConnection CreateScope() => new(this, forceWrite: false, shareSticky: false);
+    /// <summary>Creates an independent transaction and read routing scope over the same sources.</summary>
+    public DatabaseConnection CreateScope() => new(this, forceWrite: false, shareSticky: false);
 
     internal DatabaseConnection WithDestructiveGuard(Func<bool> guard) => new(this, forceWrite, shareSticky: true, guard);
 }

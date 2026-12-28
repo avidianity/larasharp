@@ -44,7 +44,11 @@ public sealed class ProviderRegistry
     }
 
     /// <summary>Names the provider whose <c>Register</c> threw this error, or null when the error has another cause.</summary>
-    internal static string? FindFailedProvider(Exception error) => error.Data[FailedProviderKey] as string;
+    public static string? FindFailedProvider(Exception error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Data[FailedProviderKey] as string;
+    }
 
     public void Booting(Func<IServiceProvider, CancellationToken, Task> callback)
     {

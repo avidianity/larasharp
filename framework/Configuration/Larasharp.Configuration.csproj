@@ -9,11 +9,5 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="dotenv.net" />
-    <InternalsVisibleTo Include="Larasharp.Cache" />
-    <InternalsVisibleTo Include="Larasharp.OAuth" />
-    <InternalsVisibleTo Include="Larasharp.Queue.Redis" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
-    <InternalsVisibleTo Include="Larasharp.Bootstrap" />
   </ItemGroup>
 </Project>

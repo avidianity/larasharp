@@ -7,6 +7,9 @@ public sealed record CacheOperation(
 {
     public const string InvalidCounter = "Cache counter is not an integer.";
 
+    /// <summary>Gets whether the operation targets a lock.</summary>
+    public bool IsLock => Scope.StartsWith(CacheStore.LocksScopePrefix, StringComparison.Ordinal);
+
     public bool IsData => Scope.StartsWith("data:", StringComparison.Ordinal);
 
     public void Validate()

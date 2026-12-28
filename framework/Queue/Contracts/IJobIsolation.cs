@@ -16,8 +16,9 @@ public interface IJobIsolation
     /// Changes the stored jobs of a scope from outside of that scope, unless the scope refuses changes at the moment.
     /// </summary>
     /// <returns>The refusal, or null when the change ran.</returns>
-    internal async Task<Exception?> TryChangeAsync(string? scope, Func<Task> change, CancellationToken cancellationToken)
+    async Task<Exception?> TryChangeAsync(string? scope, Func<Task> change, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(change);
         await change().ConfigureAwait(false);
         return null;
     }

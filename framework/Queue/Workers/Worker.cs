@@ -195,7 +195,7 @@ public sealed class Worker
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exception reporting failures must not terminate the worker or scheduler loop.")]
-    internal static async Task ReportSafelyAsync(
+    public static async Task ReportSafelyAsync(
         IServiceProvider? services,
         IApplicationExceptionHandler? explicitHandler,
         ILogger logger,
@@ -219,10 +219,14 @@ public sealed class Worker
     private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
         ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
 
-    internal static ValueTask<bool> IsInMaintenanceAsync(QueueManager queue, CancellationToken cancellationToken) =>
-        queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) is IMaintenanceMode mode
+    /// <summary>Checks whether workers should pause for maintenance.</summary>
+    public static ValueTask<bool> IsInMaintenanceAsync(QueueManager queue, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        return queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) is IMaintenanceMode mode
             ? mode.IsActiveAsync(cancellationToken)
             : ValueTask.FromResult(false);
+    }
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored, bool Maintenance = false);
 

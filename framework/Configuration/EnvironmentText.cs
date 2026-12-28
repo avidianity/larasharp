@@ -3,10 +3,10 @@ using System.Text;
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>Reads and changes single entries of an environment file and keeps every other line as it is.</summary>
-internal static class EnvironmentText
+public static class EnvironmentText
 {
     /// <summary>Returns the last value of an entry, or null when it is absent.</summary>
-    internal static string? Read(string content, string name)
+    public static string? Read(string content, string name)
     {
         string? found = null;
         using var reader = new StringReader(content);
@@ -20,8 +20,10 @@ internal static class EnvironmentText
     }
 
     /// <summary>Replaces the last entry with this name, which is the one that counts, or appends it.</summary>
-    internal static string Upsert(string content, string name, string value)
+    public static string Upsert(string content, string name, string value)
     {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(value);
         var lineEnding = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var trailingNewline = content.EndsWith('\n', StringComparison.Ordinal);
         var lines = content.Split(["\r\n", "\n"], StringSplitOptions.None);

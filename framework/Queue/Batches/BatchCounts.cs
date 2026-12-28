@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Queue.Batches;
 /// <param name="FirstFailure">True when failed jobs transitioned from 0 to 1.</param>
 /// <param name="NewlyFinished">True when <c>finished_at</c> transitioned from null to non-null.</param>
 /// <param name="NewlyCompleted">True when pending jobs transitioned to 0 with no failures.</param>
-internal sealed record BatchCounts(
+public sealed record BatchCounts(
     int Pending,
     int Failed,
     bool FirstFailure = false,

@@ -30,7 +30,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(queue);
-        var now = queue.Runtime.Time.GetUtcNow();
+        var now = queue.Jobs.Time.GetUtcNow();
         return List(sortByNext, displayTimeZone, job => job.IsPerScope && !job.HasOwnZone ? null : job.NextDue(now));
     }
 
@@ -39,7 +39,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         if (!schedule.Jobs.Any(static job => job.IsPerScope))
             return List(sortByNext, displayTimeZone);
-        var now = queue.Runtime.Time.GetUtcNow();
+        var now = queue.Jobs.Time.GetUtcNow();
         var nextInScopes = await scoped.NextDueAsync(now, cancellationToken).ConfigureAwait(false);
         return List(sortByNext, displayTimeZone, job => job.IsPerScope ? nextInScopes(job) : job.NextDue(now));
     }
@@ -55,7 +55,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         RefuseInsideScope();
         CheckLocks();
-        var now = queue.Runtime.Time.GetUtcNow();
+        var now = queue.Jobs.Time.GetUtcNow();
         var minute = ScheduleObservability.FloorMinute(now);
         if (!HasSubMinuteTasks())
         {
@@ -81,7 +81,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         var target = schedule.Jobs.FirstOrDefault(job => string.Equals(job.Name, name.Trim(), StringComparison.Ordinal));
         if (target is null)
             return null;
-        var tick = ScheduleObservability.FloorSecond(queue.Runtime.Time.GetUtcNow());
+        var tick = ScheduleObservability.FloorSecond(queue.Jobs.Time.GetUtcNow());
         return target.IsPerScope
             ? await scoped.RunAsync([target], tick, force: true, cancellationToken).ConfigureAwait(false)
             : await RunJobsAsync([target], new SchedulePass(tick, ScheduleTrigger.Manual), cancellationToken).ConfigureAwait(false);
@@ -90,11 +90,11 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     /// <summary>Signals running <c>schedule:work</c> and sub-minute <c>schedule:run</c> loops to stop gracefully.</summary>
     public async Task InterruptAsync(CancellationToken cancellationToken)
     {
-        var key = queue.Runtime.ForInstance(ScheduleObservability.InterruptKey);
-        var nowMs = queue.Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds();
-        var current = await queue.Runtime.Atomics.GetAsync(key, cancellationToken).ConfigureAwait(false);
+        var key = queue.Jobs.ForInstance(ScheduleObservability.InterruptKey);
+        var nowMs = queue.Jobs.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var current = await queue.Jobs.Atomics.GetAsync(key, cancellationToken).ConfigureAwait(false);
         var next = current is { } existing && existing >= nowMs ? existing + 1 : nowMs;
-        await queue.Runtime.Atomics.SetAsync(key, next, TimeSpan.FromHours(24), cancellationToken).ConfigureAwait(false);
+        await queue.Jobs.Atomics.SetAsync(key, next, TimeSpan.FromHours(24), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs a pass at the start of every minute until cancelled or interrupted.</summary>
@@ -102,7 +102,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         RefuseInsideScope();
         CheckLocks();
-        var time = queue.Runtime.Time;
+        var time = queue.Jobs.Time;
         var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
         DateTimeOffset? nextMinute = null;
         while (!cancellationToken.IsCancellationRequested)
@@ -162,13 +162,13 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     /// <summary>A scheduler inside one scope would run the tasks of the whole application there.</summary>
     private void RefuseInsideScope()
     {
-        if (queue.Runtime.Isolation is { } scope)
+        if (queue.Jobs.Isolation is { } scope)
             throw new InvalidOperationException($"The scheduler runs outside of isolation scopes, but the current scope is '{scope}'.");
     }
 
     private void CheckLocks()
     {
-        var store = queue.Runtime.Atomics;
+        var store = queue.Jobs.Atomics;
         var warn = false;
         foreach (var job in schedule.Jobs)
         {
@@ -181,7 +181,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
                 store.RequireReach($"The task '{job.CommandName ?? job.Name}' uses WithoutOverlapping", StoreReach.Machine);
         }
         if (warn)
-            LogMachineLocks(queue.Runtime.Logger, store.GetType().Name);
+            LogMachineLocks(queue.Jobs.Logger, store.GetType().Name);
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
@@ -193,7 +193,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     private async Task<IReadOnlyList<ScheduleRun>> RunMinuteWithSubMinuteAsync(
         DateTimeOffset startedAt, DateTimeOffset minute, long? interruptBaseline, CancellationToken cancellationToken)
     {
-        var time = queue.Runtime.Time;
+        var time = queue.Jobs.Time;
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
         var runs = new List<ScheduleRun>(await RunDueAsync(minuteJobs, minute, cancellationToken).ConfigureAwait(false));
         pruner.Start(cancellationToken);
@@ -233,7 +233,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         foreach (var job in jobs)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var started = queue.Runtime.Time.GetTimestamp();
+            var started = queue.Jobs.Time.GetTimestamp();
             using var activity = SchedulingTelemetry.StartTask(job.Name, job.DisplayExpression, tick);
             ScheduleRun run;
             try
@@ -247,13 +247,13 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                var elapsed = queue.Runtime.Time.GetElapsedTime(started);
+                var elapsed = queue.Jobs.Time.GetElapsedTime(started);
                 SchedulingTelemetry.Failed(activity, job.Name, elapsed, exception);
-                await job.RunOnFailureAsync(queue.Runtime.Services, exception, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunOnFailureAsync(queue.Jobs.Services, exception, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
-                await Worker.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, "scheduler", exception, cancellationToken).ConfigureAwait(false);
-                JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, tick, exception);
+                await Worker.ReportSafelyAsync(queue.Jobs.Services, exceptions, queue.Jobs.Logger, "scheduler", exception, cancellationToken).ConfigureAwait(false);
+                JobsLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, exception);
                 runs.Add(new ScheduleRun(job.Name, tick, false, FailedReason));
                 if (cancellationToken.IsCancellationRequested)
                     return runs;
@@ -261,8 +261,8 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             }
             if (run.Dispatched)
             {
-                SchedulingTelemetry.Executed(job.Name, queue.Runtime.Time.GetElapsedTime(started));
-                JobsLog.Scheduled(queue.Runtime.Logger, run.Name, tick);
+                SchedulingTelemetry.Executed(job.Name, queue.Jobs.Time.GetElapsedTime(started));
+                JobsLog.Scheduled(queue.Jobs.Logger, run.Name, tick);
             }
             else
             {
@@ -277,7 +277,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
         await ScheduleObservability.NotifySkippedAsync(queue, job, run.Minute, run.Reason, cancellationToken).ConfigureAwait(false);
-        JobsLog.Skipped(queue.Runtime.Logger, run.Name, run.Minute, run.Reason);
+        JobsLog.Skipped(queue.Jobs.Logger, run.Name, run.Minute, run.Reason);
     }
 
     /// <summary>Says whether maintenance mode stops a task. A missed task is checked before it leaves the store.</summary>
@@ -290,7 +290,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         if (pass.Trigger == ScheduleTrigger.Due && await IsStoppedByMaintenanceAsync(queue, job, cancellationToken).ConfigureAwait(false))
             return new ScheduleRun(job.Name, tick, false, MaintenanceReason);
         if ((pass.Trigger == ScheduleTrigger.Due && !job.IsInWindow(tick))
-            || (pass.Trigger != ScheduleTrigger.Manual && !await job.PassesFiltersAsync(queue.Runtime.Services, cancellationToken).ConfigureAwait(false)))
+            || (pass.Trigger != ScheduleTrigger.Manual && !await job.PassesFiltersAsync(queue.Jobs.Services, cancellationToken).ConfigureAwait(false)))
             return new ScheduleRun(job.Name, tick, false, "skipped by filter");
         return await start.RunAsync(job, pass, started, cancellationToken).ConfigureAwait(false);
     }

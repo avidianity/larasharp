@@ -19,7 +19,7 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
     public string Instance { get; internal init; } = "";
 
     /// <summary>Gets the start of the keys that belong to this installation alone.</summary>
-    internal string KeyScope => Instance.Length == 0 ? $"{Name}:{Environment}" : $"{Name}:{Environment}@{Instance}";
+    public string KeyScope => Instance.Length == 0 ? $"{Name}:{Environment}" : $"{Name}:{Environment}@{Instance}";
 
     public bool IsLocal => Environment == "local";
     public bool IsTesting => Environment == "testing";

@@ -38,7 +38,8 @@ public sealed record MigrationFile(
         return Parse(name, checksum, raw);
     }
 
-    internal static MigrationFile[] LoadDirectory(string migrationsRoot, string migrationsFolder)
+    /// <summary>Loads migration files in execution order.</summary>
+    public static MigrationFile[] LoadDirectory(string migrationsRoot, string migrationsFolder)
     {
         var activeName = Path.GetFileName(migrationsFolder);
         SqlDialectDirectory.EnsureCleanRoot(migrationsRoot, activeName, "Migration");
@@ -51,7 +52,8 @@ public sealed record MigrationFile(
             .ToArray();
     }
 
-    internal static string Create(string folder, string name, bool includeDown)
+    /// <summary>Creates a timestamped migration file.</summary>
+    public static string Create(string folder, string name, bool includeDown)
     {
         ValidateName(name);
         try
