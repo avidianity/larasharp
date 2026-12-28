@@ -12,7 +12,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     private readonly SeparateSql database = files.SeparateAccess(DatabaseCacheServiceProvider.Package, "cache");
     private volatile bool ready;
 
-    public bool IsUnavailable(Exception exception) => exception is TimeoutException or IOException || database.Write.IsUnavailable(exception);
+    public bool IsUnavailable(Exception exception) => exception is TimeoutException or IOException or UnauthorizedAccessException || database.Write.IsUnavailable(exception);
 
     public StoreReach Reach => files.CentralReach;
     public bool BlocksThreads => files.CentralBlocksThreads;

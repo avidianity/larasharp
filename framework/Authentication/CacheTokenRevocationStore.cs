@@ -27,7 +27,7 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         {
             await cache.PutAsync(KeyPrefix + tokenId, "1", ClampTtl(lifetime)).ConfigureAwait(false);
             return true;
-        });
+        }, cancellationToken);
     }
 
     public Task<bool> TryRevokeAsync(string tokenId, TimeSpan ttl, CancellationToken cancellationToken = default)
@@ -37,17 +37,17 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         if (ttl <= TimeSpan.Zero)
             return Task.FromResult(false);
 
-        return ExecuteAsync(() => cache.AddAsync(KeyPrefix + tokenId, "1", ClampTtl(ttl)));
+        return ExecuteAsync(() => cache.AddAsync(KeyPrefix + tokenId, "1", ClampTtl(ttl)), cancellationToken);
     }
 
     public Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
         cancellationToken.ThrowIfCancellationRequested();
-        return ExecuteAsync(() => cache.HasAsync(KeyPrefix + tokenId));
+        return ExecuteAsync(() => cache.HasAsync(KeyPrefix + tokenId), cancellationToken);
     }
 
-    private async Task<bool> ExecuteAsync(Func<Task<bool>> operation)
+    private async Task<bool> ExecuteAsync(Func<Task<bool>> operation, CancellationToken cancellationToken)
     {
         try
         {
@@ -55,6 +55,7 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         }
         catch (Exception error) when (cache.IsUnavailable(error))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw HttpException.CacheUnavailable(error);
         }
     }

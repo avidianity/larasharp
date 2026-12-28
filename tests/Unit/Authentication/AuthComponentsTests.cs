@@ -42,6 +42,30 @@ public sealed class AuthComponentsTests
     }
 
     [Fact]
+    public async Task CancellationDuringARevocationIsNotAnOutage()
+    {
+        CancellationTokenSource? request = null;
+        var driver = new RedisCache(() =>
+        {
+            request!.Cancel();
+            throw new TimeoutException("private");
+        });
+        var store = new CacheTokenRevocationStore(new CacheStore(driver, "auth", new Clock().Now));
+        var ttl = TimeSpan.FromMinutes(1);
+        foreach (var operation in new Func<CancellationToken, Task>[]
+        {
+            token => store.IsRevokedAsync("token", token),
+            token => store.TryRevokeAsync("token", ttl, token),
+            token => store.RevokeAsync("token", ttl, token),
+        })
+        {
+            using var source = new CancellationTokenSource();
+            request = source;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation(source.Token));
+        }
+    }
+
+    [Fact]
     public void AuthRequestParsesBearerHeadersCookiesQueryAndHttpContext()
     {
         var req = new AuthRequest(

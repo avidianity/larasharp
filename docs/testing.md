@@ -23,8 +23,9 @@ var builder = TestApplication.Create()
 ```
 
 Set `QUEUE_CONNECTION=sync` when the request must finish a job before the test checks its effects.
-Hosts with the same application name and environment share rate limit counters for the same caller when they share cache storage.
-Use separate cache stores for independent limits.
+A `TestApplication` keeps rate limit counters in its own memory, so test applications never share them.
+Test hosts that boot your real application share the counters for the same caller when they share a cache store, application name and environment.
+Give those hosts separate cache stores for independent limits.
 
 Use `TestApplication.Create()` to build an isolated test application without manual DI or host boilerplate.
 Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers (including encryption, hashing, and authentication, but no driver of a package such as [JWT](jwt.md#deterministic-testing)), and deletes the temporary directory on `Dispose` or `DisposeAsync`.

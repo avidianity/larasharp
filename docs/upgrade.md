@@ -459,8 +459,8 @@ var builder = TestApplication.Create()
 ```
 
 Set `QUEUE_CONNECTION=sync` when a test expects a job to finish during the request.
-Test hosts sharing a cache store, application name and environment also share rate limit counters for the same caller.
-Use separate stores to isolate those tests.
+Test hosts that boot your real application share rate limit counters for the same caller when they share a cache store, application name and environment.
+Give those hosts separate cache stores, or use `TestApplication`, which keeps the counters in its own memory.
 
 Declare custom guard names with `services.AddDriverName<IAuthGuard>("name")`.
 
