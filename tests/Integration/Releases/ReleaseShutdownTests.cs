@@ -65,13 +65,13 @@ public sealed class ReleaseShutdownTests
     [UnixDatabaseFact]
     public Task AnIdleWorkerAndAnIdleSchedulerStopAtOnce() => RunAsync(async app =>
     {
+        await app.UseAsync(services => services.GetRequiredService<QueueManager>().DispatchAsync(new HoldJob { Name = "only" }, Token)).ConfigureAwait(false);
         var worker = ReleaseProcess.Start(app, "old", "queue:work", "--sleep=60");
         await using var workerLifetime = worker.ConfigureAwait(false);
-        await app.UseAsync(services => services.GetRequiredService<QueueManager>().DispatchAsync(new HoldJob { Name = "only" }, Token)).ConfigureAwait(false);
+        await worker.WaitForAsync("old: end only").ConfigureAwait(false);
         var scheduler = ReleaseProcess.Start(app, "old", "schedule:work");
         await using var schedulerLifetime = scheduler.ConfigureAwait(false);
         await scheduler.WaitForAsync("old: after").ConfigureAwait(false);
-        await worker.WaitForAsync("old: end only").ConfigureAwait(false);
 
         worker.Terminate();
         scheduler.Terminate();
