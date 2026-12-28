@@ -54,6 +54,9 @@ public sealed class SettingReaderTests
     [InlineData("""string store; if (settings.Raw.TryGetValue("CACHE_STORE", out store)) _ = store.Split(',');""")]
     [InlineData("""_ = bool.Parse(env.OptionalString("FLAG") ?? "false");""")]
     [InlineData("""_ = bool.Parse(env.OptionalString("FLAG")!);""")]
+    [InlineData("""_ = bool.TryParse(env.String("AUDIT_FLAG", "").Trim(), out _);""")]
+    [InlineData("""var text = env.String("ITEMS", "").TrimStart().TrimEnd(); _ = text.Split(',');""")]
+    [InlineData("""_ = bool.Parse(env.OptionalString("FLAG")?.Trim() ?? "false");""")]
     public void ParsingFollowsTheValueInAnyFile(string code) => Assert.Single(Inspect(code).Parsing);
 
     [Theory]

@@ -157,11 +157,23 @@ internal sealed class SettingReaders
             if (!sources.Contains(node))
                 continue;
             var value = node;
-            while (value.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax || value.Parent?.IsKind(SyntaxKind.CoalesceExpression) == true)
-                sources.Add(value = value.Parent);
+            while (Carrier(value) is { } carrier)
+                sources.Add(value = carrier);
             Bind(value, model, locals);
         }
     }
+
+    /// <summary>The surrounding expression that still holds the same setting, such as <c>(text)</c> or <c>text.Trim()</c>.</summary>
+    private static SyntaxNode? Carrier(SyntaxNode value) => value.Parent switch
+    {
+        ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax => value.Parent,
+        BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) => binary,
+        MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } member when member.Expression == value && IsTrim(call) => call,
+        ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax call } conditional when conditional.Expression == value && IsTrim(call) => conditional,
+        _ => null,
+    };
+
+    private static bool IsTrim(InvocationExpressionSyntax call) => Name(call) is "Trim" or "TrimStart" or "TrimEnd";
 
     private static void Bind(SyntaxNode value, SemanticModel model, HashSet<ISymbol> locals)
     {

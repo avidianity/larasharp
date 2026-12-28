@@ -116,6 +116,7 @@ public sealed class SqliteCacheTests
     [InlineData(true)]
     public async Task DeletedStorageIsRecreatedByTheNextWriter(bool readFirst)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses to delete a database file that a pooled connection holds open.");
         using var workspace = new TempWorkspace();
         var path = workspace.PathOf("app.cache.sqlite");
         await WithCacheAsync(workspace, async cache =>
