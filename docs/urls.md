@@ -6,7 +6,7 @@ Signed URLs prevent callers from tampering with paths, hosts, query parameters, 
 ## Configuration
 
 `HttpServiceProvider` registers `ISignedUrlGenerator` as a singleton backed by `SignedUrlOptions`.
-By default, `SignedUrlGenerator` falls back to `ApplicationOptions.Encryption.Key` (`APP_KEY`) and `ApplicationOptions.Encryption.PreviousKeys` (`APP_PREVIOUS_KEYS`) when `SignedUrlOptions.Key` is null.
+By default, `SignedUrlGenerator` falls back to `EncryptionOptions.Key` (`APP_KEY`) and `EncryptionOptions.PreviousKeys` (`APP_PREVIOUS_KEYS`) when `SignedUrlOptions.Key` is null.
 If neither `SignedUrlOptions.Key` nor `APP_KEY` is configured, signing or verifying throws `InvalidOperationException`.
 
 You can override signing settings explicitly through `SignedUrlOptions`:

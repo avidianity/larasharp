@@ -61,7 +61,7 @@ Call `app.CreateClient()` whenever a test needs an additional clean `TestClient`
 
 ### Builder and application API
 
-- `WithEnv(key, value)` overrides an environment value for `ApplicationOptions`, `IConfigRepository`, and `IConfiguration`.
+- `WithEnv(key, value)` overrides an environment value for `SettingsStore`, `IConfigRepository`, and `IConfiguration`.
 - `Freeze(DateTimeOffset)` freezes the application clock at a specific UTC instant, and `Travel(TimeSpan)` shifts the clock forward or backward.
 - `ConfigureServices(Action<IServiceCollection>)` registers application services before fakes are applied so enabled fakes always take precedence.
 - `FakeQueue()`, `FakeMail()`, `FakeNotifications()`, `FakeEvents()`, `FakeBroadcast()`, `FakeCache()`, `FakeStorage()`, `FakeHttp()`, and `FakeProcess()` install the corresponding fakes in DI and expose them via typed properties on `TestApplication` (`Queue`, `Mail`, `Notifications`, `Events`, `Broadcast`, `Cache`, `Storage`, `Http`, `Process`).

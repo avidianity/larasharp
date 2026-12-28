@@ -20,7 +20,7 @@ Supported ciphers:
 - `AES-128-CBC` - 16-byte key, 16-byte random IV, PKCS7 padding, and HMAC-SHA256 authentication.
 
 Keys may be formatted as `base64:...`, raw Base64, or hexadecimal matching the expected key length for `APP_CIPHER`.
-`APP_KEY` and `APP_PREVIOUS_KEYS` are always masked as `***` in `ApplicationOptions.Display`, `ConfigRepository.Masked()`, and `config:show`.
+`APP_KEY` and `APP_PREVIOUS_KEYS` are always masked as `***` in `SettingsStore.Display`, `ConfigRepository.Masked()`, and `config:show`.
 
 In `local` and `testing` environments, omitting `APP_KEY` falls back to a random per-process key so local development and test suites run without extra setup.
 In `staging` and `production` environments, resolving `IEncrypter` without `APP_KEY` throws `MissingAppKeyException`.

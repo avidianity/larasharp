@@ -125,6 +125,22 @@ class Installer:
         return folder / name
 
 
+def verify_settings(app_dir, env):
+    command = ["dotnet", "run", "--project", "app", "--no-build", "--"]
+
+    def execute(*args, variables=env):
+        return subprocess.check_output([*command, *args], cwd=app_dir, env=variables, text=True, timeout=90)
+
+    execute("key:generate", "--force")
+    original = (app_dir / ".env").read_bytes()
+    require("APP_KEY=***" in execute("config:show", "app"), "config:show did not mask APP_KEY.")
+    encrypted = execute("env:encrypt", "--prune")
+    key = next(line.removeprefix("Key: ") for line in encrypted.splitlines() if line.startswith("Key: "))
+    execute("env:decrypt", variables=env | {"LARASHARP_ENV_ENCRYPTION_KEY": key})
+    require((app_dir / ".env").read_bytes() == original, "The environment file did not round trip.")
+    execute("queue:work", "--once", "--sleep=0")
+
+
 def run_installer_e2e(feed, version, scratch):
     workspace = scratch / "workspace"
     workspace.mkdir()
@@ -140,6 +156,7 @@ def run_installer_e2e(feed, version, scratch):
     verify_first_cells_guide(installer.create("Shop", guide), version, env)
 
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
+    verify_settings(app_dir, env)
     for optional in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Control", "Larasharp.Tenancy.Cells.Router"):
         require_not_installed(app_dir, optional)
     about = subprocess.check_output(

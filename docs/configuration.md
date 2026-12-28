@@ -7,7 +7,7 @@
 Without `APP_ENV`, the host loads `.env`.
 When `APP_ENV` is set to `local`, `testing`, `staging`, or `production`, `EnvironmentSelection.Load` selects `.env.<environment>` when present or falls back to `.env`, rejecting any mismatch between `APP_ENV` and the file.
 At startup, process environment variables override values loaded from `.env`, and when no `.env` file exists on disk (such as in container deployments), the host boots directly from the process environment when `APP_NAME` is set.
-Code that calls `ApplicationOptions.Load(path, overrides)` itself gets only the file and its own overrides.
+Code that calls `SettingsStore.Load(path, overrides)` itself gets only the file and its own overrides.
 Private files must have owner-only permissions (`0600` on Unix or an owner-only ACL on Windows) and cannot be symbolic links.
 Run `env:init` to create an owner-only `.env` file from `.env.example` with a fresh 32-byte signing key.
 
@@ -20,9 +20,14 @@ Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduc
 
 ## Typed configuration repository and nested configs
 
-Use `WithConfig((config, env) => ...)` in `bootstrap/Application.cs` to configure typed subsystem options and nested `ConfigMap` sections with the typed `Env` reader (`String`, `Int`, `Bool`, `Secret`, `Uri`, `List`, `Enum`).
-Register arbitrary nested app or third-party sections with `config.Section("services", new() { ["stripe"] = new ConfigMap { ["secret"] = env.OptionalSecret("STRIPE_SECRET") } })`.
-`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `services.stripe.secret`) and all non-blank `.env` keys.
+Use `WithConfig(settings => ...)` in `bootstrap/Application.cs` to change settings before providers register.
+For application settings, implement `ISettings<T>` on a record, register it with `services.AddSettings<T>()` and inject the record.
+Read secrets with `env.OptionalSecret` in the record's `Read` method.
+Use `settings.Change<AppOptions>((app, _) => app with { Locale = "fr" })` to change a default.
+Only `APP_INSTANCE` sets the installation name.
+For dotted lookups, `settings.Section("billing", new() { ["currency"] = "USD" })` supplies `billing.currency` to `IConfigRepository`.
+The repository also exposes nonblank environment keys.
+Use `AppOptions.Name` for the application name.
 Read values with strict getters that throw on missing values or type mismatches: `String`, `Integer`, `Float`, `Boolean`, `Array`, `Enum<T>`, and `Secret`.
 Update values at runtime with `Set` or `SetSection`, read subtrees with `Section`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
 
@@ -79,22 +84,21 @@ The store reads only the variables that it receives, never the environment of th
 An application changes the settings in a file under `config/`, before the providers register:
 
 ```csharp
-config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
+settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
 Cache, Queue, Redis, Database, Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, Tenancy, Http, and Hashing use package settings.
 Inject `DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, `TenancyOptions`, `CookieDefaultsOptions`, `RateLimitOptions`, `HashingOptions`, `BcryptOptions`, or `ArgonOptions` to read the settings of an installed package.
 Inject `StorageOptions` from `Larasharp.Framework.Filesystem` for the disk, shared directory flag, file URL and signing key.
-Use `config.Settings.Change<StorageOptions>` to override these settings before startup.
+Use `settings.Change<StorageOptions>` to override these settings before startup.
 Use `AzureStorageOptions` for the connection and container when you install `Larasharp.Filesystem.Azure`.
 Only the selected Azure disk requires both values.
 Run `config:show filesystem` for both sections or `config:show filesystem.azure` for Azure alone.
 The repository keeps the original environment keys and no longer adds `filesystem.*`, `filesystems.*` or `services.azure.storage_container` aliases.
 
 Read `CacheOptions.Store`, `QueueOptions.Connection` and `RedisOptions.Connection` from their respective packages.
-These replace `ApplicationOptions.Cache`, `ApplicationOptions.Queue`, `ApplicationOptions.RedisConnection` and their builder properties.
-Pass `config.Settings` to `CacheConfig.Configure` and `QueueConfig.Configure`.
-Use `config.Settings.Change<CacheOptions>((cache, _) => cache with { Store = "array" })` to select a store in code.
+Pass `settings` to `CacheConfig.Configure` and `QueueConfig.Configure`.
+Use `settings.Change<CacheOptions>((cache, _) => cache with { Store = "array" })` to select a store in code.
 The repository no longer seeds `cache.*` or `queue.*` aliases.
 Run `config:show redis` to inspect the masked connection.
 
