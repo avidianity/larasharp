@@ -23,7 +23,7 @@ public sealed class SettingsServicesAndMaskingTests
     }
 
     [Fact]
-    public void FindSettingsAndRequireSettingsResolveFromStoreOrApplicationOptionsOrThrow()
+    public void FindSettingsAndRequireSettingsResolveFromTheStoreOrThrow()
     {
         using var empty = new ServiceCollection().BuildServiceProvider();
         Assert.Null(empty.FindSettings<DatabaseOptions>());

@@ -73,7 +73,7 @@ public sealed class DatabaseOptionsCoverageTests
     }
 
     [Fact]
-    public void DatabaseDriverDefaultsUseApplicationOptionsStoreAndFailWithoutStore()
+    public void DatabaseDriverDefaultsUseTheStoreAndFailWithoutIt()
     {
         IDatabaseDriver driver = new MinimalDriver();
         using var empty = new ServiceCollection().BuildServiceProvider();

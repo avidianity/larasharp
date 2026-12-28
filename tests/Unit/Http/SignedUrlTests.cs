@@ -191,7 +191,7 @@ public sealed class SignedUrlTests
     }
 
     [Fact]
-    public void KeyFormatsRotationValidationAndApplicationOptionsFallbackWork()
+    public void KeyFormatsRotationValidationAndSettingsFallbackWork()
     {
         var keyBytes = RandomNumberGenerator.GetBytes(32);
         var base64Prefixed = new Secret("base64:" + Convert.ToBase64String(keyBytes));
@@ -231,7 +231,7 @@ public sealed class SignedUrlTests
         Assert.Throws<InvalidOperationException>(() => CreateGenerator(key: new Secret("base64:" + Convert.ToBase64String(new byte[8]))).Sign("https://example.com/fail"));
         Assert.Throws<InvalidOperationException>(() => CreateGenerator(key: newKey, previousKeys: [new Secret("short")]).HasValidSignature(signedWithOld));
 
-        VerifyApplicationOptionsFallback(oldKey, newKey);
+        VerifySettingsFallback(oldKey, newKey);
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class SignedUrlTests
         Assert.Equal("Invalid signature.", new InvalidSignatureException(" ", inner).Message);
     }
 
-    private static void VerifyApplicationOptionsFallback(Secret oldKey, Secret newKey)
+    private static void VerifySettingsFallback(Secret oldKey, Secret newKey)
     {
         using var workspace = new TempWorkspace();
         var env = string.Join('\n',

@@ -211,7 +211,7 @@ public sealed class DatabaseNotificationAdapterUnitTests
                 ["DB_PASSWORD"] = "secret",
                 ["NOTIFICATION_TRANSPORT"] = "log",
             });
-            var options = ApplicationOptions.Load(Path.Combine(workspace.FullName, ".env"));
+            var options = SettingsStore.Load(Path.Combine(workspace.FullName, ".env"));
             var central = new CentralPostgres();
             await using var centralLifetime = central.ConfigureAwait(true);
             var services = central.AddTo(new ServiceCollection());
