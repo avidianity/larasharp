@@ -15,6 +15,22 @@ class GuideTests(unittest.TestCase):
         for guide in (verify_guide.GUIDE, verify_guide.CELLS_GUIDE, verify_guide.FIRST_CELLS_GUIDE):
             self.assertTrue(verify_guide.code_files(guide.read_text(encoding="utf-8")), guide.name)
 
+    def test_sql_registration_uses_the_documented_package_example(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app").mkdir()
+            source = root / "app/SqlRegistration.cs"
+            commands = []
+
+            def run(*command):
+                commands.append(command)
+                if command[1] == "build":
+                    self.assertIn("PackageSql.FindAll(DatabaseQueueServiceProvider.Package", source.read_text())
+
+            verify_guide.verify_sql_registration(root, run, "1.0.0")
+            self.assertEqual(("dotnet", "build", "app"), commands[-1])
+            self.assertFalse(source.exists())
+
     def test_every_sample_names_its_file(self):
         self.assertEqual(
             [("app/One.cs", "class One;\n")],

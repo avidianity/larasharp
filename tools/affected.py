@@ -12,7 +12,7 @@ SUITES = ("Unit", "Feature", "Integration")
 BUILD_FILES = (".csproj", ".props", ".targets", "packages.lock.json")
 DOCUMENTATION = re.compile(r"(docs|\.github/ISSUE_TEMPLATE)/.+|AGENTS\.md|LICENSE|README\.md|SECURITY\.md")
 # The self-tests that read a document. The C# tests that read one need no entry, see Repository.readers.
-DOCUMENT_CHECKS = dict.fromkeys(("docs/cells.md", "docs/cells-guide.md", "docs/tenancy.md"), "tools/test_guide.py")
+DOCUMENT_CHECKS = dict.fromkeys(("docs/cells.md", "docs/cells-guide.md", "docs/modules.md", "docs/tenancy.md"), "tools/test_guide.py")
 # A test folder belongs to the module of the same name and its drivers, and to the application when it uses it.
 # These folders have another owner.
 OWNERS = {
