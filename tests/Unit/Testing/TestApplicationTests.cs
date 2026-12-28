@@ -44,6 +44,29 @@ public sealed class TestApplicationTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task FakeCacheExpiresWithApplicationTime()
+    {
+        await using var app = TestApplication.Create().Freeze(DateTimeOffset.UnixEpoch).FakeCache().Build();
+        using var scope = app.Services.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<CacheStore>();
+        await cache.PutAsync("item", "value", TimeSpan.FromMinutes(5));
+        Assert.True(await cache.HasAsync("item"));
+        app.Travel(TimeSpan.FromMinutes(6));
+        Assert.False(await cache.HasAsync("item"));
+        app.Cache.AssertPut("item");
+    }
+
+    [Fact]
+    public async Task MissingHashProviderNamesTheTestRegistration()
+    {
+        await using var app = TestApplication.Create().Build();
+        using var scope = app.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IHashManager>();
+        var error = Assert.Throws<InvalidOperationException>(() => manager.Driver("argon2id"));
+        Assert.Contains("Argon2HashingServiceProvider", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DiApplicationSupportsClockEnvServicesAndCleansUpTempDir()
     {
         var frozenAt = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.Zero);

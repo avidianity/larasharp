@@ -17,9 +17,11 @@ public sealed class CacheFake : ICacheDriver, IDisposable
     private readonly bool ownsCache;
 
     /// <summary>Initializes a new instance of the <see cref="CacheFake"/> class.</summary>
-    public CacheFake()
+    public CacheFake() : this(null) { }
+
+    private CacheFake(TimeProvider? time)
     {
-        cache = new ArrayCache();
+        cache = new ArrayCache(time);
         gate = new Lock();
         history = [];
         ownsCache = true;
@@ -50,15 +52,18 @@ public sealed class CacheFake : ICacheDriver, IDisposable
 
     /// <summary>Replaces all registered default and named cache drivers with a shared fake.</summary>
     public static CacheFake Register(IServiceCollection services) =>
-        Register(fake => FakeRegistration.RegisterShared<ICacheDriver, CacheFake>(services, fake));
+        Register(services, time: null);
+
+    internal static CacheFake Register(IServiceCollection services, TimeProvider? time) =>
+        Register(fake => FakeRegistration.RegisterShared<ICacheDriver, CacheFake>(services, fake), time);
 
     /// <summary>Replaces a single named cache driver with a fake.</summary>
     public static CacheFake Register(IServiceCollection services, string store) =>
         Register(fake => FakeRegistration.RegisterKeyed<ICacheDriver, CacheFake>(services, store, fake));
 
-    private static CacheFake Register(Action<CacheFake> register)
+    private static CacheFake Register(Action<CacheFake> register, TimeProvider? time = null)
     {
-        var fake = new CacheFake();
+        var fake = new CacheFake(time);
         try
         {
             register(fake);

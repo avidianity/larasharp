@@ -7,6 +7,19 @@ namespace Larasharp.Tests.Unit.Logging;
 
 public sealed class LogOptionsTests
 {
+    [Theory]
+    [InlineData("otel")]
+    [InlineData("opentelemetry")]
+    public void MissingTelemetryNamesThePackage(string channel)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new SettingsStore(new Dictionary<string, string> { ["LOG_CHANNEL"] = channel }));
+        new LoggingServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        var error = Assert.Throws<InvalidDataException>(() => provider.GetRequiredService<LogOptions>().Check(provider));
+        Assert.Equal($"LOG_CHANNEL={channel} needs package Larasharp.Telemetry.", error.Message);
+    }
+
     [Fact]
     public void ReadsDefaultsAndChecksValidConfiguration()
     {

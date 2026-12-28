@@ -21,6 +21,8 @@ internal static class DriverPackages
         new("HASH_DRIVER", "argon2i", "Larasharp.Hashing.Argon2"),
         new("HASH_DRIVER", "argon2id", "Larasharp.Hashing.Argon2"),
         new("HASH_DRIVER", "bcrypt", "Larasharp.Hashing.Bcrypt"),
+        new("LOG_CHANNEL", "otel", "Larasharp.Telemetry"),
+        new("LOG_CHANNEL", "opentelemetry", "Larasharp.Telemetry"),
         new("QUEUE_CONNECTION", "database", "Larasharp.Queue.Database"),
         new("QUEUE_CONNECTION", "redis", "Larasharp.Queue.Redis"),
     ];

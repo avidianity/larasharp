@@ -27,7 +27,7 @@ internal sealed class TestApplicationFakes : IDisposable
         if (builder.FakeBroadcastEnabled)
             Broadcast = BroadcastFake.Register(services);
         if (builder.FakeCacheEnabled)
-            Cache = CacheFake.Register(services);
+            Cache = CacheFake.Register(services, clock);
         if (builder.FakeStorageEnabled)
             Storage = FilesystemFake.Register(services);
         if (builder.FakeHttpEnabled)

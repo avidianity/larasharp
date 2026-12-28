@@ -41,7 +41,8 @@ public sealed class HashingPackagesTests
         Assert.True(manager.VerifyConfiguration(hash));
         Assert.Same(manager.Driver("argon"), manager.Driver("argon2i"));
         var error = Assert.Throws<InvalidOperationException>(() => manager.Driver("bcrypt"));
-        Assert.Equal("No installed package registers the hash driver 'bcrypt'.", error.Message);
+        Assert.StartsWith("No installed package registers the hash driver 'bcrypt'.", error.Message, StringComparison.Ordinal);
+        Assert.Contains("new BcryptHashingServiceProvider().Register(services)", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

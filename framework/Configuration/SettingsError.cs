@@ -48,6 +48,9 @@ public static class SettingsError
         return error;
     }
 
+    /// <summary>Names the package of a known driver without exposing an unknown setting value.</summary>
+    public static string? DriverPackageName(string setting, string name) => DriverPackages.Find(setting, name)?.Package;
+
     internal static bool IsDriverError(InvalidDataException error) => error.Data[DriverError] is true;
 
     /// <summary>Turns an error whose message is safe to show into an error about settings, so the console prints the message.</summary>

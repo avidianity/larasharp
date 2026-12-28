@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing.Contracts;
 
 namespace Larasharp.Framework.Hashing;
@@ -39,7 +40,18 @@ public sealed class HashManager : IHashManager
         var target = string.IsNullOrWhiteSpace(name) ? defaultDriver : name;
         return explicitDrivers.GetValueOrDefault(target)
             ?? services?.GetKeyedService<IHasher>(target)
-            ?? throw new InvalidOperationException($"No installed package registers the hash driver '{target}'.");
+            ?? throw MissingDriver(target);
+    }
+
+    private static InvalidOperationException MissingDriver(string target)
+    {
+        var message = $"No installed package registers the hash driver '{target}'.";
+        if (SettingsError.DriverPackageName("HASH_DRIVER", target) is { } package)
+        {
+            var driver = package[(package.LastIndexOf('.', StringComparison.Ordinal) + 1)..];
+            message += $" Install {package}. In TestApplication, use .ConfigureServices(services => new {driver}HashingServiceProvider().Register(services)).";
+        }
+        return new InvalidOperationException(message);
     }
 
     public void Extend(string name, IHasher driver)
