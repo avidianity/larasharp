@@ -108,7 +108,12 @@ ApplicationDefinition.Create(typeof(Application).Assembly)
     })
 ```
 
+Compare each starter configuration file with the settings record of its package.
+When the package already reads the same environment variables with the defaults you need, remove the old callback and its file.
 Convert each remaining callback in the same block and retain the order of dependent overrides.
+Keep application-specific overrides in `settings.Change<T>` and custom dotted keys in `settings.Section`.
+Check existing consumers of dotted keys before removing a section.
+Keep `OpenApiConfig` and any other configuration that the host uses directly.
 For a custom `WithHttp((http, settings) => ...)` callback, the second parameter is now `SettingsStore`.
 Read records with `settings.Get<T>()` there, after all configuration changes.
 Both `ApplicationServices.Config` and `ApplicationDefinition.LoadConfiguration(root)` return that store.
@@ -254,7 +259,9 @@ Replace dotted repository lookups and builder setters with injected records from
 | `broadcasting.*` | `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions` |
 | `cookies.*`, `rate_limits.per_minute` | `Http.Cookies.CookieDefaultsOptions` and `Http.RateLimitOptions` |
 | `hashing.*` | `HashingOptions`, `BcryptOptions`, `ArgonOptions` |
-| `services.slack.webhook_url`, `NotificationTransport` | `NotificationSettings` |
+| `services.slack.webhook_url` | `LogOptions.SlackWebhook` |
+| `services.sendgrid.api_key` | `MailSettings.SendGridApiKey` |
+| `NotificationTransport` | `NotificationSettings.Transport` |
 
 Use `EffectiveSecure(environment)` when reading the resolved cookie policy.
 Handle nullable `Secure` and `PerMinute` overrides.
@@ -322,6 +329,9 @@ Pass the driver after the data source in `SqlSession.RunAsync`.
 Replace migration command overloads taking a connection string with driver-backed connections.
 
 Move application queries to `database/queries/<driver>/` and migrations to `database/migrations/<driver>/`.
+For PostgreSQL, use `database/queries/pgsql/` and `database/migrations/pgsql/`.
+For SQLite, use `database/queries/sqlite/` and `database/migrations/sqlite/`.
+Keep the file names of existing migrations so that the runner recognizes the ones already applied.
 Change `SqlFileCatalog.Read(directory, name)` to `SqlFileCatalog.Read(directory, driver, name)`.
 Application queries cannot override framework migration SQL.
 Supply any application-specific audit SQL yourself.
@@ -425,11 +435,30 @@ Read `BroadcastRecord.PlainPayload` in tests.
 
 ## Commands and exit codes
 
-Treat unexpected command failures as exit code 1.
-Read the log for details instead of parsing console error text.
 Use `about` to detect invalid settings and unregistered drivers.
 Handle an unknown maintenance state when the store cannot be read.
 Use `config:show` for masked diagnostics even when application settings are invalid.
+
+Treat unexpected command failures as exit code 1.
+Read the log for details instead of parsing console error text.
+In 0.4.0, unhandled exceptions went to the .NET logger, which prints on the console by default.
+They now go to the active [log channel](logging.md#exception-reports) as the event `exception.reported`, once for each failure of a request, command, worker or scheduled task.
+The console shows only a short message without the exception, unless you select `stdout` or `stderr` as the channel.
+Point alerts and searches that read console output at the log channel.
+
+These commands now exit with code 1 where 0.4.0 exited with 0 or kept retrying, so check cron entries, service managers and deployment scripts:
+
+| Command | Exits with 1 when |
+| --- | --- |
+| `schedule:run`, `schedule:test` | A task or one of its hooks fails. Other due tasks still run. |
+| `queue:work` with `--once`, `--stop-when-empty` or a positive `--max-jobs` | The queue connection fails. |
+
+`schedule:work` and an unlimited `queue:work` keep running after a failure and exit with 0 when asked to stop.
+A job that is retried or recorded as failed does not change the exit code.
+
+Whoever catches an exception now reports it.
+If your code catches a failure of a nested command or a synchronous job and does not rethrow it, call `IApplicationExceptionHandler.ReportAsync` there.
+Otherwise the request, command or worker around it reports the failure.
 
 ### Invoke commands from application code
 

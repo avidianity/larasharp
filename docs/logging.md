@@ -3,7 +3,7 @@
 Resolve `Log` in the current scope or use the application's scoped log service.
 `LogOptions` owns the logging settings (`LOG_*`), and `config/LoggingConfig.cs` can override them with `SettingsStore.Change<LogOptions>`.
 
-> Read `LogOptions` from dependency injection and customize it with `SettingsStore.Change<LogOptions>`.
+Read `LogOptions` from dependency injection and customize it with `SettingsStore.Change<LogOptions>`.
 
 The default stack writes daily JSON files under `storage/logs`.
 Choose a channel with `LOG_CHANNEL` or call `log.Channel("single")` for a particular event.
@@ -22,7 +22,6 @@ Never include private payloads or raw credentials.
 ## Exception reports
 
 A hosted command writes unexpected exceptions and stack traces to the configured log channel before it exits.
-When upgrading, change alerts and searches for `console.failed` to `exception.reported`.
 The command prints its safe error before reporting.
 The default log sink waits up to five seconds for each report.
 These delays add up when several operations fail in sequence.

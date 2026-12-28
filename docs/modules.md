@@ -138,6 +138,9 @@ Use [the database cache provider](../framework/Cache.Database/DatabaseCacheServi
    Change the [embedded resources](../tests/PackageAuthor/Larasharp.Tests.PackageAuthor.csproj) from SQLite files to your queries and migrations.
    Replace `sample` in their logical resource names with the driver's `Name`.
    Keep the prefixes in `Files()` aligned with those logical names.
+   For a new cache implementation, also replace `new ExampleCache(new DatabaseCache(files))` with your own `ICacheDriver`.
+   Changing only the database driver and the SQL resources tests the existing cache against your dialect.
+   Test your provider registration and health check separately through the application host.
    Run `ExamplePackage.RunAsync` on a disposable database and verify the published migrations, tenant count, cached receipt and broadcast event.
 
 
