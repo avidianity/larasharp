@@ -1,8 +1,8 @@
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using System.Runtime.CompilerServices;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
+using System.Runtime.CompilerServices;
 
 namespace Larasharp.Framework.Testing;
 
@@ -10,7 +10,7 @@ internal sealed class FakeBatchStore : IBatchStore
 {
     private readonly Lock gate = new();
     private readonly List<JobBatch> batches = [];
-    private readonly ConditionalWeakTable<ITransactionContext, Dictionary<Guid, JobBatch>> pending = new();
+    private readonly ConditionalWeakTable<ITransactionContext, List<Action<List<JobBatch>>>> pending = new();
     private TimeProvider time = TimeProvider.System;
 
     public void SetTime(TimeProvider provider)
@@ -22,65 +22,57 @@ internal sealed class FakeBatchStore : IBatchStore
     public IReadOnlyList<JobBatch> Snapshot()
     {
         lock (gate)
-            return [.. batches];
+            return [.. View()];
     }
 
     public Task<JobBatch?> FindAsync(Guid id, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
-            return Task.FromResult(Find(id));
+            return Task.FromResult(View().Find(batch => batch.Id == id));
     }
 
     public Task CancelAsync(Guid id, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (gate)
+        var now = time.GetUtcNow();
+        Change(id, prior => prior with
         {
-            if (Find(id) is { } prior)
-            {
-                var now = time.GetUtcNow();
-                Save(prior with
-                {
-                    CancelledAt = prior.CancelledAt ?? now,
-                    FinishedAt = prior.FinishedAt ?? now,
-                });
-            }
-        }
+            CancelledAt = prior.CancelledAt ?? now,
+            FinishedAt = prior.FinishedAt ?? now,
+        });
         return Task.CompletedTask;
     }
 
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (gate)
-            return Task.FromResult(batches.RemoveAll(batch =>
-                batch.FinishedAt is { } finished && finished < before && batch.PendingJobs <= batch.FailedJobs));
+        return Task.FromResult(Apply(items => items.RemoveAll(batch =>
+            batch.FinishedAt is { } finished && finished < before && batch.PendingJobs <= batch.FailedJobs)));
     }
 
     internal Task<JobBatch?> AddJobsAsync(Guid id, int additionalJobs, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(additionalJobs, 0);
         cancellationToken.ThrowIfCancellationRequested();
-        lock (gate)
-        {
-            if (Find(id) is not { CancelledAt: null, FinishedAt: null } prior)
-                return Task.FromResult<JobBatch?>(null);
-            var updated = prior with
+        return Task.FromResult(Change(id, prior => prior.CancelledAt is null && prior.FinishedAt is null
+            ? prior with
             {
                 TotalJobs = prior.TotalJobs + additionalJobs,
                 PendingJobs = prior.PendingJobs + additionalJobs,
-            };
-            Save(updated);
-            return Task.FromResult<JobBatch?>(updated);
-        }
+            }
+            : null));
     }
 
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (gate)
-            Save(new JobBatch(id, name, total, total, 0, [], options, time.GetUtcNow(), null, null));
+        var batch = new JobBatch(id, name, total, total, 0, [], options, time.GetUtcNow(), null, null);
+        Apply(items =>
+        {
+            items.Add(batch);
+            return batch;
+        });
         return Task.CompletedTask;
     }
 
@@ -90,7 +82,8 @@ internal sealed class FakeBatchStore : IBatchStore
     Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Transition(id, prior =>
+        var now = time.GetUtcNow();
+        return Task.FromResult(Transition<BatchCounts>(id, prior =>
         {
             var pending = Math.Max(prior.PendingJobs - 1, 0);
             var wasFailed = prior.FailedJobIds.Contains(jobId);
@@ -98,7 +91,7 @@ internal sealed class FakeBatchStore : IBatchStore
             IReadOnlyList<Guid> failedIds = wasFailed
                 ? [.. prior.FailedJobIds.Where(existing => existing != jobId)]
                 : prior.FailedJobIds;
-            var finishedAt = prior.FinishedAt ?? (pending - failed <= 0 ? time.GetUtcNow() : null);
+            var finishedAt = prior.FinishedAt ?? (pending - failed <= 0 ? now : null);
             var newlyFinished = IsNewlyFinished(prior, pending, failed, finishedAt);
             var newlyCompleted = prior.PendingJobs > 0 && pending == 0 && failed == 0;
             var updated = prior with
@@ -115,12 +108,12 @@ internal sealed class FakeBatchStore : IBatchStore
     Task<BatchCounts?> IBatchStore.RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(Transition(id, prior =>
+        var now = time.GetUtcNow();
+        return Task.FromResult(Transition<BatchCounts>(id, prior =>
         {
             var alreadyFailed = prior.FailedJobIds.Contains(jobId);
             var failed = alreadyFailed ? prior.FailedJobs : prior.FailedJobs + 1;
             IReadOnlyList<Guid> failedIds = alreadyFailed ? prior.FailedJobIds : [.. prior.FailedJobIds, jobId];
-            var now = time.GetUtcNow();
             var finishedAt = prior.FinishedAt ?? (cancel || prior.PendingJobs - failed <= 0 ? now : null);
             var newlyFinished = IsNewlyFinished(prior, prior.PendingJobs, failed, finishedAt);
             var updated = prior with
@@ -142,60 +135,62 @@ internal sealed class FakeBatchStore : IBatchStore
         return finishedNow || (drained && !alreadyCancelledByFailure);
     }
 
-    private BatchCounts? Transition(Guid id, Func<JobBatch, (JobBatch Updated, BatchCounts Counts)> apply)
+    private JobBatch? Change(Guid id, Func<JobBatch, JobBatch?> update) =>
+        Transition<JobBatch>(id, prior => update(prior) is { } batch ? (batch, batch) : (prior, null));
+
+    private T? Transition<T>(Guid id, Func<JobBatch, (JobBatch Updated, T? Result)> update) where T : class =>
+        Apply(items =>
+        {
+            var index = items.FindIndex(batch => batch.Id == id);
+            if (index < 0)
+                return null;
+            var (updated, result) = update(items[index]);
+            items[index] = updated;
+            return result;
+        });
+
+    // Replay only this transaction's edits over the latest committed batches.
+    private List<JobBatch> View()
+    {
+        if (AmbientTransaction.Current is not { } transaction)
+            return batches;
+        var view = new List<JobBatch>(batches);
+        if (pending.TryGetValue(transaction, out var edits))
+        {
+            foreach (var edit in edits)
+                edit(view);
+        }
+        return view;
+    }
+
+    private T Apply<T>(Func<List<JobBatch>, T> change)
     {
         lock (gate)
         {
-            if (Find(id) is not { } prior)
-                return null;
-            var (updated, counts) = apply(prior);
-            Save(updated);
-            return counts;
-        }
-    }
+            var result = change(View());
+            if (result is null || AmbientTransaction.Current is not { } transaction)
+                return result;
+            var edits = pending.GetOrCreateValue(transaction);
+            void Edit(List<JobBatch> items) => change(items);
+            edits.Add(Edit);
 
-    // A rejected unique push can complete a batch member before the transaction commits.
-    private JobBatch? Find(Guid id) =>
-        AmbientTransaction.Current is { } transaction && pending.TryGetValue(transaction, out var changes)
-            && changes.TryGetValue(id, out var batch)
-            ? batch : batches.Find(item => item.Id == id);
-
-    private void Save(JobBatch batch)
-    {
-        if (AmbientTransaction.Current is not { } transaction)
-        {
-            Publish(batch);
-            return;
-        }
-        if (!pending.TryGetValue(transaction, out var changes))
-        {
-            changes = [];
-            pending.Add(transaction, changes);
-            transaction.AfterCommit(_ =>
+            // Each callback belongs to the savepoint where the edit was made.
+            Task Finish(bool commit)
             {
                 lock (gate)
                 {
-                    foreach (var change in changes.Values)
-                        Publish(change);
-                    pending.Remove(transaction);
+                    edits.Remove(Edit);
+                    if (edits.Count == 0)
+                        pending.Remove(transaction);
+                    if (commit)
+                        Edit(batches);
                 }
                 return Task.CompletedTask;
-            });
-            transaction.AfterRollback(_ =>
-            {
-                pending.Remove(transaction);
-                return Task.CompletedTask;
-            });
-        }
-        changes[batch.Id] = batch;
-    }
+            }
 
-    private void Publish(JobBatch batch)
-    {
-        var index = batches.FindIndex(item => item.Id == batch.Id);
-        if (index < 0)
-            batches.Add(batch);
-        else
-            batches[index] = batch;
+            transaction.AfterCommit(_ => Finish(true));
+            transaction.AfterRollback(_ => Finish(false));
+            return result;
+        }
     }
 }

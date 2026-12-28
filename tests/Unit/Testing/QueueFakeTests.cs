@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Testing;
 
-public sealed class QueueFakeTests
+public sealed partial class QueueFakeTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
@@ -567,8 +567,9 @@ public sealed class QueueFakeTests
             Assert.False(await queue.DispatchAsync(unique, options, Token));
             await queue.DispatchAsync(new ControlJob(), options, Token);
             await queue.DispatchAsync(new RecordJob { Name = "later" }, options with { AfterCommit = true }, Token);
-            await queue.BatchAsync(new BatchDispatch("mixed", [new ControlJob(), new RecordJob { Name = "batch" }, unique]), options, Token);
+            await queue.AddToBatchAsync(existing, [new ControlJob()], options, Token);
             await queue.AddToBatchAsync(existing, [new RecordJob { Name = "added" }], options, Token);
+            await queue.BatchAsync(new BatchDispatch("mixed", [new ControlJob(), new RecordJob { Name = "batch" }, unique]), options, Token);
             Assert.Equal(4, driver.Transactions.Count);
             Assert.All(driver.Transactions, current => Assert.Same(transaction, current));
             fake.AssertNothingPushed();
@@ -577,11 +578,11 @@ public sealed class QueueFakeTests
             await transaction.CommitAsync(Token);
         else
             await transaction.RollbackAsync(Token);
-        fake.AssertPushedCount(commit ? 2 : 0);
+        fake.AssertPushedCount(commit ? 3 : 0);
         fake.AssertBatchCount(commit ? 2 : 1);
         if (commit)
             Assert.Equal(2, fake.Batches.Single(batch => batch.Name == "mixed").PendingJobs);
-        Assert.Equal(commit ? 2 : 1, (await fake.FindAsync(existing, Token))!.TotalJobs);
+        Assert.Equal(commit ? 3 : 1, (await fake.FindAsync(existing, Token))!.TotalJobs);
         Assert.Equal(commit ? 5 : 4, driver.Transactions.Count);
         Assert.Equal(!commit, await queue.DispatchAsync(unique, options, Token));
         Assert.Null(driver.Transactions[^1]);
