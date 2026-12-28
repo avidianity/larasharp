@@ -88,7 +88,7 @@ public sealed class HttpCacheCapacityTests
         TestContext.Current.TestOutputHelper!.WriteLine($"Unreachable store stop {timer.ElapsedMilliseconds} ms");
         Assert.True(timer.Elapsed.TotalSeconds >= 9.5);
         Assert.Contains("4", Assert.Single(log.Errors), StringComparison.Ordinal);
-        await driver.Canceled.Task.WaitAsync(Token).ConfigureAwait(true);
+        await driver.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
         await Assert.ThrowsAsync<HttpException>(() => cache.ExecuteAsync(Read, Token)).ConfigureAwait(true);
     }
 
@@ -138,7 +138,7 @@ public sealed class HttpCacheCapacityTests
         Assert.DoesNotContain("key1024", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("owner1024", warning, StringComparison.Ordinal);
         await releases.DisposeAsync().ConfigureAwait(true);
-        await driver.Canceled.Task.WaitAsync(Token).ConfigureAwait(true);
+        await driver.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(3), Token).ConfigureAwait(true);
         Assert.Single(log.Errors, line => line.Contains("cleanup canceled. 1024 uncertain", StringComparison.Ordinal));
     }
 
@@ -193,8 +193,15 @@ public sealed class HttpCacheCapacityTests
                 Releasing.TrySetResult();
                 if (Stall)
                 {
-                    using var registration = cancellationToken.Register(() => Canceled.TrySetResult());
-                    await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        Canceled.TrySetResult();
+                        throw;
+                    }
                 }
                 if (Online)
                 {
