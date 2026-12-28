@@ -37,7 +37,8 @@ The loader takes each value of the file as it is written, and does not expand va
 - `down` and `up` toggle maintenance mode (backed by `MAINTENANCE_DRIVER=file` or `cache`) with optional secret bypass, `Retry-After`, and path exclusions.
   Both commands resolve `IMaintenanceMode` and normally start the host only for `CacheMaintenanceMode`.
   If application registration fails, they use the services already registered without starting the host.
-  They warn on standard error after a successful change.
+  After a successful change, the warning on standard error names the implementation and the configured driver or application override.
+  A directory at `storage/framework/down` is an invalid maintenance marker and makes `about` report `maintenance: unknown`.
   If they cannot access maintenance storage, they fail.
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.

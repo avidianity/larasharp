@@ -22,7 +22,8 @@ public sealed class FileMaintenanceMode : IMaintenanceMode, ISingleServerOnly
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            _ = File.GetAttributes(filePath);
+            if (File.GetAttributes(filePath).HasFlag(FileAttributes.Directory))
+                throw SettingsError.Of("The maintenance marker 'storage/framework/down'", "is a directory. Expected a file.");
             return ValueTask.FromResult(true);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -33,7 +34,8 @@ public sealed class FileMaintenanceMode : IMaintenanceMode, ISingleServerOnly
 
     public async ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (!await IsActiveAsync(cancellationToken).ConfigureAwait(false))
+            return null;
         try
         {
             var bytes = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);

@@ -85,6 +85,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             Trace.TraceError("The maintenance state could not be read: {0}", failure);
             reason = failure switch
             {
+                InvalidDataException invalid when CommandFailure.IsSafe(invalid) => "could not be read. " + invalid.Message.TrimEnd('.'),
                 TimeoutException => "did not answer in time",
                 UnauthorizedAccessException => "is inaccessible. Check file and directory permissions",
                 _ => "could not be read",

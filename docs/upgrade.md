@@ -468,6 +468,8 @@ Make the implementation available during registration.
 Only cache-backed `down` and `up` start the host.
 If registration fails, these commands use the available registrations without starting the host and warn after a successful change.
 Update scripts that parse `about` errors to expect the maintenance driver name instead of the cache store name.
+Keep `storage/framework/down` as a file when present.
+Both file maintenance readers reject a directory at that path.
 Inaccessible maintenance storage now gives `maintenance: unknown` and prevents `up` from reporting success.
 Use `config:show` for masked diagnostics even when application settings are invalid.
 

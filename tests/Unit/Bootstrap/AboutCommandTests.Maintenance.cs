@@ -121,6 +121,8 @@ public sealed partial class AboutCommandTests
             Assert.Equal(command == "down", await mode.IsActiveAsync(TestContext.Current.CancellationToken));
             Assert.Contains("registration failed", result.Error, StringComparison.Ordinal);
             Assert.Contains("maintenance mode changed", result.Error, StringComparison.Ordinal);
+            Assert.Contains("FileMaintenanceMode", result.Error, StringComparison.Ordinal);
+            Assert.Contains(custom ? "application override" : "driver 'file'", result.Error, StringComparison.Ordinal);
             Assert.DoesNotContain("secret", result.Error, StringComparison.Ordinal);
         }
     }
@@ -150,7 +152,25 @@ public sealed partial class AboutCommandTests
             var result = await RunStreamsAsync(broken, command);
             Assert.True(result.Exit == 0, result.Error);
             Assert.Contains("registration failed", result.Error, StringComparison.Ordinal);
+            Assert.Contains("CacheMaintenanceMode", result.Error, StringComparison.Ordinal);
+            Assert.Contains("driver 'cache'", result.Error, StringComparison.Ordinal);
             Assert.Contains("maintenance: " + command, (await RunAsync(normal, "about")).Output, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task DirectoryCannotServeAsAMaintenanceMarker()
+    {
+        WriteEnv();
+        workspace.CreateSubdirectory("storage/framework/down");
+        var mode = new FileMaintenanceMode(workspace.FullName);
+        var token = TestContext.Current.CancellationToken;
+        var active = await Assert.ThrowsAsync<InvalidDataException>(async () => await mode.IsActiveAsync(token).ConfigureAwait(true));
+        var current = await Assert.ThrowsAsync<InvalidDataException>(async () => await mode.CurrentAsync(token).ConfigureAwait(true));
+        Assert.Equal(active.Message, current.Message);
+        Assert.Contains("directory", active.Message, StringComparison.Ordinal);
+        var result = await RunStreamsAsync(new StartProbe(static _ => { }), "about");
+        Assert.Contains("maintenance: unknown", result.Output, StringComparison.Ordinal);
+        Assert.Contains("directory", result.Error, StringComparison.Ordinal);
     }
 }

@@ -117,7 +117,7 @@ public static class ConsoleHost
         string root,
         SettingsStore options,
         CommandSignatureAttribute? command,
-        Action? onRegistrationFailure = null)
+        Action<IServiceCollection>? onRegistrationFailure = null)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
@@ -139,7 +139,7 @@ public static class ConsoleHost
         catch (Exception error) when (onRegistrationFailure is not null && error is not (OutOfMemoryException or OperationCanceledException))
         {
             // Recovery commands need the registrations completed before the failure, including application overrides.
-            onRegistrationFailure();
+            onRegistrationFailure(builder.Services);
         }
         builder.Services.AddSingleton(provider => provider.GetRequiredKeyedService<IExceptionReportSink>(typeof(IExceptionReportSink)));
         if (definition.ConfigureExceptions is not null)

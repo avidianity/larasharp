@@ -17,15 +17,15 @@ internal abstract class MaintenanceCommand(string root) : RuntimeCommand
     protected async Task ChangeAsync(Func<IMaintenanceMode, CancellationToken, Task> change, TextWriter error, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        var recovering = false;
-        using var host = ConsoleHost.Build(Definition, root, options, Declaration, () => recovering = true);
+        IServiceCollection? partial = null;
+        using var host = ConsoleHost.Build(Definition, root, options, Declaration, services => partial = services);
         var scope = host.Services.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var mode = scope.ServiceProvider.GetRequiredService<IMaintenanceMode>();
         try
         {
             if (mode is CacheMaintenanceMode cache)
-                await ChangeCacheAsync(host, options, cache, change, recovering, cancellationToken).ConfigureAwait(false);
+                await ChangeCacheAsync(host, options, cache, change, partial is not null, cancellationToken).ConfigureAwait(false);
             else
                 await change(mode, cancellationToken).ConfigureAwait(false);
         }
@@ -33,8 +33,14 @@ internal abstract class MaintenanceCommand(string root) : RuntimeCommand
         {
             throw SettingsError.Of("Maintenance storage", "is inaccessible. Check file and directory permissions.");
         }
-        if (recovering)
-            await error.WriteLineAsync("Application registration failed, but maintenance mode changed using the available registrations.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (partial is not null)
+        {
+            var source = ConfigurationServiceProvider.UsesConfiguredMaintenanceMode(partial)
+                ? $"driver '{host.Services.DriverDisplay()("MAINTENANCE_DRIVER", options.Get<AppOptions>().MaintenanceDriver)}'"
+                : "application override";
+            var warning = $"Application registration failed, but maintenance mode changed through the {source} ({mode.GetType().Name}).";
+            await error.WriteLineAsync(warning.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task ChangeCacheAsync(IHost host, SettingsStore options, CacheMaintenanceMode cache,

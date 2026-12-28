@@ -55,7 +55,7 @@ internal static class CommandFailure
         return RuntimeCommands.Message("failed");
     }
 
-    private static bool IsSafe(Exception error) => error is CommandFailedException || error.Data["larasharp.config.safe"] is true;
+    internal static bool IsSafe(Exception error) => error is CommandFailedException || error.Data["larasharp.config.safe"] is true;
 
     private static string StartupDetails(Exception error)
     {

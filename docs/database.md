@@ -128,7 +128,8 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
   SQLite keeps cache entries and locks in a separate file such as `app.cache.sqlite`, so cache writes survive application rollbacks.
   The first write creates the file and tables.
   Reads treat a missing file or table as an empty cache and report permission errors for inaccessible storage.
-  After file deletion, the next write recreates the cache.
+  Use `cache:clear` to clear entries while the application runs.
+  Stop all processes that use the SQLite cache before deleting its database file together with its `-wal` and `-shm` files.
   Operations on an existing cache file honor `DB_BUSY_TIMEOUT`.
 - SQLite supports database queues, failed jobs, batches and locks on one machine.
   Run the jobs migration even for the synchronous queue because the lock store uses `job_atomics`.

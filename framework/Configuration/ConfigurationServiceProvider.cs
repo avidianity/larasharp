@@ -6,6 +6,16 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed class ConfigurationServiceProvider(SettingsStore options) : IServiceProviderModule
 {
+    private static readonly ServiceDescriptor ConfiguredMode = ServiceDescriptor.Singleton<IMaintenanceMode>(static provider =>
+        provider.GetRequiredKeyedService<IMaintenanceMode>(provider.RequireStore().Get<AppOptions>().MaintenanceDriver));
+
+    /// <summary>Checks whether the configured driver still supplies the mode without constructing a second driver.</summary>
+    public static bool UsesConfiguredMaintenanceMode(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.LastOrDefault(static entry => !entry.IsKeyedService && entry.ServiceType == typeof(IMaintenanceMode)) == ConfiguredMode;
+    }
+
     internal static IReadOnlyList<string> StandaloneModes { get; } = StandaloneNames();
 
     private static IReadOnlyList<string> StandaloneNames()
@@ -36,8 +46,7 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
     {
         services.TryAddKeyedSingleton<IMaintenanceMode>(AppOptions.DefaultMaintenanceDriver, static (provider, _) =>
             new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
-        services.TryAddSingleton<IMaintenanceMode>(static provider =>
-            provider.GetRequiredKeyedService<IMaintenanceMode>(provider.RequireStore().Get<AppOptions>().MaintenanceDriver));
+        services.TryAdd(ConfiguredMode);
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
