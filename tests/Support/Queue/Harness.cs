@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Testing;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Reflection;
 using Larasharp.Framework.Support;
@@ -168,7 +168,7 @@ internal sealed class Harness : IAsyncDisposable
     {
         Database => new DatabaseAtomicStore(Central!.Files, Central.Databases, Time),
         Redis => new Framework.Redis.RedisScriptStore(() => RedisDatabase!, Time, Schema),
-        _ => MemoryAtomicStore.ForTests(Time),
+        _ => new SharedAtomicStoreFake(Time),
     };
 
     public async Task<long> CountOrdersAsync()

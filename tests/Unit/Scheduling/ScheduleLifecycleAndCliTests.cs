@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Testing;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
@@ -33,7 +33,7 @@ public sealed class ScheduleLifecycleAndCliTests
         {
             var clock = new Clock();
             clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
-            var queue = BuildQueue(clock, new NullQueueDriver(), MemoryAtomicStore.ForTests(clock), services);
+            var queue = BuildQueue(clock, new NullQueueDriver(), new SharedAtomicStoreFake(clock), services);
 
             var schedule = new Schedule();
             schedule.Call("ok-call", _ => { trace.Add("call:ok"); return Task.CompletedTask; })
@@ -82,7 +82,7 @@ public sealed class ScheduleLifecycleAndCliTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
-        var atomics = MemoryAtomicStore.ForTests(clock);
+        var atomics = new SharedAtomicStoreFake(clock);
         var queue = BuildQueue(clock, new NullQueueDriver(), atomics);
 
         var minuteTicks = new List<DateTimeOffset>();
@@ -138,7 +138,7 @@ public sealed class ScheduleLifecycleAndCliTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero));
-        var queue = BuildQueue(clock, new NullQueueDriver(), MemoryAtomicStore.ForTests(clock));
+        var queue = BuildQueue(clock, new NullQueueDriver(), new SharedAtomicStoreFake(clock));
 
         var emptyScheduler = new Scheduler(new Schedule(), queue);
         using (var outEmpty = new StringWriter())
@@ -203,7 +203,7 @@ public sealed class ScheduleLifecycleAndCliTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
-        var atomics = MemoryAtomicStore.ForTests(clock);
+        var atomics = new SharedAtomicStoreFake(clock);
         var queue = BuildQueue(clock, new NullQueueDriver(), atomics);
 
         // Two interrupts at the exact same millisecond strictly advance the stored stamp.

@@ -7,6 +7,9 @@ public sealed record RedisConnectionOptions(
     int Database = -1,
     string? KeyPrefix = null)
 {
+    /// <inheritdoc />
+    public override string ToString() => $"{nameof(RedisConnectionOptions)} {{ Name = {Name}, Database = {Database} }}";
+
     internal void Validate()
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(Name);

@@ -12,10 +12,7 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     private DateTimeOffset nextExpiry = DateTimeOffset.MaxValue;
 
     /// <inheritdoc />
-    public StoreReach Reach { get; internal init; } = StoreReach.Process;
-
-    /// <summary>Creates a test store that simulates a shared backend in one process.</summary>
-    public static MemoryAtomicStore ForTests(TimeProvider time) => new(time) { Reach = StoreReach.Everywhere };
+    public StoreReach Reach => StoreReach.Process;
 
     internal int Count
     {

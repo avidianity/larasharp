@@ -94,7 +94,8 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
     private async Task<T> EnterAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action)
     {
         var previous = Ambient.Value;
-        SetAmbient(tenant);
+        using var scope = IsolationFlow.Enter(ScopeOf(tenant));
+        Ambient.Value = tenant;
         try
         {
             using var span = tenant?.Id == previous?.Id ? null : TenancyTelemetry.StartWithoutBaggage();
@@ -115,14 +116,8 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
         }
         finally
         {
-            SetAmbient(previous);
+            Ambient.Value = previous;
         }
-    }
-
-    private static void SetAmbient(Tenant? tenant)
-    {
-        Ambient.Value = tenant;
-        IsolationFlow.Current = ScopeOf(tenant);
     }
 
     [return: NotNullIfNotNull(nameof(tenant))]

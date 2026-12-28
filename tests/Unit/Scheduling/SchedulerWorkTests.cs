@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Testing;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -30,7 +30,7 @@ public sealed class SchedulerWorkTests
             Default = "main",
             Connections = [new QueueConnection("main", new NullQueueDriver())],
             Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
-            Atomics = new DelegatingAtomicStore(MemoryAtomicStore.ForTests(TimeProvider.System))
+            Atomics = new DelegatingAtomicStore(new SharedAtomicStoreFake(TimeProvider.System))
             {
                 OnPrune = _ => dispatched ? throw error : throw new InvalidOperationException("early prune"),
             },
@@ -184,7 +184,7 @@ public sealed class SchedulerWorkTests
             Default = "main",
             Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
             Time = earlyClock,
-            Atomics = MemoryAtomicStore.ForTests(earlyClock),
+            Atomics = new SharedAtomicStoreFake(earlyClock),
             Failed = new NullFailedJobStore(),
         });
         var schedule = new Schedule();
@@ -229,7 +229,7 @@ public sealed class SchedulerWorkTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
-        var inner = MemoryAtomicStore.ForTests(clock);
+        var inner = new SharedAtomicStoreFake(clock);
         var atomics = new DelegatingAtomicStore(inner)
         {
             OnUnlock = key => key.StartsWith("schedule-overlap:", StringComparison.Ordinal)
@@ -277,7 +277,7 @@ public sealed class SchedulerWorkTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
-        var inner = MemoryAtomicStore.ForTests(clock);
+        var inner = new SharedAtomicStoreFake(clock);
         var unlockCalls = 0;
         var atomics = new DelegatingAtomicStore(inner)
         {

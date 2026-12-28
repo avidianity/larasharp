@@ -1,4 +1,3 @@
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -145,7 +144,7 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
             Default = defaultConnection,
             Registry = resolvedRegistry,
             Time = resolvedTime,
-            Atomics = MemoryAtomicStore.ForTests(resolvedTime),
+            Atomics = new SharedAtomicStoreFake(resolvedTime),
             Failed = new NullFailedJobStore(),
             Batches = batches,
             Logger = provider.GetService<ILogger<QueueManager>>() ?? NullLogger<QueueManager>.Instance,

@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Testing;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Queue;
@@ -114,7 +114,7 @@ public sealed class SchedulingOverhaulTests
         services.AddSingleton<IScheduledCommandRunner, ScheduledCommandRunner>();
         await using var provider = services.BuildServiceProvider();
 
-        var atomics = MemoryAtomicStore.ForTests(clock);
+        var atomics = new SharedAtomicStoreFake(clock);
         var queue = new QueueManager(new QueueSetup
         {
             Connections = [new QueueConnection("main", new NullQueueDriver())],
@@ -210,7 +210,7 @@ public sealed class SchedulingOverhaulTests
             Connections = [new QueueConnection("main", new NullQueueDriver())],
             Default = "main",
             Registry = new JobRegistry(),
-            Atomics = MemoryAtomicStore.ForTests(clock),
+            Atomics = new SharedAtomicStoreFake(clock),
             Failed = new NullFailedJobStore(),
             Time = clock,
             Services = provider,

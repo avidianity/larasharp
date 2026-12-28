@@ -13,11 +13,26 @@ public static class IsolationFlow
     private static readonly AsyncLocal<string?> Scope = new();
     private static readonly ConditionalWeakTable<Exception, string> Failures = new();
 
-    /// <summary>Gets or sets the isolation scope of this asynchronous flow.</summary>
-    public static string? Current
+    /// <summary>Gets the isolation scope of this asynchronous flow.</summary>
+    public static string? Current => Scope.Value;
+
+    /// <summary>Enters a scope until disposal restores the previous scope.</summary>
+    public static IDisposable Enter(string? scope)
     {
-        get => Scope.Value;
-        set => Scope.Value = value;
+        var previous = Scope.Value;
+        Scope.Value = scope;
+        return new Restore(previous);
+    }
+
+    private sealed class Restore(string? previous) : IDisposable
+    {
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+                Scope.Value = previous;
+        }
     }
 
     /// <summary>Remembers the innermost scope that an error leaves, because it is often reported outside. Returns false to act as an exception filter.</summary>
