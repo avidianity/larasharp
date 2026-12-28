@@ -10,28 +10,38 @@ public static class IsolationFlow
 {
     /// <summary>The key in the items of a request that holds the scope of that request.</summary>
     public static readonly object RequestItem = new();
-    private static readonly AsyncLocal<string?> Scope = new();
+    private static readonly AsyncLocal<Frame?> Scope = new();
     private static readonly ConditionalWeakTable<Exception, string> Failures = new();
 
     /// <summary>Gets the isolation scope of this asynchronous flow.</summary>
-    public static string? Current => Scope.Value;
+    public static string? Current => Scope.Value?.Value;
 
     /// <summary>Enters a scope until disposal restores the previous scope.</summary>
+    /// <remarks>The flow that enters must dispose in reverse order. Child flows retain their captured frames.</remarks>
     public static IDisposable Enter(string? scope)
     {
-        var previous = Scope.Value;
-        Scope.Value = scope;
-        return new Restore(previous);
+        var frame = new Frame(scope, Scope.Value);
+        Scope.Value = frame;
+        return new Restore(frame);
     }
 
-    private sealed class Restore(string? previous) : IDisposable
+    private sealed record Frame(string? Value, Frame? Previous);
+
+    private sealed class Restore(Frame frame) : IDisposable
     {
-        private int disposed;
+        private volatile bool disposed;
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref disposed, 1) == 0)
-                Scope.Value = previous;
+            if (ReferenceEquals(Scope.Value, frame))
+            {
+                Scope.Value = frame.Previous;
+                disposed = true;
+            }
+            else if (!disposed)
+            {
+                throw new InvalidOperationException("Dispose isolation scopes in reverse order in the flow that entered them.");
+            }
         }
     }
 
