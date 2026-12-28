@@ -261,6 +261,17 @@ public sealed class SettingsStoreTests
         Assert.Contains("would read different settings", error.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void FirstResolutionFreezesAHandBuiltHost()
+    {
+        var store = Store("first");
+        var services = new ServiceCollection().AddSingleton(store).AddSettings<SampleSettings>();
+        store.Change<SampleSettings>((current, _) => current with { Host = "second" });
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal("second", provider.GetRequiredService<SampleSettings>().Host);
+        Assert.Throws<InvalidOperationException>(() => store.Change<SampleSettings>((_, _) => new("third", 7, null)));
+    }
+
     private static SettingsStore Store(string host) =>
         new(new Dictionary<string, string> { ["SAMPLE_HOST"] = host, ["SAMPLE_LOGIN"] = "private" });
 }

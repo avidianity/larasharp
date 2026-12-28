@@ -34,7 +34,7 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
 
     private static RedisScriptStore CreateAtomics(IServiceProvider services)
     {
-        var app = services.RequireSettings<AppOptions>();
+        var app = services.KeyIdentity() ?? throw new InvalidOperationException("No settings store is registered.");
         return new RedisScriptStore(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
             services.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}");
     }

@@ -72,6 +72,7 @@ public sealed class AppInstanceTests
         var redis = new FakeRedisConnection();
         var services = new ServiceCollection();
         services.AddSingleton(Options(instance, "BROADCAST_CONNECTION=redis\nREDIS_CONNECTION=localhost:6379\nBROADCAST_REDIS_PREFIX=app:\n"));
+        services.AddSingleton(new AppOptions("Demo", "testing"));
         services.AddSingleton<IRedisConnection>(redis);
         new RedisBroadcastingServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
@@ -82,6 +83,21 @@ public sealed class AppInstanceTests
             .PublishAsync(new BroadcastBackplaneMessage("n1", ["news"], "Ping", "{}", null), Token);
 
         Assert.Equal([prefix + "news", prefix + RedisBroadcastBackplane.DefaultChannel], redis.Published.Select(item => item.Channel));
+    }
+
+    [Fact]
+    public async Task KeyIdentityKeepsLockScopeWhileRuntimeEnvironmentChanges()
+    {
+        var recorder = new ScopeRecorder();
+        var services = new ServiceCollection().AddSingleton(Options("cell-a"));
+        services.AddKeyedSingleton<ICacheDriver>("array", recorder);
+        new CacheServiceProvider().Register(services);
+        services.AddSingleton(new AppOptions("Demo", "testing"));
+        await using var provider = services.BuildServiceProvider();
+        Assert.True(provider.RequireSettings<AppOptions>().IsTesting);
+        Assert.Equal("cell-a", provider.KeyIdentity()?.Instance);
+        await provider.GetRequiredService<IAtomicStore>().ForgetAsync("key", Token);
+        Assert.Equal("locks::atomic:Larasharp:local", Assert.Single(recorder.Scopes));
     }
 
     private static SettingsStore Options(string instance, string extra = "")

@@ -68,7 +68,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
 
     private static CacheAtomicStore CreateAtomics(IServiceProvider provider, ICacheDriver driver)
     {
-        var app = provider.FindSettings<AppOptions>();
+        var app = provider.KeyIdentity();
         return new CacheAtomicStore(driver, provider.GetService<TimeProvider>() ?? TimeProvider.System, $"{app?.Name}:{app?.Environment}");
     }
 

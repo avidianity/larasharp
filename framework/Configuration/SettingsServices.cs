@@ -14,13 +14,21 @@ public static class SettingsServices
         where T : class, ISettings<T> =>
         FindStore(services)?.Includes(T.Section) == true;
 
+    /// <summary>Keys belong to the configured installation even when a host replaces its runtime environment.</summary>
+    public static AppOptions? KeyIdentity(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<SettingsStore>()?.Get<AppOptions>() ?? services.GetService<AppOptions>();
+    }
+
     /// <summary>Finds registered or stored settings of type <typeparamref name="T"/>, or null when absent.</summary>
     public static T? FindSettings<T>(this IServiceProvider services)
         where T : class, ISettings<T>
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.GetService<T>()
-            ?? services.GetService<SettingsStore>()?.Get<T>();
+        if (services.GetService<T>() is { } registered)
+            return registered;
+        return services.GetService<SettingsStore>() is { } store ? ReadFrom<T>(services, store) : null;
     }
 
     /// <summary>Gets registered or stored settings of type <typeparamref name="T"/>, failing when no store is registered.</summary>
@@ -169,8 +177,13 @@ public static class SettingsServices
     }
 
     private static T ReadFrom<T>(IServiceProvider services, SettingsStore store)
-        where T : class, ISettings<T> =>
-        services.GetServices<SettingsStore>().All(other => other == store) ? store.Get<T>() : throw Conflict();
+        where T : class, ISettings<T>
+    {
+        if (services.GetServices<SettingsStore>().Any(other => other != store))
+            throw Conflict();
+        store.Freeze();
+        return store.Get<T>();
+    }
 
     private static InvalidOperationException Conflict() => new(
         "The application would read different settings. Register only one SettingsStore instance.");

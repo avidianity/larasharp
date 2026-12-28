@@ -83,6 +83,8 @@ public sealed class InstanceSettingTests
             new RedisServiceProvider().Register(services);
             new RedisQueueServiceProvider().Register(services);
         }
+        if (instance is "cell-a" or "blue")
+            services.AddSingleton(new AppOptions("Demo", "testing"));
         return services
             .AddSingleton<TimeProvider>(harness.Time)
             .BuildServiceProvider();

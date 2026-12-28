@@ -104,8 +104,7 @@ public sealed class QueueDriversHardeningTests
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);
         var options = EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync\nDB_QUEUE=emails\nDB_QUEUE_RETRY_AFTER=180\nDB_QUEUE_AFTER_COMMIT=true");
-        var config = options;
-        config.Change<RedisQueueOptions>((_, _) => new(new("fast", 45, true)));
+        options.Change<RedisQueueOptions>((_, _) => new(new("fast", 45, true)));
         var services = new ServiceCollection();
         services.AddSingleton(options);
         services.AddSingleton<TimeProvider>(new Clock());
@@ -125,11 +124,14 @@ public sealed class QueueDriversHardeningTests
         Assert.Equal(TimeSpan.FromSeconds(45), redisConnection.RetryAfter);
         Assert.True(redisConnection.AfterCommit);
 
-        config.Change<DatabaseQueueOptions>((_, _) => new(new("   ")));
-        Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
-
-        config.Change<DatabaseQueueOptions>((_, _) => new(new("valid", 0)));
-        Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
+        foreach (var invalid in new QueueDefaults[] { new("   "), new("valid", 0) })
+        {
+            var changed = options.Configure(store => store.Change<DatabaseQueueOptions>((_, _) => new(invalid)));
+            var invalidServices = new ServiceCollection().AddSingleton(changed).AddSingleton<TimeProvider>(new Clock());
+            central.AddTo(invalidServices);
+            await using var invalidProvider = invalidServices.BuildServiceProvider();
+            Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(invalidProvider));
+        }
 
         // Falls back to defaults when IConfigRepository has no queue keys or is absent.
         var emptyConfigServices = new ServiceCollection();

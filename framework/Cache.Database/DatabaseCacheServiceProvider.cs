@@ -27,7 +27,7 @@ public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
                 ? files.CentralReach : null,
             provider =>
             {
-                var app = provider.RequireSettings<AppOptions>();
+                var app = provider.KeyIdentity() ?? throw new InvalidOperationException("No settings store is registered.");
                 return new CacheAtomicStore(provider.GetRequiredKeyedService<ICacheDriver>(DriverKey),
                     provider.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}");
             }));

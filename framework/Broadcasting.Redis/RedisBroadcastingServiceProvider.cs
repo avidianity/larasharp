@@ -49,7 +49,7 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
     private static string Prefix(IServiceProvider provider, RedisBroadcastOptions? redisOptions)
     {
         var prefix = redisOptions?.Prefix ?? "";
-        var instance = (provider.FindSettings<AppOptions>())?.Instance;
+        var instance = provider.KeyIdentity()?.Instance;
         return instance is { Length: > 0 } ? $"{prefix}{instance}:" : prefix;
     }
 

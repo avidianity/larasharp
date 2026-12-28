@@ -19,7 +19,7 @@ internal sealed record CellSettings(
 
     public void Check(IServiceProvider services)
     {
-        if (services.GetService<AppOptions>() is not { Instance.Length: > 0 } || services.GetService<RunningCommand>()?.Name == "oauth:keys")
+        if (services.KeyIdentity() is not { Instance.Length: > 0 } || services.GetService<RunningCommand>()?.Name == "oauth:keys")
             return;
         try
         {
