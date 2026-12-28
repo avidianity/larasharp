@@ -367,6 +367,33 @@ public sealed class FrameworkTelemetryTests
         });
     }
 
+    [Theory]
+    [InlineData(true, "--max-jobs=2")]
+    [InlineData(true, "--max-jobs", "2")]
+    [InlineData(false, "--max-jobs=0")]
+    [InlineData(true, "--once")]
+    [InlineData(false)]
+    public async Task WorkerSpanUsesParsedCommandLineLimits(bool bounded, params string[] tokens)
+    {
+        using var capture = new TelemetryCapture(ConsoleTelemetry.SourceName);
+        var signature = new QueueServiceProvider().Commands.Single(entry => entry.Signature.Name == "queue:work").Signature;
+        var registry = new CommandRegistry();
+        var parent = Activity.Current;
+        var ran = false;
+        registry.Register(signature.Signature, signature.Description, context =>
+            ConsoleTelemetry.ExecuteAsync(signature.Name, context.Arguments, () =>
+            {
+                ran = true;
+                Assert.Equal(bounded, Activity.Current != parent);
+                return Task.FromResult(CommandExitCodes.Success);
+            }), new CommandOptions { RecordsOwnTelemetry = true });
+
+        var result = await registry.CallAsync(signature.Name, tokens, cancellationToken: Token);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.True(ran);
+    }
+
     [Fact]
     public async Task ConsoleRecordsRegistryAndRunnerExecutionsAndFailures()
     {
