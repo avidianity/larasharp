@@ -68,5 +68,5 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule, IF
     private sealed class CentralDataSource;
 
     string? IFailureDescriber.Describe(Exception error) =>
-        error is NpgsqlException ? PostgresErrors.DescribeConnectionFailure(error) : null;
+        error is NpgsqlException and not PostgresException ? PostgresErrors.DescribeConnectionFailure(error) : null;
 }

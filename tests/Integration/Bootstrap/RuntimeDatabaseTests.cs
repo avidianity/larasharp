@@ -104,6 +104,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         {
             await ReplaceEnvLineAsync("DB_PASSWORD=", "DB_PASSWORD=wrong-password-sentinel", token).ConfigureAwait(true);
             var wrongPassword = await Fail("migrate:status").ConfigureAwait(true);
+            Assert.DoesNotContain("wrong-password-sentinel", wrongPassword, StringComparison.Ordinal);
             Assert.Contains(generic, wrongPassword, StringComparison.Ordinal);
             Assert.DoesNotContain("28P01", wrongPassword, StringComparison.Ordinal);
 
