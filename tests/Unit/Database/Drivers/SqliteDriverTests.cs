@@ -130,6 +130,7 @@ public sealed class SqliteDriverTests
         Assert.Equal("data", Path.GetFileName(Path.GetDirectoryName(beside.Database)));
         Assert.Equal(memory with { Name = "default:cache" }, Driver.OutsideTransactions(memory, "cache"));
         Assert.Equal((StoreReach.Machine, StoreReach.Process), (Driver.ReachOf(file), Driver.ReachOf(memory)));
+        Assert.True(Driver.BlocksThreads);
         Assert.False(Driver.FailedStatementAbortsTransaction);
     }
 

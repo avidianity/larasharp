@@ -19,6 +19,7 @@ internal abstract class DelegatingDatabaseDriver(IDatabaseDriver inner, string? 
         inner.ReadSettings(env, connection, basePath);
 
     public StoreReach ReachOf(DatabaseConnectionOptions options) => inner.ReachOf(options);
+    public bool BlocksThreads => inner.BlocksThreads;
 
     public DatabaseConnectionOptions OutsideTransactions(DatabaseConnectionOptions options, string purpose) =>
         inner.OutsideTransactions(options, purpose);

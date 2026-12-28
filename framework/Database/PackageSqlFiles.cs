@@ -19,6 +19,10 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
 
     /// <summary>Gets the reach of the central database.</summary>
     public StoreReach CentralReach => databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
+
+    /// <summary>Gets a value indicating whether a statement on the central database can block its thread.</summary>
+    public bool CentralBlocksThreads => databases.CentralConnection().Driver.BlocksThreads;
+
     /// <summary>Whether the package provides SQL for the central database, including third-party dialects.</summary>
     public bool SupportsCentral(string package) =>
         all.Any(files => files.Package == package && files.Supports(databases.CentralOptions.Driver));

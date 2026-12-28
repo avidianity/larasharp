@@ -61,6 +61,10 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
         services.RequireSettings<SqliteSettings>().ToConnectionOptions(connection, basePath);
 
     /// <inheritdoc />
+    /// <remarks>SQLite runs in the process and sleeps on the calling thread until the lock is free or the busy timeout ends.</remarks>
+    public bool BlocksThreads => true;
+
+    /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) =>
         SqliteConnectionSettings.Resolve(SqliteConnectionOptions.From(options)).FilePath is null ? StoreReach.Process : StoreReach.Machine;
 

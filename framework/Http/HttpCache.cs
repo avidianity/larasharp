@@ -57,8 +57,9 @@ internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
             }
             if (operation.Verb == CacheVerb.Add)
                 releases.BeginAdd();
-            // SQLite can block before returning a task. Never carry the request scope into the driver.
-            _ = DetachedFlow.Run(() => RunAsync(operation, result, accepted, token));
+            // Never carry the request scope into the driver. A driver that blocks would hold the pool threads that the time limit needs.
+            Task Work() => RunAsync(operation, result, accepted, token);
+            _ = driver.BlocksThreads ? DetachedFlow.RunOnOwnThread(Work) : DetachedFlow.Run(Work);
         }
         return result.Task;
     }

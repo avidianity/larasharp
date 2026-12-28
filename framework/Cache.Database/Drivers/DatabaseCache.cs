@@ -13,6 +13,7 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     private volatile bool ready;
 
     public StoreReach Reach => files.CentralReach;
+    public bool BlocksThreads => files.CentralBlocksThreads;
     public bool IsSingleServerOnly => Reach != StoreReach.Everywhere;
     public string SingleServerReason => Reach == StoreReach.Process
         ? "DatabaseCache stores cache entries and locks in a database in process memory."

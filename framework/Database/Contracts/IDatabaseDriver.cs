@@ -16,6 +16,9 @@ public interface IDatabaseDriver
     /// <summary>Gets a value indicating whether a failed statement makes the whole transaction unusable.</summary>
     bool FailedStatementAbortsTransaction { get; }
 
+    /// <summary>Gets a value indicating whether a statement can block its thread while it waits for another writer, also through the asynchronous methods.</summary>
+    bool BlocksThreads => false;
+
     /// <summary>Returns whether a statement referred to a missing table or schema.</summary>
     bool IsMissingTable(DbException exception) => false;
 
