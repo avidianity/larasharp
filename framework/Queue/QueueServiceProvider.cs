@@ -36,6 +36,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddSettings<QueueOptions>();
         services.AddDriverSetting<QueueConnection>(QueueOptions.Setting, static connection => connection.Name);
         services.AddTelemetrySource(QueueTelemetry.SourceName);
@@ -137,5 +138,38 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         {
             await scope.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        var setup = services.GetService<QueueSetup>();
+        if (setup is null)
+            return;
+        var selected = setup.Connections.FirstOrDefault(connection =>
+            string.Equals(connection.Name, setup.Default, StringComparison.Ordinal));
+        issues.Check("QUEUE_CONNECTION", selected?.Driver);
+
+        // The sync queue reaches only this process, but keeps no job that another server could miss.
+        if (selected?.Driver.Reach == StoreReach.Machine)
+        {
+            issues.Add(
+                "QUEUE_CONNECTION",
+                $"The queue connection '{selected.Name}' keeps its jobs on one machine.",
+                "Set QUEUE_CONNECTION to a connection that every server reaches.");
+        }
+        CheckAtomics(issues, setup.Atomics);
+        issues.Check("IFailedJobStore", setup.Failed);
+        issues.Check("IBatchStore", setup.Batches);
+    }
+
+    private static void CheckAtomics(ServerIssues issues, IAtomicStore store)
+    {
+        if (store.Reach == StoreReach.Everywhere)
+            return;
+        var place = store.Reach == StoreReach.Process ? "in process memory" : "on one machine";
+        issues.Add(
+            "IAtomicStore",
+            $"{store.GetType().Name} keeps job locks, scheduler locks, rate limits, and restart signals {place}.",
+            "Register a shared IAtomicStore.");
     }
 }

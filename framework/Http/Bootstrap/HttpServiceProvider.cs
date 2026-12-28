@@ -102,6 +102,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
     public static void RegisterSettings(IServiceCollection services, bool requiresLimit = true)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddSettings<CookieDefaultsOptions>(static _ => { });
         if (requiresLimit || (services.IncludesSettings<RateLimitOptions>() && services.Settings<RateLimitOptions>().PerMinute is not null))
             services.AddSettings<RateLimitOptions>(static _ => { });
@@ -109,4 +110,10 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
 
     public static void RegisterPreflight(IServiceCollection services) =>
         services.AddSingleton<Preflight>().AddHostedService(provider => provider.GetRequiredService<Preflight>());
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        issues.Check("RATE_LIMIT_PER_MINUTE", services.GetService<IThrottleStore>() ?? services.GetService<RequestLimiter>()?.Store);
+        issues.Check("HTTP_IDEMPOTENCY", services.GetService<IIdempotencyClaimStore>() ?? services.GetService<IdempotencyStore>()?.Store);
+    }
 }

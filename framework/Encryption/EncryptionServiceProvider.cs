@@ -14,6 +14,7 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<EncryptionOptions>();
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(EncryptionTelemetry.SourceName);
         services.TryAddSingleton<IEncrypter>(static provider =>
         {
@@ -62,5 +63,16 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
         for (var i = 0; i < encryption.PreviousKeys.Count; i++)
             parsed[i] = Encrypter.ParseKey(encryption.PreviousKeys[i].Reveal());
         return parsed;
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        if (services.GetRequiredService<EncryptionOptions>().Key is null)
+        {
+            issues.Add(
+                "APP_KEY",
+                "APP_KEY is not configured, so each server generates a different random encryption key.",
+                "Run 'key:generate' or set APP_KEY to the same base64 key across all servers.");
+        }
     }
 }

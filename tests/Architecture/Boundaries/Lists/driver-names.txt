@@ -3,8 +3,6 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | pgsql
-framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | postgresql
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pusher
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb

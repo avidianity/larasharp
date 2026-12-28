@@ -21,6 +21,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddSettings<CacheOptions>();
         services.AddDriverSetting<ICacheDriver>("CACHE_STORE");
         services.AddTelemetrySource(CacheTelemetry.SourceName);
@@ -74,4 +75,11 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
 
     private static ICacheDriver DefaultDriver(IServiceProvider services) =>
         services.GetRequiredKeyedService<ICacheDriver>(services.RequireSettings<CacheOptions>().Store);
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        var driver = DefaultDriver(services);
+        issues.Check("CACHE_STORE", driver, driver.Reach);
+        issues.Check("MAINTENANCE_DRIVER", services.GetService<IMaintenanceMode>());
+    }
 }

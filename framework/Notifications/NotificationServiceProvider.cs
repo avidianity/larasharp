@@ -16,6 +16,7 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(NotificationTelemetry.SourceName);
         services.AddDriverSetting<INotificationTransport>("NOTIFICATION_TRANSPORT");
         services.AddSettings<NotificationSettings>();
@@ -48,5 +49,11 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
         cancellationToken.ThrowIfCancellationRequested();
         _ = services.GetRequiredService<INotificationTransport>();
         return Task.CompletedTask;
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        issues.Check("NOTIFICATION_TRANSPORT", services.GetService<INotificationTransport>());
+        issues.Check("INotificationStore", services.GetService<INotificationStore>());
     }
 }

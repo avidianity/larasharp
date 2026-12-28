@@ -13,6 +13,7 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddDriverSetting<IFilesystemDriver>("FILESYSTEM_DISK");
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddSettings<StorageOptions>(static storage =>
         {
             // Never print a malformed file origin, which may contain credentials.
@@ -37,4 +38,17 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
 
     private static IFilesystemDriver DefaultDriver(IServiceProvider services) =>
         services.GetRequiredKeyedService<IFilesystemDriver>(services.GetRequiredService<StorageOptions>().Disk);
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        var storage = services.GetRequiredService<StorageOptions>();
+        issues.Check("FILESYSTEM_DISK", services.GetKeyedService<IFilesystemDriver>(storage.Disk));
+        if (storage.FileKeyGenerated)
+        {
+            issues.Add(
+                "FILESYSTEM_KEY",
+                "FILESYSTEM_KEY was generated randomly for this process, so each server signs temporary file URLs with a different key.",
+                "Set FILESYSTEM_KEY to a shared 64-character hexadecimal key across all servers.");
+        }
+    }
 }

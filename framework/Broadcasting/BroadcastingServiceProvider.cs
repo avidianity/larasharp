@@ -20,6 +20,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(BroadcastingTelemetry.SourceName);
         services.AddDriverSetting<IBroadcastDriver>("BROADCAST_CONNECTION");
         services.AddSettings<BroadcastOptions>();
@@ -69,5 +70,10 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         _ = services.GetRequiredService<IBroadcastDriver>();
         configureChannels?.Invoke(services.GetRequiredService<IBroadcastChannelRegistry>());
         return Task.CompletedTask;
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        issues.Check("BROADCAST_CONNECTION", services.GetService<IBroadcastDriver>());
     }
 }

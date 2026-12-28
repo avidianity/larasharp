@@ -31,6 +31,7 @@ public sealed class DatabaseServiceProvider : IServiceProviderModule, ICommandPr
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(DatabaseTelemetry.SourceName);
         services.AddDriverSetting<IDatabaseDriver>("DB_CONNECTION");
         services.AddSettings<DatabaseOptions>();
@@ -65,5 +66,12 @@ public sealed class DatabaseServiceProvider : IServiceProviderModule, ICommandPr
             services.GetRequiredService<PackageSqlFiles>().Check();
         }
         return Task.CompletedTask;
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        var database = services.GetService<DatabaseOptions>();
+        if (database is not null && database.IsConfigured(services) && database.ResolveDriverName(services) is { } name)
+            issues.Check("DB_CONNECTION", services.GetKeyedService<IDatabaseDriver>(name), services.GetRequiredService<PackageSqlFiles>().CentralReach);
     }
 }

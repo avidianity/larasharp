@@ -18,6 +18,7 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(AuthenticationTelemetry.SourceName);
 
         services.AddHttpContextAccessor();
@@ -77,5 +78,14 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         /// <summary>The user signed in to the isolation scope of the request, so work of another scope does not act as that user.</summary>
         private static ClaimsPrincipal? RequestUser(HttpContext? context) =>
             context is not null && Equals(context.Items[IsolationFlow.RequestItem], IsolationFlow.Current) ? context.User : null;
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        using var scope = services.CreateScope();
+        var provider = scope.ServiceProvider;
+        if (provider.GetService<IAuthManager>() is { } auth)
+            issues.Check("AUTH_GUARD", auth.Guard());
+        issues.Check("IAuthUserProvider", provider.GetService<IAuthUserProvider>());
     }
 }

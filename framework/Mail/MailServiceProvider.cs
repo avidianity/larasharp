@@ -14,6 +14,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ServerCheck>(CheckServers);
         services.AddTelemetrySource(MailTelemetry.SourceName);
         services.AddDriverSetting<IMailTransport>("MAIL_MAILER");
         services.AddDriverSetting<IMailTransport>("MAIL_FAILOVER_MAILERS", list: true);
@@ -88,5 +89,23 @@ public sealed class MailServiceProvider : IServiceProviderModule
     {
         provider.CheckDriver<IMailTransport>(setting, name);
         return provider.GetRequiredKeyedService<IMailTransport>(name);
+    }
+
+    private static void CheckServers(IServiceProvider services, ServerIssues issues)
+    {
+        var mail = services.GetRequiredService<MailSettings>();
+        issues.Check("MAIL_MAILER", services.GetService<IMailTransport>());
+        CheckMailPool(services, "MAIL_FAILOVER_MAILERS", mail.Mailer == "failover" ? mail.FailoverMailers : [], issues);
+        CheckMailPool(services, "MAIL_ROUNDROBIN_MAILERS", mail.Mailer == "roundrobin" ? mail.RoundRobinMailers : [], issues);
+    }
+
+    private static void CheckMailPool(
+        IServiceProvider services,
+        string setting,
+        IReadOnlyList<string> names,
+        ServerIssues issues)
+    {
+        foreach (var name in names)
+            issues.Check(setting, services.GetKeyedService<IMailTransport>(name));
     }
 }
