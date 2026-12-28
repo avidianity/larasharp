@@ -11,6 +11,15 @@ namespace Larasharp.Tests.Feature.OAuth;
 public sealed partial class OAuthCommandTests
 {
     [Fact]
+    public void DatabaseSetupChangesOnlyTheJournalMode()
+    {
+        using var workspace = new TempWorkspace("oauth-WAL-");
+        var environment = OAuthTestApp.DatabaseEnvironment(workspace);
+        Assert.Contains("DB_JOURNAL_MODE=DELETE", environment, StringComparison.Ordinal);
+        Assert.Contains($"DB_DATABASE={workspace.Root}", environment, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InstallCreatesTheMigrationAndKeyOnce()
     {
         using var workspace = Workspace();

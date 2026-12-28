@@ -147,10 +147,13 @@ internal sealed class OAuthTestApp : IAsyncDisposable
                 routes?.Invoke(web);
             });
 
+    internal static string DatabaseEnvironment(TempWorkspace workspace) =>
+        Environment(workspace, postgres: null, journalMode: "DELETE");
+
     private static async Task<byte[]> BuildDatabaseAsync()
     {
         using var workspace = new TempWorkspace("oauth-");
-        workspace.WriteOwnerOnly(".env", Environment(workspace, postgres: null).Replace("DB_JOURNAL_MODE=WAL", "DB_JOURNAL_MODE=DELETE", StringComparison.Ordinal));
+        workspace.WriteOwnerOnly(".env", DatabaseEnvironment(workspace));
         await InstallAsync(workspace).ConfigureAwait(false);
         return await File.ReadAllBytesAsync(workspace.PathOf(DatabaseFile)).ConfigureAwait(false);
     }
@@ -186,7 +189,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
         TestRoutes.Controllers(typeof(OAuthOrdersController))(services);
     }
 
-    internal static string Environment(TempWorkspace workspace, string? postgres)
+    internal static string Environment(TempWorkspace workspace, string? postgres, string journalMode = "WAL")
     {
         var sample = File.ReadAllText(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), ".env.example"));
         var lines = sample + $"""
@@ -208,7 +211,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
 
             """;
         if (postgres is null)
-            return lines + $"DB_CONNECTION=sqlite\nDB_DATABASE={workspace.PathOf(DatabaseFile)}\nDB_JOURNAL_MODE=WAL\nDB_BUSY_TIMEOUT=10000\n";
+            return lines + $"DB_CONNECTION=sqlite\nDB_DATABASE={workspace.PathOf(DatabaseFile)}\nDB_JOURNAL_MODE={journalMode}\nDB_BUSY_TIMEOUT=10000\n";
         var settings = new NpgsqlConnectionStringBuilder(postgres);
         return lines + $"DB_HOST={settings.Host}\nDB_PORT={settings.Port}\nDB_DATABASE={settings.Database}\n"
             + $"DB_USERNAME={settings.Username}\nDB_PASSWORD={settings.Password}\n";
