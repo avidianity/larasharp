@@ -35,6 +35,7 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddKeyedSingleton(Connection, this);
+        services.AddDriverName<QueueConnection>(Connection);
         services.AddDriverDependency<QueueOptions, DatabaseOptions>(Connection, static options => options.Connection);
         services.AddSettingsWhen<DatabaseQueueOptions>(static provider => provider.GetService<DatabaseOptions>() is { } database
             ? database.IsConfigured(provider) && HasDialect(provider, database.ResolveDriverName(provider))

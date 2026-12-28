@@ -74,7 +74,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
 
     private static QueueSetup CreateQueueSetup(IServiceProvider provider)
     {
-        var options = provider.GetRequiredService<SettingsStore>();
+        var options = provider.RequireStore();
         var time = provider.GetRequiredService<TimeProvider>();
         var backends = provider.GetServices<IQueueBackend>().ToArray();
         var connections = provider.GetServices<QueueConnection>().ToList();

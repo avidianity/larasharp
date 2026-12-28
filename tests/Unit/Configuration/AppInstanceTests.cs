@@ -100,6 +100,28 @@ public sealed class AppInstanceTests
         Assert.Equal("locks::atomic:Larasharp:local", Assert.Single(recorder.Scopes));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResolvingCacheOrIdentityFreezesTheInstallation(bool cache)
+    {
+        var store = Options("cell-a");
+        var services = new ServiceCollection().AddSingleton(store).AddSingleton(new Clock());
+        new CacheServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        if (cache)
+            await scope.ServiceProvider.GetRequiredService<CacheStore>().PutAsync("key", "kept", TimeSpan.FromMinutes(1));
+        else
+            Assert.Equal("cell-a", scope.ServiceProvider.KeyIdentity()?.Instance);
+        Assert.Throws<InvalidOperationException>(() => store.Change<AppOptions>((app, _) => app with { Name = "Changed" }));
+        if (cache)
+        {
+            using var next = provider.CreateScope();
+            Assert.Equal("kept", await next.ServiceProvider.GetRequiredService<CacheStore>().GetAsync("key"));
+        }
+    }
+
     private static SettingsStore Options(string instance, string extra = "")
     {
         using var fixture = new Fixture();

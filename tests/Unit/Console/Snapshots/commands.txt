@@ -6,7 +6,7 @@ cell:install | Add the migrations that let this application run in cells. | boot
 cell:migrate | Apply the central migrations, unless a newer version of the application already did. | boots, checks servers
 cell:prepare {move} | Check and migrate the database that a move brings to this cell. | boots, checks servers
 config:publish {name?} {--all} {--force} | Publish framework configuration files into config/. | source only
-config:show {key?} | Show configuration with secrets masked. |
+config:show {key?} | Show environment inputs before code overrides, with secrets masked. |
 contract:check {--snapshot=} {--released=} | Check the snapshot and released API compatibility |
 contract:generate {file?} | Write the versioned OpenAPI snapshot | source only
 db:seed {--class=} {--force} | Seed a local or testing database. |

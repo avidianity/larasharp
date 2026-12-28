@@ -38,7 +38,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
         services.AddScoped(provider => provider.GetRequiredService<CacheManager>().Store());
         services.TryAddSingleton<IMaintenanceMode>(provider =>
         {
-            var options = provider.GetRequiredService<SettingsStore>();
+            var options = provider.RequireStore();
             if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
                 return new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory);
             var clock = provider.GetRequiredService<Clock>();

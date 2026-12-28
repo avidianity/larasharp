@@ -45,8 +45,8 @@ public sealed class RedisSettingsTests
     [Theory]
     [InlineData("REDIS_CONNECTION", "localhost:6379,passw0rd=CANARY", "***")]
     [InlineData("OTHER_CONNECTION", "host=x;custom=CANARY", "***")]
-    [InlineData("QUEUE_CONNECTION", "redis", "redis")]
-    [InlineData("DB_CONNECTION", "pgsql", "pgsql")]
+    [InlineData("QUEUE_CONNECTION", "redis", "***")]
+    [InlineData("DB_CONNECTION", "pgsql", "***")]
     [InlineData("OTHER_CONNECTION", "localhost:6379", "localhost:6379")]
     public void RepositoryMasksConnectionOptionsBeforeSettingsAreRead(string key, string value, string expected)
     {

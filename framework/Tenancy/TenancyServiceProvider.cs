@@ -63,7 +63,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
 
     private TenancyOptions CreateOptions(IServiceProvider provider)
     {
-        var store = provider.GetService<SettingsStore>();
+        var store = provider.ResolveStore();
         var settings = store?.Get<TenancyOptions>() ?? new TenancyOptions();
         var options = settings with { CentralHosts = [.. settings.CentralHosts], SharedHosts = [.. settings.SharedHosts] };
         configure?.Invoke(options);

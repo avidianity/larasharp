@@ -19,26 +19,30 @@ internal sealed class DriverCatalog(IServiceCollection services)
             && descriptor.ServiceKey is string key
             && string.Equals(key, name, StringComparison.Ordinal));
 
+    internal static string Undeclared(string key, string value) =>
+        DriverPackages.IsDriverSetting(key) ? ConfigMasking.Hidden : value;
+
     public string MaskDisplay(string key, string value)
     {
-        if (key == "MAINTENANCE_DRIVER")
-            return AppOptions.IsMaintenanceDriver(value) ? value : ConfigMasking.Hidden;
         var driverSetting = services
             .Where(static descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == typeof(Setting))
             .Select(static descriptor => descriptor.ImplementationInstance as Setting)
             .FirstOrDefault(setting => setting is not null && setting.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (driverSetting is null)
-            return value;
+            return Undeclared(key, value);
         var known = driverSetting.List
             ? value.Split(',', StringSplitOptions.TrimEntries).All(IsKnown)
             : IsKnown(value);
         return known ? ConfigMasking.MaskUrl(value) : ConfigMasking.Hidden;
 
         bool IsKnown(string candidate) => candidate == driverSetting.Fallback
-            || DriverPackages.Find(driverSetting.Name, candidate) is not null || IsRegistered(driverSetting.DriverType, candidate)
+            || IsRegistered(driverSetting.DriverType, candidate)
+            || services.Any(entry => !entry.IsKeyedService && entry.ImplementationInstance is Registration registration
+                && registration.DriverType == driverSetting.DriverType && registration.Name == candidate)
             || (driverSetting.InstanceName is { } name && services.Any(entry => !entry.IsKeyedService
                 && entry.ServiceType == driverSetting.DriverType && entry.ImplementationInstance is { } instance && name(instance) == candidate));
     }
 
+    internal sealed record Registration(Type DriverType, string Name);
     internal sealed record Setting(string Name, Type DriverType, Func<object, string>? InstanceName, bool List, string? Fallback);
 }

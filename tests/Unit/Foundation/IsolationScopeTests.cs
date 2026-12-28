@@ -51,10 +51,11 @@ public sealed class IsolationScopeTests
         var recording = new RecordingCacheDriver(primary);
         var scope = new MutableIsolationScope();
         await using var services = new ServiceCollection()
+            .AddSingleton(options)
             .AddKeyedSingleton<ICacheDriver>("array", recording)
             .AddKeyedSingleton<ICacheDriver>("secondary", secondary)
             .BuildServiceProvider();
-        var manager = new CacheManager(services, options, clock, scope);
+        var manager = new CacheManager(services, clock, scope);
 
         await manager.Store().PutAsync("k", "global", TimeSpan.FromMinutes(5));
         Assert.Equal("data:larasharp:testing", recording.LastScope);

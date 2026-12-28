@@ -19,6 +19,8 @@ public sealed class DriverSettingsTests
     {
         { "cache", "CACHE_STORE", "array" },
         { "queue", "QUEUE_CONNECTION", "sync" },
+        { "queue", "QUEUE_CONNECTION", "redis" },
+        { "queue", "QUEUE_CONNECTION", "database" },
         { "queue", "QUEUE_CONNECTION", "null" },
         { "database", "DB_CONNECTION", "sqlite" },
         { "mail", "MAIL_MAILER", "log" },
@@ -34,6 +36,9 @@ public sealed class DriverSettingsTests
 
     [Theory]
     [InlineData("DB_CONNECTION", "sqlite")]
+    [InlineData("DB_CONNECTION", "pgsql")]
+    [InlineData("QUEUE_CONNECTION", "redis")]
+    [InlineData("MAINTENANCE_DRIVER", "file")]
     [InlineData("LOG_STACK", "daily,stderr")]
     [InlineData("MAIL_FAILOVER_MAILERS", "array,log")]
     public void RepositoryMasksUnknownDrivers(string key, string known)
@@ -223,6 +228,25 @@ public sealed class DriverSettingsTests
         Assert.Equal(42, provider.GetRequiredService<SampleSettings>().Port);
         Assert.Equal(42, Assert.IsType<SampleCache>(provider.GetRequiredKeyedService<ICacheDriver>("sample")).Port);
         Assert.Equal(42, Assert.IsType<SampleQueue>(provider.GetServices<QueueConnection>().Single(item => item.Name == "sample").Driver).Port);
+    }
+
+    [Fact]
+    public async Task RepositoryHidesDriversWithoutDeclarations()
+    {
+        await using var app = TestApplication.Create().WithEnv("DB_CONNECTION", "privateDriver").Build();
+        Assert.Equal("***", app.Services.GetRequiredService<ConfigRepository>().Masked()["DB_CONNECTION"]);
+    }
+
+    [Theory]
+    [InlineData("AUTH_GUARD")]
+    [InlineData("DB_CONNECTION")]
+    [InlineData("MAINTENANCE_DRIVER")]
+    [InlineData("LOG_STACK")]
+    [InlineData("MAIL_FAILOVER_MAILERS")]
+    public void StandaloneRepositoryHidesDriverInputs(string key)
+    {
+        var store = new SettingsStore(new Dictionary<string, string> { [key] = "privateDriver" });
+        Assert.Equal("***", new ConfigRepository(store).Masked()[key]);
     }
 
     private sealed class SampleQueue(SampleSettings settings) : NullQueueDriver

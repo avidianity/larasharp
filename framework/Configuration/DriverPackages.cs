@@ -26,6 +26,14 @@ internal static class DriverPackages
         new("QUEUE_CONNECTION", "redis", "Larasharp.Queue.Redis"),
     ];
 
+    private static readonly HashSet<string> Settings = new(Known.Select(static driver => driver.Setting), StringComparer.OrdinalIgnoreCase)
+    {
+        "LOG_CHANNEL", "LOG_STACK", "MAIL_MAILER", "MAIL_FAILOVER_MAILERS", "MAIL_ROUNDROBIN_MAILERS",
+        "NOTIFICATION_TRANSPORT", "MAINTENANCE_DRIVER",
+    };
+
+    internal static bool IsDriverSetting(string key) => Settings.Contains(key);
+
     internal static DriverPackage? Find(string setting, string name) =>
         Array.Find(Known, driver => driver.Setting == setting && driver.Name == name);
 }

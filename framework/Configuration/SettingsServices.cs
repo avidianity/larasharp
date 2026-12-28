@@ -14,11 +14,22 @@ public static class SettingsServices
         where T : class, ISettings<T> =>
         FindStore(services)?.Includes(T.Section) == true;
 
+    /// <summary>Resolves the host store and closes it to changes before a service can retain its values.</summary>
+    public static SettingsStore? ResolveStore(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<SettingsStore>() is { } store ? Freeze(services, store) : null;
+    }
+
+    /// <summary>Resolves the settings store of a configured host.</summary>
+    public static SettingsStore RequireStore(this IServiceProvider services) =>
+        services.ResolveStore() ?? throw new InvalidOperationException("No settings store is registered.");
+
     /// <summary>Keys belong to the configured installation even when a host replaces its runtime environment.</summary>
     public static AppOptions? KeyIdentity(this IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.GetService<SettingsStore>()?.Get<AppOptions>() ?? services.GetService<AppOptions>();
+        return services.ResolveStore()?.Get<AppOptions>() ?? services.GetService<AppOptions>();
     }
 
     /// <summary>Finds registered or stored settings of type <typeparamref name="T"/>, or null when absent.</summary>
@@ -28,7 +39,7 @@ public static class SettingsServices
         ArgumentNullException.ThrowIfNull(services);
         if (services.GetService<T>() is { } registered)
             return registered;
-        return services.GetService<SettingsStore>() is { } store ? ReadFrom<T>(services, store) : null;
+        return services.ResolveStore()?.Get<T>();
     }
 
     /// <summary>Gets registered or stored settings of type <typeparamref name="T"/>, failing when no store is registered.</summary>
@@ -62,7 +73,7 @@ public static class SettingsServices
             var settings = store.Get<T>();
             checkFormat?.Invoke(settings);
         }
-        return services.AddSingleton(provider => ReadFrom<T>(provider, store))
+        return services.AddSingleton(provider => Freeze(provider, store).Get<T>())
             .AddSingleton(new SettingsCheck(typeof(T), static provider => provider.GetRequiredService<T>().Check(provider)));
     }
 
@@ -78,7 +89,7 @@ public static class SettingsServices
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
-        return services.AddSingleton(provider => ReadFrom<T>(provider, store))
+        return services.AddSingleton(provider => Freeze(provider, store).Get<T>())
             .AddSingleton(new SettingsCheck(typeof(T), provider => { if (isSelected(provider)) provider.GetRequiredService<T>().Check(provider); }));
     }
 
@@ -91,6 +102,15 @@ public static class SettingsServices
     }
 
     private sealed record SettingsReader(Action<IServiceProvider> Read);
+
+    /// <summary>Declares the name of a driver registered without a service key, without constructing it for diagnostics.</summary>
+    public static void AddDriverName<TDriver>(this IServiceCollection services, string name)
+        where TDriver : notnull
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        services.AddSingleton(new DriverCatalog.Registration(typeof(TDriver), name));
+    }
 
     /// <summary>Marks an environment setting as selecting a keyed <typeparamref name="TDriver"/> so <c>config:show</c> hides unknown values.</summary>
     public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting, Func<TDriver, string>? instanceName = null, bool list = false, string? fallback = null)
@@ -176,13 +196,12 @@ public static class SettingsServices
         return stores.Length > 1 ? throw Conflict() : stores.FirstOrDefault();
     }
 
-    private static T ReadFrom<T>(IServiceProvider services, SettingsStore store)
-        where T : class, ISettings<T>
+    private static SettingsStore Freeze(IServiceProvider services, SettingsStore store)
     {
         if (services.GetServices<SettingsStore>().Any(other => other != store))
             throw Conflict();
         store.Freeze();
-        return store.Get<T>();
+        return store;
     }
 
     private static InvalidOperationException Conflict() => new(

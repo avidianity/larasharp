@@ -19,6 +19,29 @@ public sealed partial class ConfigurationTests
     private static SourceFile[] Files => [.. SourceFile.Framework.Where(static file => file.Package == "Configuration")];
 
     [Fact]
+    public void ContainerReadsGoThroughSettingsServices()
+    {
+        var bypasses = from file in SourceFile.Framework
+                       where file.Package != "Configuration"
+                       from call in file.Syntax.DescendantNodes().OfType<GenericNameSyntax>()
+                       where call.Identifier.ValueText is "GetService" or "GetRequiredService" or "GetServices"
+                           && call.TypeArgumentList.Arguments.Any(static argument => argument.ToString() == "SettingsStore")
+                       select file.Path;
+        Assert.Empty(bypasses);
+
+        // The host supplies its own store to bootstrap and to the signed URL factory.
+        var injected = from file in SourceFile.Framework
+                       where file.Package != "Configuration"
+                       from parameter in file.Syntax.DescendantNodes().OfType<ParameterSyntax>()
+                       where parameter.Parent?.Parent is ClassDeclarationSyntax or ConstructorDeclarationSyntax
+                           && parameter.Type?.ToString().TrimEnd('?') == "SettingsStore"
+                           && !file.Path.EndsWith("/BootstrapServiceProvider.cs", StringComparison.Ordinal)
+                           && !file.Path.EndsWith("/SignedUrlGenerator.cs", StringComparison.Ordinal)
+                       select file.Path;
+        Assert.Empty(injected);
+    }
+
+    [Fact]
     public void ConfigurationKnowsNoSettingOfAPackage() => KnownViolations.Check("configuration-settings",
         "Configuration holds the environment and the settings of the application itself, and each package reads its own settings.",
         "read the setting in the settings record of the package that uses it.",

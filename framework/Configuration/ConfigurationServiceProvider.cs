@@ -16,6 +16,9 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
             throw new InvalidOperationException("Register only one SettingsStore instance.");
         services.TryAddSingleton(catalog);
         services.AddSettings<AppOptions>();
+        services.AddDriverSetting<IMaintenanceMode>("MAINTENANCE_DRIVER");
+        services.AddDriverName<IMaintenanceMode>("file");
+        services.AddDriverName<IMaintenanceMode>("cache");
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         if (string.Equals(options.Get<AppOptions>().MaintenanceDriver, "file", StringComparison.Ordinal))

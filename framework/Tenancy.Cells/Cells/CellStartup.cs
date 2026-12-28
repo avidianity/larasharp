@@ -10,7 +10,7 @@ namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Checks the settings of the cell and connects the process to it.</summary>
 internal sealed class CellStartup(
-    SettingsStore options, DatabaseOptions database, IServiceProvider services, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
+    DatabaseOptions database, IServiceProvider services, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
 {
     private const int CommandRetries = 2;
 
@@ -91,6 +91,7 @@ internal sealed class CellStartup(
     {
         if (database.ResolveDriverName(services) != CellsSql.Driver)
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
+        var options = services.RequireStore();
         if (options.Get<QueueOptions>().Connection != "database")
             throw new TenancyException("Cells keep their jobs in the central database. Set QUEUE_CONNECTION=database.");
         if (!options.Get<AppOptions>().MultiServer)

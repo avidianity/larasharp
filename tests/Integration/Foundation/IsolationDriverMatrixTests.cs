@@ -39,11 +39,12 @@ public sealed class IsolationDriverMatrixTests
         using var disposable = backend as IDisposable;
         var config = await NamedAsync(fixture, harness.Schema).ConfigureAwait(true);
         var services = new ServiceCollection()
+            .AddSingleton(config)
             .AddKeyedSingleton(config.Get<CacheOptions>().Store, backend)
             .BuildServiceProvider();
         await using (services.ConfigureAwait(true))
         {
-            var manager = new CacheManager(services, config, harness.Time, scope);
+            var manager = new CacheManager(services, harness.Time, scope);
             var held = new List<IAsyncDisposable>();
             foreach (var current in new[] { null, First, Second })
             {

@@ -186,7 +186,7 @@ public sealed class ConfigRepository : IConfigRepository
             if (value is null)
                 continue;
             var text = display?.GetValueOrDefault(key) == ConfigMasking.Hidden ? ConfigMasking.Hidden : FormatDisplay(key, value);
-            result[key] = catalog?.MaskDisplay(key, text) ?? text;
+            result[key] = catalog?.MaskDisplay(key, text) ?? DriverCatalog.Undeclared(key, text);
         }
         return result;
     }

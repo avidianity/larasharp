@@ -47,7 +47,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
         services.AddSettings<OAuthOptions>();
         services.Replace(ServiceDescriptor.Singleton<OAuthOptions>(provider =>
         {
-            var settings = provider.GetService<SettingsStore>()?.Get<OAuthOptions>() ?? new OAuthOptions();
+            var settings = provider.ResolveStore()?.Get<OAuthOptions>() ?? new OAuthOptions();
             var options = settings.ForApplication(provider.GetService<AppOptions>());
             configure?.Invoke(options);
             return options;
@@ -84,6 +84,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : ISer
         services.AddScoped<Approvals>();
         services.AddScoped<ApprovingUser>();
         services.AddScoped<BrowserBinding>();
+        services.AddDriverName<IAuthGuard>(OAuthGuard.GuardName);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, OAuthGuard>());
 
         services.AddScoped<OAuthInstallCommand>();

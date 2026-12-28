@@ -23,7 +23,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             services.AddSettings<AuthOptions>();
             services.Replace(ServiceDescriptor.Singleton<AuthOptions>(static provider =>
             {
-                var auth = provider.GetRequiredService<SettingsStore>().Get<AuthOptions>();
+                var auth = provider.RequireStore().Get<AuthOptions>();
                 return auth.Guard is null && provider.GetRequiredService<JwtOptions>().SigningKey is not null
                     ? new AuthOptions(JwtAuthGuard.GuardName) : auth;
             }));
@@ -37,6 +37,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             RevocationPlace = provider.GetService<JwtRevocationPlace>()?.Name,
         });
         services.AddTransient<IScopeTokenReader, JwtScopeReader>();
+        services.AddDriverName<IAuthGuard>(JwtAuthGuard.GuardName);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>(static provider => new JwtAuthGuard(
             provider.GetRequiredService<IJwtTokenService>(),
             provider.GetRequiredService<ITokenRevocationStore>(),

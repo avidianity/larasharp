@@ -9,7 +9,6 @@ namespace Larasharp.Framework.Cache;
 
 public sealed class CacheManager(
     IServiceProvider services,
-    SettingsStore options,
     Clock clock,
     IIsolationScope? isolationScope = null)
 {
@@ -17,6 +16,7 @@ public sealed class CacheManager(
 
     public CacheStore Store(string? name = null)
     {
+        var options = services.RequireStore();
         var scope = IsolationKey.Scope(options.Get<AppOptions>().KeyScope, isolation.Current);
         return new(services.GetRequiredKeyedService<ICacheDriver>(name ?? options.Get<CacheOptions>().Store), scope, clock.Now, clock, StoreServices());
     }

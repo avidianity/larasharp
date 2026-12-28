@@ -70,7 +70,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<SettingsStore>() is { } app)
+        if (services.ResolveStore() is { } app)
             app.CheckLocalDefaults(sample => CheckSample(services, app, sample));
 
         var required = IsRequired(services);
@@ -108,7 +108,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     internal string ResolveRoot(IServiceProvider services) =>
         BasePath
         ?? services.GetService<IHostEnvironment>()?.ContentRootPath
-        ?? services.GetService<SettingsStore>()?.BasePath
+        ?? services.ResolveStore()?.BasePath
         ?? Directory.GetCurrentDirectory();
 
     internal static string? NormalizeDriver(string? value)

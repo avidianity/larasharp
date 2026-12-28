@@ -16,6 +16,7 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<RedisOptions>();
         services.AddSettingsWhen<RedisQueueOptions>(RedisQueueBackend.HasRedis);
+        services.AddDriverName<QueueConnection>("redis");
         services.AddDriverDependency<QueueOptions, RedisOptions>("redis", static options => options.Connection,
             static provider => provider.GetRequiredService<RedisOptions>().RequireConnection(),
             RedisServiceProvider.AddHealthCheck);
