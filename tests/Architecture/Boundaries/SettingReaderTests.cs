@@ -48,15 +48,29 @@ public sealed class SettingReaderTests
     [InlineData("""_ = env.OptionalString("ITEMS")?.Split(',');""")]
     [InlineData("""if (env.OptionalString("FLAG") is { } flag) _ = bool.TryParse(flag, out _);""")]
     [InlineData("""if (settings.Raw.TryGetValue("CACHE_STORE", out var store)) _ = store.Split(',');""")]
+    [InlineData("""switch (env.OptionalString("FLAG")) { case string flag: _ = bool.Parse(flag); break; }""")]
+    [InlineData("""bool Read() => env.OptionalString("FLAG") switch { string flag => bool.Parse(flag), _ => false };""")]
+    [InlineData("""var raw = settings.Raw; if (raw.TryGetValue("KEY", out var value)) _ = value.Split(',');""")]
+    [InlineData("""string store; if (settings.Raw.TryGetValue("CACHE_STORE", out store)) _ = store.Split(',');""")]
+    [InlineData("""_ = bool.Parse(env.OptionalString("FLAG") ?? "false");""")]
+    [InlineData("""_ = bool.Parse(env.OptionalString("FLAG")!);""")]
     public void ParsingFollowsTheValueInAnyFile(string code) => Assert.Single(Inspect(code).Parsing);
 
-    [Fact]
-    public void UnrelatedParsingInAReaderIsAllowed() =>
-        Assert.Empty(Inspect("""_ = env.Bool("FLAG", true); _ = int.Parse("42");""").Parsing);
+    [Theory]
+    [InlineData("""_ = env.Bool("FLAG", true); _ = int.Parse("42");""")]
+    [InlineData("""var name = env.String("ROUTE", "main"); if (routes.TryGetValue(name, out var route)) _ = route.Split(',');""")]
+    [InlineData("""var route = routes[env.String("ROUTE", "main")]; _ = route.Split(',');""")]
+    [InlineData("""var route = Resolve(env.String("ROUTE", "main")); _ = route.Split(',');""")]
+    [InlineData("""var log = $"Route: {env.String("ROUTE", "main")}"; _ = log.Split(',');""")]
+    [InlineData("""_ = Resolve(env.String("ROUTE", "main")).Split(',');""")]
+    public void UnrelatedParsingInAReaderIsAllowed(string code) => Assert.Empty(Inspect(code).Parsing);
 
-    [Fact]
-    public void RawLookupCountsAsAReader() =>
-        Assert.Single(Inspect("""_ = env.String("CACHE_STORE", ""); settings.Raw.TryGetValue("CACHE_STORE", out var store);""").Duplicates());
+    [Theory]
+    [InlineData("""settings.Raw.TryGetValue("CACHE_STORE", out var store);""")]
+    [InlineData("""var raw = settings.Raw; raw.TryGetValue("CACHE_STORE", out var store);""")]
+    [InlineData("""var raw = settings.Raw; _ = raw["CACHE_STORE"];""")]
+    public void RawLookupCountsAsAReader(string code) =>
+        Assert.Single(Inspect("""_ = env.String("CACHE_STORE", ""); """ + code).Duplicates());
 
     [Fact]
     public void DomainParsersAreAllowed() =>
@@ -71,7 +85,11 @@ public sealed class SettingReaderTests
             using Larasharp.Framework.Configuration;
             class SettingsStore { internal IReadOnlyDictionary<string, string> Raw { get; } }
             class CronExpression { public static CronExpression Parse(string text) => new(); }
-            class OrdinaryReader { void Read(Env env, SettingsStore settings) { {{code}} } }
+            class OrdinaryReader
+            {
+                string Resolve(string name) => "route";
+                void Read(Env env, SettingsStore settings, Dictionary<string, string> routes) { {{code}} }
+            }
             """),
     ]);
 }

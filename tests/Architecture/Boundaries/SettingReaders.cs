@@ -49,32 +49,33 @@ internal sealed class SettingReaders
         var sources = new HashSet<SyntaxNode>();
         foreach (var call in candidates)
             InspectRead(file, call, model, env, sources);
-        foreach (var raw in RawSettings(file, model))
-        {
-            sources.Add(raw);
-            InspectLookup(file, raw, model);
-        }
+        var raw = file.Syntax.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(member => member.Name.Identifier.ValueText == "Raw"
+                && model.GetSymbolInfo(member).Symbol is IPropertySymbol { ContainingType.Name: "SettingsStore" }).Cast<SyntaxNode>().ToHashSet();
+        if (raw.Count > 0)
+            InspectLookups(file, model, raw, sources);
         if (sources.Count != 0 || repository)
             FindParsing(file, calls, model, sources, repository);
     }
 
-    private static IEnumerable<MemberAccessExpressionSyntax> RawSettings(SourceFile file, SemanticModel model) =>
-        from member in file.Syntax.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-        where member.Name.Identifier.ValueText == "Raw"
-            && model.GetSymbolInfo(member).Symbol is IPropertySymbol { ContainingType.Name: "SettingsStore" }
-        select member;
-
-    private void InspectLookup(SourceFile file, MemberAccessExpressionSyntax raw, SemanticModel model)
+    private void InspectLookups(SourceFile file, SemanticModel model, HashSet<SyntaxNode> raw, HashSet<SyntaxNode> sources)
     {
-        var key = raw.Parent switch
+        FollowLocals(file, model, raw);
+        foreach (var receiver in raw)
         {
-            ElementAccessExpressionSyntax index => index.ArgumentList.Arguments[0],
-            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TryGetValue" or "GetValueOrDefault",
-                Parent: InvocationExpressionSyntax call } => call.ArgumentList.Arguments[0],
-            _ => null,
-        };
-        if (key is not null && model.GetConstantValue(key.Expression).Value is string name)
-            reads.Add((name, file, raw));
+            var (key, lookup) = receiver.Parent switch
+            {
+                ElementAccessExpressionSyntax index when index.Expression == receiver => (index.ArgumentList.Arguments[0], (SyntaxNode)index),
+                MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TryGetValue" or "GetValueOrDefault",
+                    Parent: InvocationExpressionSyntax call } => (call.ArgumentList.Arguments[0], (SyntaxNode)call),
+                _ => default,
+            };
+            if (key is null)
+                continue;
+            if (model.GetConstantValue(key.Expression).Value is string name)
+                reads.Add((name, file, receiver));
+            sources.Add(lookup);
+        }
     }
 
     private void InspectRead(SourceFile file, InvocationExpressionSyntax call, SemanticModel model, INamedTypeSymbol env, HashSet<SyntaxNode> sources)
@@ -120,14 +121,18 @@ internal sealed class SettingReaders
 
     private void FindParsing(SourceFile file, InvocationExpressionSyntax[] calls, SemanticModel model, HashSet<SyntaxNode> sources, bool repository)
     {
-        var locals = DerivedLocals(file, model, sources);
+        FollowLocals(file, model, sources);
         foreach (var call in calls)
         {
             if (!IsParser(call, model))
                 continue;
-            var input = call.Expression is MemberBindingExpressionSyntax && call.Parent is ConditionalAccessExpressionSyntax conditional
-                ? (SyntaxNode)conditional : call;
-            if (repository || Derived(input, model, sources, locals))
+            var input = call.Expression switch
+            {
+                MemberAccessExpressionSyntax member when Name(call) == "Split" => member.Expression,
+                MemberBindingExpressionSyntax when call.Parent is ConditionalAccessExpressionSyntax conditional => conditional.Expression,
+                _ => call.ArgumentList.Arguments.FirstOrDefault()?.Expression,
+            };
+            if (repository || (input is not null && sources.Contains(input)))
                 Parsing.Add(file.Report(call.GetFirstToken(), Name(call)));
         }
     }
@@ -141,24 +146,55 @@ internal sealed class SettingReaders
             && ParserTypes.Contains(type.Name);
     }
 
-    /// <summary>Roslyn identifies the locals written by declarations, assignments, patterns and out arguments.</summary>
-    private static HashSet<ISymbol> DerivedLocals(SourceFile file, SemanticModel model, HashSet<SyntaxNode> sources)
+    /// <summary>Follow only the value being bound. An argument or lookup key does not determine the returned value.</summary>
+    private static void FollowLocals(SourceFile file, SemanticModel model, HashSet<SyntaxNode> sources)
     {
         var locals = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var node in file.Syntax.DescendantNodes())
         {
-            if (node is not (LocalDeclarationStatementSyntax or AssignmentExpressionSyntax or IsPatternExpressionSyntax or InvocationExpressionSyntax))
+            if (node is IdentifierNameSyntax id && model.GetSymbolInfo(id).Symbol is ILocalSymbol local && locals.Contains(local))
+                sources.Add(id);
+            if (!sources.Contains(node))
                 continue;
-            if (Derived(node, model, sources, locals) && model.AnalyzeDataFlow(node) is { Succeeded: true } flow)
-                locals.UnionWith(flow.WrittenInside.OfType<ILocalSymbol>());
+            var value = node;
+            while (value.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax || value.Parent?.IsKind(SyntaxKind.CoalesceExpression) == true)
+                sources.Add(value = value.Parent);
+            Bind(value, model, locals);
         }
-        return locals;
     }
 
-    private static bool Derived(SyntaxNode expression, SemanticModel model, HashSet<SyntaxNode> sources, HashSet<ISymbol> locals) =>
-        expression.DescendantNodesAndSelf().Any(node =>
-            sources.Contains(node) || (locals.Count > 0 && node is IdentifierNameSyntax id
-                && model.GetSymbolInfo(id).Symbol is { } symbol && locals.Contains(symbol)));
+    private static void Bind(SyntaxNode value, SemanticModel model, HashSet<ISymbol> locals)
+    {
+        if (value is InvocationExpressionSyntax call && Name(call) == "TryGetValue")
+        {
+            if (model.AnalyzeDataFlow(call) is { Succeeded: true } flow)
+                locals.UnionWith(flow.WrittenInside.OfType<ILocalSymbol>());
+            return;
+        }
+        var target = value.Parent switch
+        {
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax variable } => model.GetDeclaredSymbol(variable),
+            AssignmentExpressionSyntax assignment when assignment.Right == value => model.GetSymbolInfo(assignment.Left).Symbol,
+            _ => null,
+        };
+        if (target is ILocalSymbol local)
+            locals.Add(local);
+        foreach (var binding in Bindings(value))
+            if (model.GetDeclaredSymbol(binding) is ILocalSymbol symbol)
+                locals.Add(symbol);
+    }
+
+    private static IEnumerable<SingleVariableDesignationSyntax> Bindings(SyntaxNode value)
+    {
+        IEnumerable<SyntaxNode> patterns = value.Parent switch
+        {
+            IsPatternExpressionSyntax test => [test.Pattern],
+            SwitchStatementSyntax statement => statement.Sections.SelectMany(static section => section.Labels).OfType<CasePatternSwitchLabelSyntax>().Select(static label => label.Pattern),
+            SwitchExpressionSyntax expression => expression.Arms.Select(static arm => arm.Pattern),
+            _ => [],
+        };
+        return patterns.SelectMany(static pattern => pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>());
+    }
 
     private static string Name(InvocationExpressionSyntax call) => call.Expression switch
     {
