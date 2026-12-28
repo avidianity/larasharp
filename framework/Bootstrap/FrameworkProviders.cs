@@ -101,7 +101,7 @@ public static class FrameworkProviders
         Register(services, options, definition, []);
         using var provider = services.BuildServiceProvider();
         provider.ReadSelectedSettings();
-        return new DriverCatalog(services);
+        return provider.GetRequiredService<DriverCatalog>();
     }
 
     public static Task BindAsync(IServiceProvider provider, Func<Task> action) =>

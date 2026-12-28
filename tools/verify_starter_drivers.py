@@ -97,7 +97,7 @@ def exercise(app, environment):
 def install_failure_probes(app):
     (app / "app/FailureCommand.cs").write_text(FAILURE, encoding="utf-8")
     for file, marker, phase in (
-        ("bootstrap/Application.cs", "AppConfig.Configure(config, env);", "config"),
+        ("bootstrap/Application.cs", "AppConfig.Configure(config);", "config"),
         ("app/Providers/AppServiceProvider.cs", "public void Register(IServiceCollection services)\n    {", "register"),
         ("app/Providers/AppServiceProvider.cs", "cancellationToken.ThrowIfCancellationRequested();", "boot"),
     ):

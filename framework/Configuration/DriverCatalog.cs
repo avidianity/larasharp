@@ -4,23 +4,26 @@ namespace Larasharp.Framework.Configuration;
 internal sealed class DriverCatalog(IServiceCollection services)
 {
     public string[] NamesOf(Type serviceType) =>
-        [.. services
-            .Where(descriptor => descriptor.IsKeyedService
-                && descriptor.ServiceType == serviceType
-                && descriptor.ServiceKey is string)
-            .Select(static descriptor => (string)descriptor.ServiceKey!)
-            .Concat(services.Where(static entry => !entry.IsKeyedService)
-                .Select(static entry => entry.ImplementationInstance).OfType<Registration>()
-                .Where(entry => entry.DriverType == serviceType).Select(static entry => entry.Name))
-            .Where(DriverName.IsValid)
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)];
+        [.. RegisteredNames(serviceType).Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    public bool IsRegistered(Type serviceType, string name) =>
-        services.Any(descriptor => descriptor.IsKeyedService
-            && descriptor.ServiceType == serviceType
-            && descriptor.ServiceKey is string key
-            && string.Equals(key, name, StringComparison.Ordinal));
+    private IEnumerable<string> RegisteredNames(Type serviceType)
+    {
+        var instanceName = services.Where(static entry => !entry.IsKeyedService)
+            .Select(static entry => entry.ImplementationInstance).OfType<Setting>()
+            .FirstOrDefault(item => item.DriverType == serviceType && item.InstanceName is not null)?.InstanceName;
+        foreach (var entry in services)
+        {
+            if (entry.IsKeyedService)
+            {
+                if (entry.ServiceType == serviceType && entry.ServiceKey is string key)
+                    yield return key;
+            }
+            else if (entry.ImplementationInstance is Registration registration && registration.DriverType == serviceType)
+                yield return registration.Name;
+            else if (entry.ServiceType == serviceType && instanceName is not null && entry.ImplementationInstance is { } instance)
+                yield return instanceName(instance);
+        }
+    }
 
     internal static string Undeclared(string key, string value) =>
         DriverPackages.IsDriverSetting(key) ? ConfigMasking.Hidden : value;
@@ -33,17 +36,13 @@ internal sealed class DriverCatalog(IServiceCollection services)
             .FirstOrDefault(setting => setting is not null && setting.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (driverSetting is null)
             return Undeclared(key, value);
+        var names = NamesOf(driverSetting.DriverType);
         var known = driverSetting.List
             ? value.Split(',', StringSplitOptions.TrimEntries).All(IsKnown)
             : IsKnown(value);
         return known ? ConfigMasking.MaskUrl(value) : ConfigMasking.Hidden;
 
-        bool IsKnown(string candidate) => candidate == driverSetting.Fallback
-            || IsRegistered(driverSetting.DriverType, candidate)
-            || services.Any(entry => !entry.IsKeyedService && entry.ImplementationInstance is Registration registration
-                && registration.DriverType == driverSetting.DriverType && registration.Name == candidate)
-            || (driverSetting.InstanceName is { } name && services.Any(entry => !entry.IsKeyedService
-                && entry.ServiceType == driverSetting.DriverType && entry.ImplementationInstance is { } instance && name(instance) == candidate));
+        bool IsKnown(string candidate) => candidate == driverSetting.Fallback || names.Contains(candidate, StringComparer.Ordinal);
     }
 
     internal sealed record Registration(Type DriverType, string Name);

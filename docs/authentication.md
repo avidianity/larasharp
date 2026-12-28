@@ -11,7 +11,7 @@ Set `AUTH_GUARD` in `.env` to select the default guard driver (for example `jwt`
 When `AUTH_GUARD` is omitted, the JWT provider selects `jwt` if `JWT_SECRET`, `JWT_PRIVATE_KEY`, or `JWT_PUBLIC_KEY` is present.
 Otherwise the default guard is `null`.
 Read the effective guard from `IAuthManager.DefaultGuard`.
-Configuring `AUTH_GUARD` to an unregistered guard name fails fast during `AuthenticationServiceProvider.BootAsync` and `AuthManager.Guard()` instead of falling back to `NullAuthGuard`.
+Startup and `about` check `AUTH_GUARD` against registered names without constructing guards.
 
 ## Guards and custom drivers
 

@@ -71,9 +71,7 @@ internal static class InstalledDatabaseDrivers
     internal static (string[] Drivers, string? Default) Discover(ApplicationDefinition definition)
     {
         var services = Registrations(definition);
-        var names = services.Where(static service => service.IsKeyedService && service.ServiceType == typeof(IDatabaseDriver))
-            .Select(static service => service.ServiceKey).OfType<string>()
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var names = new DriverCatalog(services).NamesOf(typeof(IDatabaseDriver));
         var fallback = services.LastOrDefault(static service => service.ServiceType == typeof(DefaultDatabaseDriver))
             ?.ImplementationInstance is DefaultDatabaseDriver registered ? registered.Name : null;
         return (names, fallback);

@@ -17,8 +17,6 @@ Authorization -> Larasharp.Http
 Broadcasting -> Larasharp.Broadcasting.Redis
 Cache -> Larasharp.Testing
 Configuration -> Larasharp.Cache
-Configuration -> Larasharp.Framework
-Configuration -> Larasharp.Encryption
 Configuration -> Larasharp.Bootstrap
 Configuration -> Larasharp.OAuth
 Configuration -> Larasharp.Queue.Redis
