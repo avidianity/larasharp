@@ -36,13 +36,13 @@ public sealed class DatabaseSampleAndDataSourceTests
         var config = new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env));
         config.Register(services);
         new DatabaseServiceProvider().Register(services);
-        new SqliteDatabaseServiceProvider().Register(services);
 
         var actions = new (int Order, Action Run)[]
         {
             (pgPos, () => new PostgresDatabaseServiceProvider().Register(services)),
             (winPos, () =>
             {
+                new SqliteDatabaseServiceProvider().Register(services);
                 if (winner == "acme")
                     new AcmeDatabaseServiceProvider(canStart: true).Register(services);
             }),
@@ -81,6 +81,8 @@ public sealed class DatabaseSampleAndDataSourceTests
         services.AddLogging();
         new ConfigurationServiceProvider(options).Register(services);
         new DatabaseServiceProvider().Register(services);
+        if (mode == "code")
+            services.AddSingleton(new DefaultDatabaseDriver("sqlite"));
         if (appBefore)
             services.AddNpgsqlDataSource("Host=reports");
         new PostgresDatabaseServiceProvider().Register(services);

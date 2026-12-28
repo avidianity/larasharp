@@ -47,7 +47,8 @@ public sealed record CookieDefaultsOptions : ISettings<CookieDefaultsOptions>
 
     internal static string? ResolveEnvironment(IServiceProvider services) =>
         services.GetService<AppOptions>()?.Environment
-        ?? services.GetService<ApplicationOptions>()?.App.Environment;
+        ?? services.GetService<ApplicationOptions>()?.App.Environment
+        ?? services.GetService<SettingsStore>()?.CreateEnv().OptionalString("APP_ENV");
 
     internal CookieDefaultsOptions ForEnvironment(string? environment) =>
         this with { Secure = EffectiveSecure(environment) };

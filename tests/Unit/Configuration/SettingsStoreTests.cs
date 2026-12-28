@@ -218,6 +218,19 @@ public sealed class SettingsStoreTests
         Assert.Contains("AddSingleton", storeError.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnOptionsInstanceIsEnoughWhenTheStoreComesFromAFactory()
+    {
+        var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
+        using var provider = new ServiceCollection()
+            .AddSingleton(options)
+            .AddSingleton(static services => services.GetRequiredService<ApplicationOptions>().Settings)
+            .AddSettings<SampleSettings>()
+            .BuildServiceProvider();
+
+        Assert.Equal("redis", provider.GetRequiredService<SampleSettings>().Host);
+    }
+
     private static SettingsStore Store(string host) =>
         new(new Dictionary<string, string> { ["SAMPLE_HOST"] = host, ["SAMPLE_LOGIN"] = "private" });
 }

@@ -28,7 +28,7 @@ public sealed class DatabaseReviewTests
     [InlineData("acme", false)]
     [InlineData("sqlite", true)]
     [InlineData("sqlite", false)]
-    public async Task WinningDefaultDriverPreventsPostgresFromReadingOrRegisteringDataSource(string winner, bool postgresFirst)
+    public async Task AnotherDefaultDriverStartsDespiteInvalidPostgresSettings(string winner, bool postgresFirst)
     {
         var env = winner == "acme"
             ? DatabaseSettingsTests.BaseEnv(("DB_PORT", "bad"), ("DB_PASSWORD", "secret"), ("ACME_FILE", ":memory:"))

@@ -26,7 +26,7 @@ public sealed class DatabaseOptionsCoverageTests
         new DatabaseOptions().Check(local);
 
         var unknownError = Assert.Throws<InvalidDataException>(() => new DatabaseOptions("mysql").Check(local));
-        Assert.Contains("DB_CONNECTION=mysql", unknownError.Message, StringComparison.Ordinal);
+        Assert.Equal("DB_CONNECTION names a driver that no installed package registers.", unknownError.Message);
 
         var prodServices = new ServiceCollection();
         prodServices.AddSingleton(new AppOptions(Name: "App", Environment: "production"));

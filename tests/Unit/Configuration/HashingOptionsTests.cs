@@ -143,6 +143,21 @@ public sealed class HashingOptionsTests
         Assert.Equal((true, SameSiteMode.Lax, "/"), (bareCookie.Secure, bareCookie.SameSite, bareCookie.Path));
     }
 
+    [Theory]
+    [InlineData("local", false)]
+    [InlineData("production", true)]
+    public void AHostWithOnlyTheStoreTakesTheCookieDefaultFromItsEnvironment(string environment, bool secure)
+    {
+        var services = new ServiceCollection().AddSingleton(new SettingsStore(
+            new Dictionary<string, string> { ["APP_ENV"] = environment, ["COOKIE_PATH"] = "/app" }));
+        new HttpServiceProvider(null).Register(services);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var cookie = scope.ServiceProvider.GetRequiredService<ICookieJar>().Make("sid", "1");
+        Assert.Equal((secure, "/app"), (cookie.Secure, cookie.Path));
+    }
+
     private sealed class AcmeHasherProvider : IServiceProviderModule
     {
         public void Register(IServiceCollection services) =>

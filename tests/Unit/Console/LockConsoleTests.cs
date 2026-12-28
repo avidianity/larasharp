@@ -52,14 +52,14 @@ public sealed class LockConsoleTests : IDisposable
         RefusesAsync(Create(shared: true), command == "serve" ? ["serve", "--urls=http://127.0.0.1:0"] : ["queue:work", "--once"], SharedError);
 
     [Theory]
-    [InlineData("CACHE_STORE")]
-    [InlineData("QUEUE_CONNECTION")]
-    public async Task MissingPackagesHidePastedSecrets(string setting)
+    [InlineData("CACHE_STORE", "array, database, null, redis")]
+    [InlineData("QUEUE_CONNECTION", "null, sync")]
+    public async Task MissingPackagesHidePastedSecrets(string setting, string registered)
     {
         var definition = Create();
         TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = "host=db;password=private" });
         await RefusesAsync(definition, ["schedule:run"],
-            $"{setting} names a driver that no installed package registers.").ConfigureAwait(true);
+            $"{setting} names a driver that no installed package registers. Registered: {registered}.").ConfigureAwait(true);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(0, await definition.CreateConsole(workspace.FullName).RunAsync(["about"], output, error));

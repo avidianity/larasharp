@@ -91,7 +91,8 @@ public sealed class JobProviderTests
     {
         await using var root = Services("missing").BuildServiceProvider(validateScopes: true);
         var exception = await Assert.ThrowsAsync<InvalidDataException>(() => new QueueServiceProvider().BootAsync(root, Token));
-        Assert.Contains("QUEUE_CONNECTION=missing", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith("QUEUE_CONNECTION names a driver that no installed package registers.", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("missing", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]

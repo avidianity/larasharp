@@ -122,22 +122,21 @@ public static class SettingsServices
     private static SettingsStore? FindStore(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var storeDescriptor = services.LastOrDefault(static service => service.ServiceType == typeof(SettingsStore) && !service.IsKeyedService);
-        if (storeDescriptor is not null)
-        {
-            return storeDescriptor.ImplementationInstance as SettingsStore
-                ?? throw new InvalidOperationException(
-                    "SettingsStore was registered with a factory or type instead of an instance. Register ConfigurationServiceProvider, services.AddSingleton(options), or services.AddSingleton(store) before other service providers.");
-        }
+        var store = Instance<SettingsStore>(services, out var hasStore);
+        var options = Instance<ApplicationOptions>(services, out var hasOptions);
+        if ((store ?? options?.Settings) is { } found)
+            return found;
+        if (!hasStore && !hasOptions)
+            return null;
+        throw new InvalidOperationException(
+            $"{(hasStore ? nameof(SettingsStore) : nameof(ApplicationOptions))} is registered with a factory or a type, so the providers cannot read the settings. Register the instance with services.AddSingleton(options) before the other service providers.");
+    }
 
-        var optionsDescriptor = services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions) && !service.IsKeyedService);
-        if (optionsDescriptor is not null)
-        {
-            return (optionsDescriptor.ImplementationInstance as ApplicationOptions)?.Settings
-                ?? throw new InvalidOperationException(
-                    "ApplicationOptions was registered with a factory or type instead of an instance. Register ConfigurationServiceProvider or services.AddSingleton(options) before other service providers.");
-        }
-
-        return null;
+    private static T? Instance<T>(IServiceCollection services, out bool registered)
+        where T : class
+    {
+        var descriptor = services.LastOrDefault(static service => service.ServiceType == typeof(T) && !service.IsKeyedService);
+        registered = descriptor is not null;
+        return descriptor?.ImplementationInstance as T;
     }
 }
