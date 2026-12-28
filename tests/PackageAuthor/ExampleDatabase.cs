@@ -31,6 +31,12 @@ internal sealed class ExampleDatabase : IDatabaseDriver
 
     public string QuoteIdentifier(string identifier) => storage.QuoteIdentifier(identifier);
 
+    public bool IsMissingTable(DbException exception) => storage.IsMissingTable(exception);
+
+    public SqlQuery ListTables => storage.ListTables;
+
+    public SqlQuery ReadAsText(string schema, string table) => storage.ReadAsText(schema, table);
+
     public bool IsTransientFailure(Exception exception) => storage.IsTransientFailure(exception);
 
     public Task<bool> ExistsAsync(IDatabaseConnection connection, DatabaseLookup lookup, CancellationToken cancellationToken) =>

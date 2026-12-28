@@ -298,9 +298,9 @@ public sealed class NotificationChannelTests
     }
 
     [Theory]
-    [InlineData("array")]
-    [InlineData("log")]
-    public async Task SendNotificationJobSkipsNotificationSentWhenMailSendingCancelsDelivery(string driver)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendNotificationJobSkipsNotificationSentWhenMailSendingCancelsDelivery(bool useLog)
     {
         var seen = new List<object>();
         var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
@@ -312,7 +312,9 @@ public sealed class NotificationChannelTests
                 sending.Cancel();
         }));
         collection.AddSingleton<IMailTransport>(sp => new ArrayMailTransport { Scopes = sp.GetRequiredService<IServiceScopeFactory>() });
-        collection.AddSingleton<INotificationTransport>(sp => NotificationTransports.Create(driver, NullLogger.Instance, sp.GetRequiredService<IMailTransport>()));
+        collection.AddSingleton<INotificationTransport>(sp => useLog
+            ? new LogTransport(NullLogger.Instance, sp.GetRequiredService<IMailTransport>())
+            : new ArrayTransport(sp.GetRequiredService<IMailTransport>()));
         await using var services = collection.BuildServiceProvider();
         var runtime = new JobRuntime(new QueueSetup
         {

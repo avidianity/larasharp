@@ -6,6 +6,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Drivers;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Integration.Cache;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
@@ -59,8 +60,8 @@ public sealed class DatabaseNotificationLifecycleTests
 
         Assert.Equal(HealthStatus.Healthy, (await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true)).Status);
         var store = Assert.IsType<DatabaseNotificationStore>(provider.GetRequiredService<INotificationStore>());
-        await store.SaveAsync(new StoredNotification(Guid.CreateVersion7(), "u1", "alert", "sqlite", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
-        Assert.Single(await store.ListAsync("u1", unreadOnly: false, Token).ConfigureAwait(true));
+        await store.SaveAsync(new StoredNotification(Ulid.New(), "user", "u1", "alert", """{"db":"sqlite"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+        Assert.Single(await store.ListAsync("user", "u1", unreadOnly: false, Token).ConfigureAwait(true));
     }
 
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(CacheTests.DatabaseEnabled), SkipType = typeof(CacheTests))]
@@ -124,11 +125,11 @@ public sealed class DatabaseNotificationLifecycleTests
                 Assert.Equal(HealthStatus.Healthy, health.Status);
 
                 var store = limitedProvider.GetRequiredService<INotificationStore>();
-                var id = Guid.CreateVersion7();
-                await store.SaveAsync(new StoredNotification(id, "u1", "alert", "ok", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
-                Assert.Single(await store.ListAsync("u1", unreadOnly: true, Token).ConfigureAwait(true));
-                Assert.True(await store.MarkAsReadAsync(id, "u1", DateTimeOffset.UtcNow, Token).ConfigureAwait(true));
-                Assert.True(await store.DeleteAsync(id, "u1", Token).ConfigureAwait(true));
+                var id = Ulid.New();
+                await store.SaveAsync(new StoredNotification(id, "user", "u1", "alert", """{"status":"ok"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                Assert.Single(await store.ListAsync("user", "u1", unreadOnly: true, Token).ConfigureAwait(true));
+                Assert.True(await store.MarkAsReadAsync(id, "user", "u1", DateTimeOffset.UtcNow, Token).ConfigureAwait(true));
+                Assert.True(await store.DeleteAsync(id, "user", "u1", Token).ConfigureAwait(true));
             }
             finally
             {

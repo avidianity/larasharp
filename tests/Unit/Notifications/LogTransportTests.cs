@@ -1,6 +1,7 @@
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Tests.Support.Notifications;
 using Xunit;
 
@@ -13,7 +14,7 @@ public sealed class LogTransportTests
     {
         var logger = new CapturingLogger();
         var mailer = new ArrayMailTransport();
-        var transport = NotificationTransports.Create("log", logger, mailer);
+        var transport = new LogTransport(logger, mailer);
         var token = TestContext.Current.CancellationToken;
         var mail = new Delivery("invoice", Notification.Mail, new Recipient("1"), "buyer@example.test", "Invoice", "Paid");
         await transport.SendAsync(mail, token);

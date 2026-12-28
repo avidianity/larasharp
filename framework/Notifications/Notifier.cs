@@ -1,5 +1,6 @@
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -45,7 +46,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options) : INot
                 Recipient = recipient,
                 Notification = notificationName,
                 Data = data,
-                NotificationId = Guid.CreateVersion7(),
+                NotificationId = Ulid.New(),
                 Instance = notification,
             };
             await queue.Jobs.DispatchAsync(job, dispatch, cancellationToken).ConfigureAwait(false);

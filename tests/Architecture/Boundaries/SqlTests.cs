@@ -12,6 +12,7 @@ public sealed partial class SqlTests
     private const string Table = @"(?<table>[\w.""]+)";
     private const string Columns = @"\s*(\(|(as|partition|using)\b)";
     private const string Loader = "framework/Database/SqlFileCatalog.cs";
+    private const string DriverContract = "framework/Testing/DriverChecks/DatabaseDriverContract.cs";
 
     /// <summary>These load a text, a stub, a script or a translation, and no SQL.</summary>
     private static readonly string[] OtherLoaders =
@@ -75,7 +76,7 @@ public sealed partial class SqlTests
     /// <summary>An exception for a file that moved would hide a new file in the old place.</summary>
     [Fact]
     public void EveryExceptionNamesARealFile() =>
-        Assert.All(OtherLoaders.Concat(Bootstrap).Append(Loader), static path => Assert.True(File.Exists(Path.Combine(Repository.Root, path)),
+        Assert.All(OtherLoaders.Concat(Bootstrap).Append(Loader).Append(DriverContract), static path => Assert.True(File.Exists(Path.Combine(Repository.Root, path)),
             $"{path} does not exist. Correct or delete it in tests/Architecture/Boundaries/SqlTests.cs."));
 
     private static IEnumerable<Violation> FindInSql() =>
@@ -84,10 +85,10 @@ public sealed partial class SqlTests
         from table in FindTables(Repository.Read(path), CreateTable())
         select new Violation($"{path} | {table}", path);
 
-    /// <summary>The translator writes the migrations of another database, so its code contains the words on purpose.</summary>
+    /// <summary>The translator writes migrations of another database, and DatabaseDriverContract verifies drivers against a scratch table.</summary>
     private static IEnumerable<Violation> FindInCode() =>
         from file in SourceFile.Framework
-        where file.Package != "Database.Translation"
+        where file.Package != "Database.Translation" && file.Path != DriverContract
         from text in file.Strings()
         from table in FindTables(text.ValueText, text.IsKind(SyntaxKind.InterpolatedStringTextToken) ? InterpolatedTable() : TableWithColumns())
         select file.Report(text, table);

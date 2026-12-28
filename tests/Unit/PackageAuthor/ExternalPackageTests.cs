@@ -11,6 +11,6 @@ public sealed class ExternalPackageTests
     {
         using var workspace = new TempWorkspace("external-package-");
         var result = await ExamplePackage.RunAsync(workspace.Root, TestContext.Current.CancellationToken);
-        Assert.Equal((2, 0, "sent", "receipt"), result);
+        Assert.Equal((3, 0, "sent", "receipt"), result);
     }
 }

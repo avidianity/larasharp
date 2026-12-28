@@ -22,8 +22,7 @@ public sealed class NotificationTests
     public Task FindsDeliveriesByStableRecipientId() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var fake = new NotificationFake();
-        harness.Register(typeof(INotificationTransport), fake);
-        var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
+        var notify = SyncNotifier(harness, fake);
         var recipient = new Recipient("buyer") { Email = "original@example.test" };
         await notify.SendAsync(recipient, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
 
@@ -55,6 +54,12 @@ public sealed class NotificationTests
         Assert.Equal(Notification.Text, Assert.Single(fake.SentTo<InvoiceReady>(recipient)).Channel);
     });
 
+    private static Notifier SyncNotifier(Harness harness, INotificationTransport transport)
+    {
+        harness.Register(typeof(INotificationTransport), transport);
+        return new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
+    }
+
     private sealed class Preferences : INotificationEligibility
     {
         public bool MailEnabled { get; set; } = true;
@@ -81,9 +86,8 @@ public sealed class NotificationTests
     [Fact]
     public Task RendersInTheRecipientTimeZoneAndCapturesInTheArrayDriver() => Harness.RunAsync(Harness.Memory, async harness =>
     {
-        var transport = (ArrayTransport)NotificationTransports.Create("array", new CapturingLogger());
-        harness.Register(typeof(INotificationTransport), transport);
-        var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
+        var transport = new ArrayTransport();
+        var notify = SyncNotifier(harness, transport);
         var recipient = new Recipient("r") { Email = "r@example.test", Phone = "+15550101", TimeZone = "Asia/Jerusalem" };
         await notify.SendAsync(recipient, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         Assert.Equal(
@@ -98,7 +102,7 @@ public sealed class NotificationTests
     public Task WritesToTheLogByDefaultAndRefusesRealDelivery() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var logger = new CapturingLogger();
-        harness.Register(typeof(INotificationTransport), NotificationTransports.Create("log", logger));
+        harness.Register(typeof(INotificationTransport), new LogTransport(logger));
         var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
         await notify.SendAsync(new Recipient("l") { Email = "l@example.test" }, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         var line = Assert.Single(logger.Lines);
@@ -107,7 +111,6 @@ public sealed class NotificationTests
         Assert.DoesNotContain("l@example.test", line, StringComparison.Ordinal);
         Assert.DoesNotContain("Invoice ready", line, StringComparison.Ordinal);
         Assert.DoesNotContain("Due 2026-12-20 10:00", line, StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => NotificationTransports.Create("legacy", logger));
     });
 
     [Fact]

@@ -58,5 +58,8 @@ public sealed class ArrayTransport(
     /// <returns>The matching messages.</returns>
     public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient)
         where T : Notification =>
-        [.. Sent.Where(delivery => delivery.Recipient.Id == recipient.Id && delivery.Notification == JobRegistry.NameOf(typeof(T)))];
+        [.. Sent.Where(delivery =>
+            delivery.Recipient.Type == recipient.Type
+            && delivery.Recipient.Id == recipient.Id
+            && delivery.Notification == JobRegistry.NameOf(typeof(T)))];
 }

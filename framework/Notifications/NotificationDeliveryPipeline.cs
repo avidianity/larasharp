@@ -2,6 +2,7 @@ using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Notifications.Channels;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -10,6 +11,7 @@ internal static class NotificationDeliveryPipeline
     public static string[] ValidateAndResolveChannels(Recipient recipient, Notification notification)
     {
         ArgumentNullException.ThrowIfNull(recipient);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipient.Type, nameof(recipient));
         ArgumentException.ThrowIfNullOrWhiteSpace(recipient.Id, nameof(recipient));
         ArgumentException.ThrowIfNullOrWhiteSpace(recipient.TimeZone, nameof(recipient));
         _ = TimeZoneInfo.FindSystemTimeZoneById(recipient.TimeZone);
@@ -33,7 +35,7 @@ internal static class NotificationDeliveryPipeline
         Notification notification,
         string channel,
         CancellationToken cancellationToken,
-        Guid? notificationId = null)
+        Ulid? notificationId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return NotificationTelemetry.DispatchAsync(
@@ -48,7 +50,7 @@ internal static class NotificationDeliveryPipeline
         Recipient recipient,
         Notification notification,
         string channel,
-        Guid? notificationId,
+        Ulid? notificationId,
         CancellationToken cancellationToken)
     {
         if (!await IsEligibleAsync(services, recipient, notification, channel, cancellationToken).ConfigureAwait(false))
@@ -91,7 +93,7 @@ internal static class NotificationDeliveryPipeline
 
     // Built-in channels skip recipients without a route instead of failing the remaining deliveries.
     private static Delivery? Render(
-        INotificationChannel renderer, Notification notification, Recipient recipient, NotificationFormat format, string channel, Guid? notificationId)
+        INotificationChannel renderer, Notification notification, Recipient recipient, NotificationFormat format, string channel, Ulid? notificationId)
     {
         var delivery = renderer is NotificationChannel builtIn
             ? builtIn.TryRender(notification, recipient, format)

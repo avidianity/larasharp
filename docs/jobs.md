@@ -321,6 +321,8 @@ A notification derives from `Notification`, picks channels in `Via`, and renders
 Override `DispatchFor(recipient, channel, defaults)` on a notification to customize the connection, queue, delay or `AfterCommit` setting per channel.
 `INotifier` (`Notifier`) validates recipient IDs, IANA time zones, channel names and queue connections before queueing one `SendNotificationJob` per channel, supports batch sends across multiple recipients, and provides `SendNowAsync` for immediate inline delivery.
 Install `Larasharp.Notifications.Database` to persist `Notification.Database` deliveries in PostgreSQL or SQLite with read tracking, or register a custom `INotificationStore` (which takes precedence).
+Stored notifications use lowercase `Ulid` IDs, JSON payloads (`jsonb` on PostgreSQL), and both `recipient_type` and `recipient_id` so two recipient models sharing an ID stay isolated.
+Mark a recipient class with `[RecipientType("customer")]` to keep its stored type stable when renamed, or use `Recipient.For<T>(id)` which falls back to `JobRegistry.NameOf(typeof(T))`.
 Run `dotnet run --project app -- migrations:publish` and `dotnet run --project app -- migrate` to create the `notifications` table (`framework.notifications` on PostgreSQL).
 Set `NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations` in multi-tenant applications so migrations publish to the tenant folder and startup checks do not demand the table in the central database.
 Sending to `Notification.Database` without a registered `INotificationStore` fails with an error naming `INotificationStore` and `Larasharp.Notifications.Database`.

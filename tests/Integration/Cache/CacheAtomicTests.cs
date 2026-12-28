@@ -2,7 +2,7 @@ using Larasharp.Tests.Integration.Tenancy;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Support;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Database;
 using StackExchange.Redis;
 using Xunit;
@@ -75,40 +75,6 @@ public sealed class CacheAtomicTests
         await direct.UnlockAsync("shared", "other", Token);
     }
 
-    internal static async Task VerifyAsync(Func<TimeProvider, IAtomicStore> create, bool sharedClock = false)
-    {
-        var fast = new Clock();
-        var slow = new Clock();
-        if (!sharedClock)
-        {
-            fast.Freeze(DateTimeOffset.UtcNow.AddSeconds(5));
-            slow.Freeze(fast.GetUtcNow().AddSeconds(-10));
-        }
-        var left = create(fast);
-        var right = create(slow);
-        var ttl = TimeSpan.FromSeconds(4);
-        var owners = await Task.WhenAll(Enumerable.Range(0, 50).Select(i =>
-            (i % 2 == 0 ? left : right).LockAsync("job", Guid.NewGuid().ToString("N"), ttl, Token))).ConfigureAwait(true);
-        Assert.Single(owners, won => won);
-        await right.UnlockAsync("job", "foreign", Token).ConfigureAwait(true);
-        Assert.False(await left.LockAsync("job", "again", ttl, Token).ConfigureAwait(true));
-        await left.ForgetAsync("job", Token).ConfigureAwait(true);
-        Assert.True(await left.LockAsync("job", "holder", ttl, Token).ConfigureAwait(true));
-        await right.UnlockAsync("job", "holder", Token).ConfigureAwait(true);
-        Assert.True(await right.LockAsync("job", "new", ttl, Token).ConfigureAwait(true));
-        var count = await left.IncrementAsync("rate", ttl, Token).ConfigureAwait(true);
-        Assert.Equal(1, count.Value);
-        Assert.Equal(2, (await right.IncrementAsync("rate", ttl, Token).ConfigureAwait(true)).Value);
-        Assert.Equal(3, (await left.IncrementAsync("rate", ttl, Token).ConfigureAwait(true)).Value);
-        var read = await right.ReadCountAsync("rate", Token).ConfigureAwait(true);
-        Assert.NotNull(read);
-        Assert.Equal(3, read.Value);
-        Assert.InRange(count.ResetAt - fast.GetUtcNow(), TimeSpan.FromSeconds(1), ttl);
-        Assert.InRange(read.ResetAt - slow.GetUtcNow(), TimeSpan.FromSeconds(1), ttl);
-        await right.SetAsync("rate", long.MaxValue, ttl, Token).ConfigureAwait(true);
-        Assert.Equal(long.MaxValue, await left.GetAsync("rate", Token).ConfigureAwait(true));
-        await left.ForgetAsync("rate", Token).ConfigureAwait(true);
-        Assert.Null(await right.ReadCountAsync("rate", Token).ConfigureAwait(true));
-        await right.PruneAsync(Token).ConfigureAwait(true);
-    }
+    internal static Task VerifyAsync(Func<TimeProvider, IAtomicStore> create, bool sharedClock = false) =>
+        DriverContracts.VerifyAtomicStoreAsync(create, sharedClock, Token);
 }

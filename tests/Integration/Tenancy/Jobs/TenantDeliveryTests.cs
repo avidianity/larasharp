@@ -44,9 +44,11 @@ public sealed class TenantDeliveryTests
             await TenancyWorkspace.InTenantAsync(app.Services, code, async services =>
             {
                 var store = services.GetRequiredService<INotificationStore>();
-                var stored = await store.ListAsync("1", unreadOnly: true, Token).ConfigureAwait(true);
-                Assert.Equal(["direct " + code, "queued " + code], stored.Select(static item => item.Data).Order(StringComparer.Ordinal));
-                await store.MarkAllAsReadAsync("1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true);
+                var stored = await store.ListAsync(Recipient.DefaultType, "1", unreadOnly: true, Token).ConfigureAwait(true);
+                Assert.Equal(
+                    [$$"""{"content":"direct {{code}}"}""", $$"""{"content":"queued {{code}}"}"""],
+                    stored.Select(static item => item.Data).Order(StringComparer.Ordinal));
+                await store.MarkAllAsReadAsync(Recipient.DefaultType, "1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true);
             }).ConfigureAwait(true);
         }
 

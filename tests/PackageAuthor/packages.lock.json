@@ -45,6 +45,18 @@
           "SQLitePCLRaw.core": "3.0.5"
         }
       },
+      "larasharp.authentication": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authorization": "[0.4.0, )",
+          "Larasharp.Cache": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Events": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
@@ -134,9 +146,25 @@
           "Larasharp.Queue": "[0.4.0, )"
         }
       },
+      "larasharp.filesystem": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.hashing": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
       },
@@ -170,6 +198,22 @@
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Mail": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.notifications.database": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Notifications": "[0.4.0, )"
+        }
+      },
+      "larasharp.process": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
       },
@@ -213,6 +257,25 @@
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.4.0, )",
+          "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Cache": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Encryption": "[0.4.0, )",
+          "Larasharp.Events": "[0.4.0, )",
+          "Larasharp.Filesystem": "[0.4.0, )",
+          "Larasharp.Hashing": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Mail": "[0.4.0, )",
+          "Larasharp.Notifications": "[0.4.0, )",
+          "Larasharp.Process": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
       },

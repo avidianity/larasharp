@@ -1,6 +1,7 @@
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Workers;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 
@@ -71,6 +72,13 @@ public sealed class QueueDriverTests
             await driver.DeleteAsync(job, Token).ConfigureAwait(true);
         }
     });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task SatisfiesTheQueueDriverContract(string driver) => Harness.QueueAsync(driver, (harness, queue) =>
+        DriverContracts.VerifyQueueDriverAsync(
+            () => queue.Connection(null).Driver,
+            advanceTime: harness.AdvanceAsync,
+            cancellationToken: Token));
 
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task StoresReservesAndDeletesInOrder(string driver) => Harness.QueueAsync(driver, async (_, queue) =>

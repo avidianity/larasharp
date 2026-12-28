@@ -18,6 +18,9 @@ internal sealed class ExampleQueue(IQueueDriver storage) : IQueueDriver
 
     public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => storage.DeleteAsync(job, cancellationToken);
 
+    public Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken) =>
+        storage.DeleteOwnedAsync(job, cancellationToken);
+
     public Task ReleaseAsync(ReservedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
         storage.ReleaseAsync(job, delay, cancellationToken);
 

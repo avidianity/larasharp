@@ -11,10 +11,15 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Notifications.Drivers;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Testing;
 
 namespace Larasharp.Tests.PackageAuthor;
 
@@ -35,7 +40,19 @@ public static class ExamplePackage
         var tenants = await files.Central(TenancyServiceProvider.Package)
             .ListAsync("list_tenants", static row => row.GetString(1), token).ConfigureAwait(false);
 
-        var cache = new CacheStore(new ExampleCache(new DatabaseCache(files)), "sample", TimeProvider.System.GetUtcNow);
+        var cacheDriver = new ExampleCache(new DatabaseCache(files));
+        var queueDriver = new ExampleQueue(new DatabaseQueueDriver(files, manager));
+        await DriverContracts.VerifyDatabaseDriverAsync(manager.CentralConnection, token).ConfigureAwait(false);
+        await DriverContracts.VerifyCacheDriverAsync(() => cacheDriver, token).ConfigureAwait(false);
+        await DriverContracts.VerifyAtomicStoreAsync(time => new DatabaseAtomicStore(files, manager, time), cancellationToken: token).ConfigureAwait(false);
+        await DriverContracts.VerifyNotificationStoreAsync(() => new DatabaseNotificationStore(files, manager), token).ConfigureAwait(false);
+        await DriverContracts.VerifyQueueDriverAsync(
+            () => queueDriver,
+            () => new DatabaseFailedJobStore(files, manager),
+            () => new DatabaseBatchStore(files, manager, TimeProvider.System),
+            cancellationToken: token).ConfigureAwait(false);
+
+        var cache = new CacheStore(cacheDriver, "sample", TimeProvider.System.GetUtcNow);
         var broadcast = new ExampleBroadcast();
         var services = new ServiceCollection().AddSingleton(cache).AddSingleton<IBroadcastDriver>(broadcast)
             .AddSingleton<INotificationChannel>(new ExampleChannel()).BuildServiceProvider();
@@ -43,7 +60,7 @@ public static class ExamplePackage
         var queue = new QueueManager(new QueueSetup
         {
             Default = "sample",
-            Connections = [new QueueConnection("sample", new ExampleQueue(new DatabaseQueueDriver(files, manager)))],
+            Connections = [new QueueConnection("sample", queueDriver)],
             Registry = new JobRegistry().Add(typeof(ReceiptJob)),
             Atomics = new MemoryAtomicStore(TimeProvider.System),
             Services = services,
@@ -59,6 +76,7 @@ public static class ExamplePackage
     {
         var assembly = typeof(ExamplePackage).Assembly;
         return PackageSql.FindAll(DatabaseCacheServiceProvider.Package, assembly, "Example.Cache.Sql")
+            .Concat(PackageSql.FindAll(DatabaseNotificationServiceProvider.Package, assembly, "Example.Notifications.Sql"))
             .Concat(PackageSql.FindAll(DatabaseQueueServiceProvider.Package, assembly, "Example.Queue.Sql"))
             .Concat(PackageSql.FindAll(TenancyServiceProvider.Package, assembly, "Example.Tenancy.Sql"));
     }

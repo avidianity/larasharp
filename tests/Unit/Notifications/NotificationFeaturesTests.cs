@@ -56,14 +56,14 @@ public sealed class NotificationFeaturesTests
         Assert.Equal("inv-77", Assert.Single(mailTransport.Sent).Metadata["invoice_id"]);
 
         // MemoryNotificationStore MarkAsUnreadAsync and DeleteAsync.
-        var saved = (await store.ListAsync("u1", unreadOnly: true, Token).ConfigureAwait(true))[0];
-        Assert.False(await store.MarkAsUnreadAsync(saved.Id, "u1", Token).ConfigureAwait(true));
-        Assert.True(await store.MarkAsReadAsync(saved.Id, "u1", Now.AddMinutes(1), Token).ConfigureAwait(true));
-        Assert.True(await store.MarkAsUnreadAsync(saved.Id, "u1", Token).ConfigureAwait(true));
-        Assert.False(await store.MarkAsUnreadAsync(saved.Id, "other", Token).ConfigureAwait(true));
-        Assert.False(await store.DeleteAsync(saved.Id, "other", Token).ConfigureAwait(true));
-        Assert.True(await store.DeleteAsync(saved.Id, "u1", Token).ConfigureAwait(true));
-        Assert.False(await store.DeleteAsync(saved.Id, "u1", Token).ConfigureAwait(true));
+        var saved = (await store.ListAsync(Recipient.DefaultType, "u1", unreadOnly: true, Token).ConfigureAwait(true))[0];
+        Assert.False(await store.MarkAsUnreadAsync(saved.Id, Recipient.DefaultType, "u1", Token).ConfigureAwait(true));
+        Assert.True(await store.MarkAsReadAsync(saved.Id, Recipient.DefaultType, "u1", Now.AddMinutes(1), Token).ConfigureAwait(true));
+        Assert.True(await store.MarkAsUnreadAsync(saved.Id, Recipient.DefaultType, "u1", Token).ConfigureAwait(true));
+        Assert.False(await store.MarkAsUnreadAsync(saved.Id, Recipient.DefaultType, "other", Token).ConfigureAwait(true));
+        Assert.False(await store.DeleteAsync(saved.Id, Recipient.DefaultType, "other", Token).ConfigureAwait(true));
+        Assert.True(await store.DeleteAsync(saved.Id, Recipient.DefaultType, "u1", Token).ConfigureAwait(true));
+        Assert.False(await store.DeleteAsync(saved.Id, Recipient.DefaultType, "u1", Token).ConfigureAwait(true));
     }
 
     [Fact]

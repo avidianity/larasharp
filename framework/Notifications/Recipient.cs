@@ -1,4 +1,6 @@
+using Larasharp.Framework.Queue;
 using System.Collections.Frozen;
+using System.Reflection;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -10,6 +12,12 @@ public sealed record Recipient(string Id)
 
     /// <summary>Recipient identifier used for on-demand anonymous notifications.</summary>
     public const string AnonymousId = "anonymous";
+
+    /// <summary>Default <see cref="Type"/> used when no recipient type is specified.</summary>
+    public const string DefaultType = "recipient";
+
+    /// <summary>Gets the stable recipient type stored alongside <see cref="Id"/>.</summary>
+    public string Type { get; init; } = DefaultType;
 
     /// <summary>Gets the email address for the <c>mail</c> channel.</summary>
     public string? Email { get; init; }
@@ -25,6 +33,20 @@ public sealed record Recipient(string Id)
 
     /// <summary>Gets a value indicating whether this recipient represents an anonymous on-demand target.</summary>
     public bool IsAnonymous => string.Equals(Id, AnonymousId, StringComparison.Ordinal);
+
+    /// <summary>Returns the stable recipient type name for <typeparamref name="T"/>.</summary>
+    public static string TypeOf<T>() => TypeOf(typeof(T));
+
+    /// <summary>Returns the stable recipient type name for <paramref name="type"/>.</summary>
+    public static string TypeOf(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.GetCustomAttribute<RecipientTypeAttribute>(inherit: false)?.Name
+            ?? JobRegistry.NameOf(type);
+    }
+
+    /// <summary>Creates a recipient for <typeparamref name="T"/> using its stable <see cref="Type"/>.</summary>
+    public static Recipient For<T>(string id) => new(id) { Type = TypeOf<T>() };
 
     /// <summary>Resolves the delivery route for <paramref name="channel"/>, checking <see cref="Routes"/> before built-in fields.</summary>
     public string? RouteFor(string channel)
@@ -44,6 +66,7 @@ public sealed record Recipient(string Id)
     /// <inheritdoc />
     public bool Equals(Recipient? other) =>
         other is not null
+        && string.Equals(Type, other.Type, StringComparison.Ordinal)
         && string.Equals(Id, other.Id, StringComparison.Ordinal)
         && string.Equals(Email, other.Email, StringComparison.Ordinal)
         && string.Equals(Phone, other.Phone, StringComparison.Ordinal)
@@ -54,6 +77,7 @@ public sealed record Recipient(string Id)
     /// <inheritdoc />
     public override int GetHashCode() =>
         HashCode.Combine(
+            StringComparer.Ordinal.GetHashCode(Type),
             StringComparer.Ordinal.GetHashCode(Id),
             Email is null ? 0 : StringComparer.Ordinal.GetHashCode(Email),
             Phone is null ? 0 : StringComparer.Ordinal.GetHashCode(Phone),

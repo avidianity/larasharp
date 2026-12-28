@@ -142,6 +142,7 @@ Use [the database cache provider](../framework/Cache.Database/DatabaseCacheServi
    Changing only the database driver and the SQL resources tests the existing cache against your dialect.
    Test your provider registration and health check separately through the application host.
    Run `ExamplePackage.RunAsync` on a disposable database and verify the published migrations, tenant count, cached receipt and broadcast event.
+   Run the framework's public contract checks from `Larasharp.Testing` (`DriverContracts.VerifyCacheDriverAsync`, `VerifyAtomicStoreAsync`, `VerifyQueueDriverAsync`, `VerifyNotificationStoreAsync` and `VerifyDatabaseDriverAsync`) against your drivers; each check throws `TestAssertionException` naming the failed rule and requires no test-framework package reference.
 
 
 Use `Larasharp.Framework.Foundation.Isolation` for asynchronous scope changes.

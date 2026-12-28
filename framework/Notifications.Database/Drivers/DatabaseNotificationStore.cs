@@ -3,6 +3,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Support;
 using System.Data.Common;
 
 namespace Larasharp.Framework.Notifications.Drivers;
@@ -51,14 +52,13 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     public Task SaveAsync(StoredNotification notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-        ArgumentException.ThrowIfNullOrWhiteSpace(notification.RecipientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(notification.Type);
-        ArgumentNullException.ThrowIfNull(notification.Data);
+        notification.Validate();
         cancellationToken.ThrowIfCancellationRequested();
         return RunAsync(sql => sql.ExecuteAsync(
             "save",
             cancellationToken,
             ("id", notification.Id),
+            ("recipient_type", notification.RecipientType),
             ("recipient_id", notification.RecipientId),
             ("type", notification.Type),
             ("data", notification.Data),
@@ -67,60 +67,73 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<StoredNotification>> ListAsync(string recipientId, bool unreadOnly, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<StoredNotification>> ListAsync(
+        string recipientType, string recipientId, bool unreadOnly, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         var query = unreadOnly ? "list_unread" : "list_all";
-        return await RunAsync(sql => sql.ListAsync(query, Read, cancellationToken, ("recipient_id", recipientId))).ConfigureAwait(false);
+        return await RunAsync(sql => sql.ListAsync(
+            query,
+            Read,
+            cancellationToken,
+            ("recipient_type", recipientType),
+            ("recipient_id", recipientId))).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<bool> MarkAsReadAsync(Guid id, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
+    public async Task<bool> MarkAsReadAsync(
+        Ulid id, string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         return await RunAsync(sql => sql.ExecuteAsync(
             "mark_read",
             cancellationToken,
             ("id", id),
+            ("recipient_type", recipientType),
             ("recipient_id", recipientId),
             ("read_at", readAt))).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
-    public async Task<bool> MarkAsUnreadAsync(Guid id, string recipientId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
-        cancellationToken.ThrowIfCancellationRequested();
-        return await RunAsync(sql => sql.ExecuteAsync(
-            "mark_unread",
-            cancellationToken,
-            ("id", id),
-            ("recipient_id", recipientId))).ConfigureAwait(false) > 0;
-    }
+    public Task<bool> MarkAsUnreadAsync(
+        Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken) =>
+        ExecuteForRecipientAsync("mark_unread", id, recipientType, recipientId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<int> MarkAllAsReadAsync(string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
+    public Task<int> MarkAllAsReadAsync(
+        string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         return RunAsync(sql => sql.ExecuteAsync(
             "mark_all_read",
             cancellationToken,
+            ("recipient_type", recipientType),
             ("recipient_id", recipientId),
             ("read_at", readAt)));
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(Guid id, string recipientId, CancellationToken cancellationToken)
+    public Task<bool> DeleteAsync(
+        Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken) =>
+        ExecuteForRecipientAsync("delete", id, recipientType, recipientId, cancellationToken);
+
+    private async Task<bool> ExecuteForRecipientAsync(
+        string query, Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         return await RunAsync(sql => sql.ExecuteAsync(
-            "delete",
+            query,
             cancellationToken,
             ("id", id),
+            ("recipient_type", recipientType),
             ("recipient_id", recipientId))).ConfigureAwait(false) > 0;
     }
 
@@ -153,10 +166,11 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         && connection.Driver.IsMissingTable(dbError);
 
     private static StoredNotification Read(DbDataReader reader) => new(
-        reader.GetGuid(0),
+        reader.Get<Ulid>(0),
         reader.GetString(1),
         reader.GetString(2),
         reader.GetString(3),
-        reader.Get<DateTimeOffset>(4),
-        reader.GetNullable<DateTimeOffset>(5));
+        reader.GetString(4),
+        reader.Get<DateTimeOffset>(5),
+        reader.GetNullable<DateTimeOffset>(6));
 }

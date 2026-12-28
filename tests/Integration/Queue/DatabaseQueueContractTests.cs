@@ -6,10 +6,10 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using System.Diagnostics;
@@ -92,19 +92,11 @@ public sealed class DatabaseQueueContractTests
         Assert.Equal([0, 10], results.Order());
         Assert.Null(await driver.PopAsync(["default"], Lease, Token).ConfigureAwait(true));
         await driver.ClearAsync("default", Token).ConfigureAwait(true);
-        await driver.PushAsync(payload, TimeSpan.FromSeconds(4), Token).ConfigureAwait(true);
-        Assert.Null(await driver.PopAsync(["default"], Lease, Token).ConfigureAwait(true));
-        await driver.ClearAsync("default", Token).ConfigureAwait(true);
-        await driver.PushAsync(payload, TimeSpan.Zero, Token).ConfigureAwait(true);
-        var first = await driver.PopAsync(["default"], Lease, Token).ConfigureAwait(true);
-        Assert.NotNull(first);
-        await Task.Delay(100, Token).ConfigureAwait(true);
-        var next = await driver.PopAsync(["default"], TimeSpan.FromMilliseconds(80), Token).ConfigureAwait(true);
-        Assert.NotNull(next);
-        Assert.Equal(2, next.Payload.Attempts);
-        Assert.False(await driver.DeleteOwnedAsync(first, Token).ConfigureAwait(true));
-        Assert.True(await driver.DeleteOwnedAsync(next, Token).ConfigureAwait(true));
-        await RecordsAsync(files, manager, payload).ConfigureAwait(true);
+        await DriverContracts.VerifyQueueDriverAsync(
+            () => driver,
+            () => new DatabaseFailedJobStore(files, manager),
+            () => new DatabaseBatchStore(files, manager, TimeProvider.System),
+            cancellationToken: Token).ConfigureAwait(true);
         await RollBackAsync(manager.Connection(), "tenant").ConfigureAwait(true);
         Assert.Equal(1, await driver.SizeAsync("default", Token).ConfigureAwait(true));
         Assert.False(await locks.LockAsync("tenant", "other", Lease, Token).ConfigureAwait(true));
@@ -175,22 +167,6 @@ public sealed class DatabaseQueueContractTests
             }, cancellationToken: Token).ConfigureAwait(true);
             Assert.True(await harness.Manager(driver, atomics: locks).DispatchAsync(job, Token).ConfigureAwait(true));
         });
-
-    private static async Task RecordsAsync(PackageSqlFiles files, DatabaseManager manager, JobPayload payload)
-    {
-        var failed = new DatabaseFailedJobStore(files, manager);
-        await failed.LogAsync(new FailedJob(payload.Id, "database", "default", payload, "error", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
-        var saved = Assert.Single(await failed.ListAsync(null, Token).ConfigureAwait(true));
-        Assert.True(await failed.ForgetLoggedAsync(saved, Token).ConfigureAwait(true));
-        IBatchStore batches = new DatabaseBatchStore(files, manager, TimeProvider.System);
-        var id = Guid.NewGuid();
-        await batches.CreateAsync(id, "batch", 1, new BatchOptions { AllowFailures = true }, Token).ConfigureAwait(true);
-        await batches.RecordFailureAsync(id, payload.Id, false, Token).ConfigureAwait(true);
-        await batches.RecordFailureAsync(id, payload.Id, false, Token).ConfigureAwait(true);
-        Assert.Equal(1, (await batches.FindAsync(id, Token).ConfigureAwait(true))!.FailedJobs);
-        await batches.RecordSuccessAsync(id, payload.Id, Token).ConfigureAwait(true);
-        Assert.Equal(0, (await batches.FindAsync(id, Token).ConfigureAwait(true))!.FailedJobs);
-    }
 
     private static async Task<int> ClaimAsync(string dialect, string location, string? row = null)
     {

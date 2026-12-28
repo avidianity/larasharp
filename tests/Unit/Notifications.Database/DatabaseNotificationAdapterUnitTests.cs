@@ -6,6 +6,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Drivers;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Notifications;
@@ -110,14 +111,21 @@ public sealed class DatabaseNotificationAdapterUnitTests
         Assert.Contains("DB_CONNECTION", memoryStore.SingleServerFix, StringComparison.Ordinal);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => memoryStore.SaveAsync(null!, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Guid.NewGuid(), " ", "t", "d", DateTimeOffset.UtcNow), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Guid.NewGuid(), "u1", " ", "d", DateTimeOffset.UtcNow), Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => memoryStore.SaveAsync(new StoredNotification(Guid.NewGuid(), "u1", "t", null!, DateTimeOffset.UtcNow), Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.ListAsync(" ", false, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsReadAsync(Guid.NewGuid(), " ", DateTimeOffset.UtcNow, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsUnreadAsync(Guid.NewGuid(), " ", Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAllAsReadAsync(" ", DateTimeOffset.UtcNow, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.DeleteAsync(Guid.NewGuid(), " ", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Ulid.New(), " ", "u1", "t", "{}", DateTimeOffset.UtcNow), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Ulid.New(), "user", " ", "t", "{}", DateTimeOffset.UtcNow), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Ulid.New(), "user", "u1", " ", "{}", DateTimeOffset.UtcNow), Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => memoryStore.SaveAsync(new StoredNotification(Ulid.New(), "user", "u1", "t", null!, DateTimeOffset.UtcNow), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.SaveAsync(new StoredNotification(Ulid.New(), "user", "u1", "t", "not json", DateTimeOffset.UtcNow), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.ListAsync(" ", "u1", false, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.ListAsync("user", " ", false, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsReadAsync(Ulid.New(), " ", "u1", DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsReadAsync(Ulid.New(), "user", " ", DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsUnreadAsync(Ulid.New(), " ", "u1", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAsUnreadAsync(Ulid.New(), "user", " ", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAllAsReadAsync(" ", "u1", DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.MarkAllAsReadAsync("user", " ", DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.DeleteAsync(Ulid.New(), " ", "u1", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => memoryStore.DeleteAsync(Ulid.New(), "user", " ", Token));
 
         var filePath = Path.Combine(Path.GetTempPath(), $"larasharp-notif-{Guid.NewGuid():N}.sqlite");
         var fileDb = new DatabaseManager(

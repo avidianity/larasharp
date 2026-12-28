@@ -84,19 +84,19 @@ public sealed class NotificationOverhaulTests
             Assert.Equal("1", firstMail.Headers["X-Notice"]);
 
             // Database notifications persisted with clock timestamp and support read tracking.
-            var stored = await store.ListAsync("u1", unreadOnly: true, Token).ConfigureAwait(true);
+            var stored = await store.ListAsync(Recipient.DefaultType, "u1", unreadOnly: true, Token).ConfigureAwait(true);
             var record = Assert.Single(stored);
             Assert.Equal("notice.rich", record.Type);
             Assert.Equal("""{"id":"u1"}""", record.Data);
             Assert.Equal(Now, record.CreatedAt);
             Assert.Null(record.ReadAt);
-            Assert.True(await store.MarkAsReadAsync(record.Id, "u1", Now.AddMinutes(5), Token).ConfigureAwait(true));
-            Assert.False(await store.MarkAsReadAsync(record.Id, "u1", Now.AddMinutes(6), Token).ConfigureAwait(true));
-            Assert.False(await store.MarkAsReadAsync(record.Id, "u2", Now.AddMinutes(6), Token).ConfigureAwait(true));
-            Assert.Empty(await store.ListAsync("u1", unreadOnly: true, Token).ConfigureAwait(true));
-            Assert.Single(await store.ListAsync("u1", unreadOnly: false, Token).ConfigureAwait(true));
-            Assert.Equal(1, await store.MarkAllAsReadAsync("u2", Now.AddMinutes(7), Token).ConfigureAwait(true));
-            Assert.Equal(0, await store.MarkAllAsReadAsync("u2", Now.AddMinutes(8), Token).ConfigureAwait(true));
+            Assert.True(await store.MarkAsReadAsync(record.Id, Recipient.DefaultType, "u1", Now.AddMinutes(5), Token).ConfigureAwait(true));
+            Assert.False(await store.MarkAsReadAsync(record.Id, Recipient.DefaultType, "u1", Now.AddMinutes(6), Token).ConfigureAwait(true));
+            Assert.False(await store.MarkAsReadAsync(record.Id, Recipient.DefaultType, "u2", Now.AddMinutes(6), Token).ConfigureAwait(true));
+            Assert.Empty(await store.ListAsync(Recipient.DefaultType, "u1", unreadOnly: true, Token).ConfigureAwait(true));
+            Assert.Single(await store.ListAsync(Recipient.DefaultType, "u1", unreadOnly: false, Token).ConfigureAwait(true));
+            Assert.Equal(1, await store.MarkAllAsReadAsync(Recipient.DefaultType, "u2", Now.AddMinutes(7), Token).ConfigureAwait(true));
+            Assert.Equal(0, await store.MarkAllAsReadAsync(Recipient.DefaultType, "u2", Now.AddMinutes(8), Token).ConfigureAwait(true));
 
             // Single-recipient SendNowAsync + NotificationSending cancellation.
             events.CancelSending = true;
@@ -110,13 +110,13 @@ public sealed class NotificationOverhaulTests
         var clock = new Clock();
         clock.Freeze(Now);
         var store = new MemoryNotificationStore();
-        var transport = NotificationTransports.Create("log", NullLogger.Instance, null, store, clock);
+        var transport = new LogTransport(NullLogger.Instance, null, store, clock);
         var recipient = new Recipient("u1");
         var delivery = NotificationChannel.Database.Render(new DefaultTypeDatabaseNotice(), recipient, new NotificationFormat(TimeZoneInfo.Utc));
         Assert.Equal(typeof(DefaultTypeDatabaseNotice).FullName, delivery.Subject);
 
         await transport.SendAsync(delivery, Token);
-        var saved = Assert.Single(await store.ListAsync("u1", unreadOnly: true, Token));
+        var saved = Assert.Single(await store.ListAsync(Recipient.DefaultType, "u1", unreadOnly: true, Token));
         Assert.Equal(typeof(DefaultTypeDatabaseNotice).FullName, saved.Type);
         Assert.Equal("{}", saved.Data);
 

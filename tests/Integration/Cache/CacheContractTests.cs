@@ -4,6 +4,7 @@ using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Integration.Tenancy;
 using Larasharp.Tests.Support.Tenancy;
@@ -184,70 +185,6 @@ public sealed class CacheContractTests
         source.EnsureReadable();
     }
 
-    private static async Task VerifyAsync(ICacheDriver driver)
-    {
-        var id = Guid.NewGuid().ToString("N");
-        var first = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch);
-        var fast = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(5));
-        var slow = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(-5));
-        await VerifyInvalidWritesAsync(driver, id).ConfigureAwait(true);
-        var shortWindow = TimeSpan.FromSeconds(3);
-        Assert.True(await first.AddAsync("claim", "one", shortWindow).ConfigureAwait(true));
-        Assert.False(await fast.AddAsync("claim", "two", shortWindow).ConfigureAwait(true));
-        Assert.Equal(1, await first.IncrementAsync("hits", shortWindow).ConfigureAwait(true));
-        Assert.Equal(2, await fast.IncrementAsync("hits", Window).ConfigureAwait(true));
-        Assert.Equal(3, await slow.IncrementAsync("hits", Window).ConfigureAwait(true));
-        var hitsLeft = await driver.ExecuteAsync(new("data:" + id, "hits", CacheVerb.Get), Token).ConfigureAwait(true);
-        Assert.InRange(hitsLeft!.Remaining, TimeSpan.FromMilliseconds(1), shortWindow);
-        Assert.NotNull(await driver.ExecuteAsync(new(id + ":b", "c", CacheVerb.Add, "one", Window), Token).ConfigureAwait(true));
-        Assert.Null(await driver.ExecuteAsync(new(id, "b:c", CacheVerb.Get), Token).ConfigureAwait(true));
-        foreach (var scope in new[] { "data:" + id, "locks:" + id, "claim:" + id })
-        {
-            Task<CacheEntry?> Run(CacheVerb verb, string value = "", TimeSpan? ttl = null, string? expected = null) =>
-                driver.ExecuteAsync(new CacheOperation(scope, "key", verb, value, ttl, expected), Token);
-            var hits = await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => Run(CacheVerb.Increment, "1", Window))).ConfigureAwait(true);
-            Assert.Equal(Enumerable.Range(1, 200), hits.Select(hit => int.Parse(hit!.Value, CultureInfo.InvariantCulture)).Order());
-            Assert.All(hits, hit => Assert.InRange(hit!.Remaining, TimeSpan.FromSeconds(1), Window));
-            Assert.Equal("199", (await Run(CacheVerb.Increment, "-1").ConfigureAwait(true))?.Value);
-            await Run(CacheVerb.Forget).ConfigureAwait(true);
-            Assert.Null(await Run(CacheVerb.Increment, "-1").ConfigureAwait(true));
-            var claims = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => Run(CacheVerb.Add, "owner", Window))).ConfigureAwait(true);
-            Assert.Single(claims, entry => entry is not null);
-            Assert.Null(await Run(CacheVerb.Replace, "new", Window, "foreign").ConfigureAwait(true));
-            Assert.Null(await Run(CacheVerb.Release, expected: "foreign").ConfigureAwait(true));
-            Assert.Equal("new", (await Run(CacheVerb.Replace, "new", Window, "owner").ConfigureAwait(true))?.Value);
-            Assert.Equal("new", (await Run(CacheVerb.Release, expected: "new").ConfigureAwait(true))?.Value);
-            var maximum = long.MaxValue.ToString(CultureInfo.InvariantCulture);
-            await Run(CacheVerb.Put, maximum, Window).ConfigureAwait(true);
-            await Assert.ThrowsAsync<OverflowException>(() => Run(CacheVerb.Increment, "1", Window)).ConfigureAwait(true);
-            Assert.Equal(maximum, (await Run(CacheVerb.Get).ConfigureAwait(true))?.Value);
-            await driver.ExecuteAsync(new CacheOperation("data:" + id, "*", CacheVerb.Clear), Token).ConfigureAwait(true);
-            Assert.Equal(scope.StartsWith("data:", StringComparison.Ordinal) ? null : maximum, (await Run(CacheVerb.Get).ConfigureAwait(true))?.Value);
-            await Run(CacheVerb.Put, "1", TimeSpan.FromMilliseconds(20)).ConfigureAwait(true);
-            await Task.Delay(50, Token).ConfigureAwait(true);
-            Assert.Null(await Run(CacheVerb.Increment, "-1").ConfigureAwait(true));
-            Assert.Equal("1", (await Run(CacheVerb.Increment, "1", Window).ConfigureAwait(true))?.Value);
-            Assert.Equal("1", (await Run(CacheVerb.Forget).ConfigureAwait(true))?.Value);
-        }
-    }
-
-    private static async Task VerifyInvalidWritesAsync(ICacheDriver driver, string id)
-    {
-        var scope = "data:" + id;
-        var failed = await Record.ExceptionAsync(() => driver.ExecuteAsync(
-            new(scope, "long", CacheVerb.Put, "value", TimeSpan.FromDays(2300 * 365)), Token)).ConfigureAwait(true);
-        Assert.Null(await driver.ExecuteAsync(new(scope, "long", CacheVerb.Get), Token).ConfigureAwait(true));
-        Assert.IsType<ArgumentOutOfRangeException>(failed);
-        foreach (var value in new[] { "abc", "1.5", "", " 5", "5 ", "5\n", "+5", "007", "-0", "0x10", "1_000", "9223372036854775808", "-9223372036854775809", "10000000000000000000" })
-        {
-            await driver.ExecuteAsync(new(scope, "bad", CacheVerb.Put, value, Window), Token).ConfigureAwait(true);
-            foreach (var ttl in new TimeSpan?[] { null, Window })
-            {
-                var error = await Assert.ThrowsAsync<FormatException>(() => driver.ExecuteAsync(
-                    new(scope, "bad", CacheVerb.Increment, "1", ttl), Token)).ConfigureAwait(true);
-                Assert.Equal("Cache counter is not an integer.", error.Message);
-                Assert.Equal(value, (await driver.ExecuteAsync(new(scope, "bad", CacheVerb.Get), Token).ConfigureAwait(true))?.Value);
-            }
-        }
-    }
+    private static Task VerifyAsync(ICacheDriver driver) =>
+        DriverContracts.VerifyCacheDriverAsync(() => driver, Token);
 }

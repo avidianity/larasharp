@@ -1,5 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -17,6 +18,7 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
     public Task SaveAsync(StoredNotification notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
+        notification.Validate();
         cancellationToken.ThrowIfCancellationRequested();
         var scope = isolation?.Current;
         lock (gate)
@@ -29,8 +31,10 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<StoredNotification>> ListAsync(string recipientId, bool unreadOnly, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<StoredNotification>> ListAsync(
+        string recipientType, string recipientId, bool unreadOnly, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
@@ -38,26 +42,30 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
             IReadOnlyList<StoredNotification> matches =
             [
                 .. items
-                    .Where(item => IsOf(recipientId, item) && (!unreadOnly || item.Notification.ReadAt is null))
+                    .Where(item => IsOf(recipientType, recipientId, item) && (!unreadOnly || item.Notification.ReadAt is null))
                     .Select(static item => item.Notification)
                     .OrderByDescending(static item => item.CreatedAt)
-                    .ThenByDescending(static item => item.Id.ToString("D"), StringComparer.Ordinal),
+                    .ThenByDescending(static item => item.Id),
             ];
             return Task.FromResult(matches);
         }
     }
 
     /// <inheritdoc />
-    public Task<bool> MarkAsReadAsync(Guid id, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
-        UpdateReadStateAsync(id, recipientId, readAt, cancellationToken);
+    public Task<bool> MarkAsReadAsync(
+        Ulid id, string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
+        UpdateReadStateAsync(id, recipientType, recipientId, readAt, cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> MarkAsUnreadAsync(Guid id, string recipientId, CancellationToken cancellationToken) =>
-        UpdateReadStateAsync(id, recipientId, null, cancellationToken);
+    public Task<bool> MarkAsUnreadAsync(
+        Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken) =>
+        UpdateReadStateAsync(id, recipientType, recipientId, null, cancellationToken);
 
     /// <inheritdoc />
-    public Task<int> MarkAllAsReadAsync(string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
+    public Task<int> MarkAllAsReadAsync(
+        string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
@@ -66,7 +74,7 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
             for (var index = 0; index < items.Count; index++)
             {
                 var (scope, notification) = items[index];
-                if (!IsOf(recipientId, items[index]) || notification.ReadAt is not null)
+                if (!IsOf(recipientType, recipientId, items[index]) || notification.ReadAt is not null)
                     continue;
                 items[index] = (scope, notification with { ReadAt = readAt });
                 updated++;
@@ -76,13 +84,15 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteAsync(Guid id, string recipientId, CancellationToken cancellationToken)
+    public Task<bool> DeleteAsync(
+        Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var index = items.FindIndex(item => item.Notification.Id == id && IsOf(recipientId, item));
+            var index = items.FindIndex(item => item.Notification.Id == id && IsOf(recipientType, recipientId, item));
             if (index < 0)
                 return Task.FromResult(false);
             items.RemoveAt(index);
@@ -90,13 +100,15 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
         }
     }
 
-    private Task<bool> UpdateReadStateAsync(Guid id, string recipientId, DateTimeOffset? readAt, CancellationToken cancellationToken)
+    private Task<bool> UpdateReadStateAsync(
+        Ulid id, string recipientType, string recipientId, DateTimeOffset? readAt, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var index = items.FindIndex(item => item.Notification.Id == id && IsOf(recipientId, item));
+            var index = items.FindIndex(item => item.Notification.Id == id && IsOf(recipientType, recipientId, item));
             if (index < 0)
                 return Task.FromResult(false);
             var (scope, notification) = items[index];
@@ -107,6 +119,8 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
         }
     }
 
-    private bool IsOf(string recipientId, (string? Scope, StoredNotification Notification) item) =>
-        item.Notification.RecipientId == recipientId && item.Scope == isolation?.Current;
+    private bool IsOf(string recipientType, string recipientId, (string? Scope, StoredNotification Notification) item) =>
+        item.Notification.RecipientType == recipientType
+        && item.Notification.RecipientId == recipientId
+        && item.Scope == isolation?.Current;
 }

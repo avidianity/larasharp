@@ -1,4 +1,5 @@
 using Larasharp.Framework.Mail;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Notifications;
 
@@ -15,5 +16,5 @@ public sealed record Delivery(string Notification, string Channel, Recipient Rec
     public Email? Email { get; init; }
 
     /// <summary>Gets the stable notification identifier for database persistence across retries, or null to generate one.</summary>
-    public Guid? Id { get; init; }
+    public Ulid? Id { get; init; }
 }

@@ -1,6 +1,7 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
 using Xunit;
@@ -37,6 +38,24 @@ public sealed class PostgresDriverTests
             await TemplateDatabase.ExecuteAsync(Admin!, $"drop database if exists {Driver.QuoteIdentifier(target.Database)}").ConfigureAwait(true);
         }
     }
+
+    [Fact]
+    public async Task SqliteSatisfiesTheDatabaseDriverContract()
+    {
+        var driver = new SqliteDatabaseDriver();
+        var connection = new DatabaseConnection("default", driver, driver.CreateDataSource(new SqliteConnectionOptions("default", ":memory:")));
+        await using var lifetime = connection.ConfigureAwait(true);
+        await DriverContracts.VerifyDatabaseDriverAsync(() => connection, Token).ConfigureAwait(true);
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task PostgresSatisfiesTheDatabaseDriverContract() => TemplateDatabase.RunFreshAsync(Admin!, static async database =>
+    {
+        var connection = new DatabaseConnection("default", Driver, Driver.CreateDataSource(PostgresConnectionOptions.FromConnectionString("default", database)));
+        await using var lifetime = connection.ConfigureAwait(false);
+        await DriverContracts.VerifyDatabaseDriverAsync(() => connection, Token).ConfigureAwait(false);
+    }, Token);
 
     [Trait("Category", "Integration")]
     [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]

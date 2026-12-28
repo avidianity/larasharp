@@ -14,7 +14,8 @@ namespace Larasharp.Framework.Notifications;
 /// <summary>Registers <see cref="DatabaseNotificationStore"/>, its embedded SQL dialects, and its startup table check.</summary>
 public sealed class DatabaseNotificationServiceProvider : IServiceProviderModule
 {
-    internal const string Package = "Larasharp.Notifications.Database";
+    /// <summary>The package name under which embedded notification SQL dialects are registered.</summary>
+    public const string Package = "Larasharp.Notifications.Database";
 
     internal static IReadOnlyList<PackageSql> Files { get; } =
         PackageSql.FindAll(Package, typeof(DatabaseNotificationServiceProvider).Assembly, "Larasharp.Framework.Notifications.Sql");

@@ -110,7 +110,8 @@ public sealed class NotificationFake : INotificationTransport
 
     private static bool MatchesRecipient(Recipient actual, Recipient expected)
     {
-        if (!string.Equals(actual.Id, expected.Id, StringComparison.Ordinal))
+        if (!string.Equals(actual.Type, expected.Type, StringComparison.Ordinal)
+            || !string.Equals(actual.Id, expected.Id, StringComparison.Ordinal))
             return false;
         if (!expected.IsAnonymous)
             return true;

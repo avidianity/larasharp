@@ -292,8 +292,11 @@ An unused Redis driver or Azure connection does not by itself require credential
 
 Set `NOTIFICATION_TRANSPORT=array` explicitly in tests.
 The default is `log` even with `MAIL_MAILER=array`.
+`NotificationTransports.Create` was removed; resolve `INotificationTransport` from DI or construct `LogTransport` and `ArrayTransport` directly.
 Register an `INotificationStore` before using the database channel.
 It throws when the store is missing.
+`StoredNotification`, `Delivery.Id`, `SendNotificationJob.NotificationId`, and `INotificationStore` now use lowercase `Ulid` identifiers, require `recipient_type` alongside `recipient_id`, and store JSON payloads (`jsonb` on PostgreSQL).
+Mark recipient classes with `[RecipientType("...")]` for a stable name across renames, or use `Recipient.For<T>(id)` and `Recipient.TypeOf<T>()` (falling back to `JobRegistry.NameOf(type)`, with `Recipient.DefaultType` as the default).
 Preserve `Delivery.Id` and `SendNotificationJob.NotificationId` across retries.
 The memory store ignores repeated IDs and orders notifications by time and ID.
 

@@ -9,7 +9,8 @@ internal sealed class StoredTenantNotice : Notification
 
     public override IReadOnlyList<string> Via(Recipient recipient) => [Database, Mail];
 
-    public override DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) => new(Content);
+    public override DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) =>
+        new(System.Text.Json.JsonSerializer.Serialize(new { content = Content }));
 
     public override MailMessage ToMail(Recipient recipient, NotificationFormat format) => new("notice " + Content, "Body");
 }

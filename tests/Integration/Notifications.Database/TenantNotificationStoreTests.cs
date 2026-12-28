@@ -5,10 +5,13 @@ using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Messages;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Integration.Tenancy;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
 using Larasharp.Tests.Support.Tenancy;
 using Larasharp.Tests.Support.Notifications;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Notifications.Database;
@@ -28,21 +31,21 @@ public sealed class TenantNotificationStoreTests
         {
             await MigrateTenantsAsync(services, driver, "aa", "bb").ConfigureAwait(true);
             // Central database has no notifications table: proving writes land only in tenant databases.
-            var idA = Guid.CreateVersion7();
-            var idB = Guid.CreateVersion7();
-            var rolledBackId = Guid.CreateVersion7();
+            var idA = Ulid.New();
+            var idB = Ulid.New();
+            var rolledBackId = Ulid.New();
 
             await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
             {
                 var store = tenant.GetRequiredService<INotificationStore>();
-                await store.SaveAsync(new StoredNotification(idA, "user-1", "notice", "from-aa", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                await store.SaveAsync(new StoredNotification(idA, "user", "user-1", "notice", """{"from":"aa"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
 
                 // Rolled back transaction must discard the saved notification.
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     tenant.GetRequiredService<IDatabaseConnection>().TransactionAsync(async _ =>
                     {
-                        await store.SaveAsync(new StoredNotification(rolledBackId, "user-1", "notice", "rolled-back", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
-                        Assert.Equal(2, (await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true)).Count);
+                        await store.SaveAsync(new StoredNotification(rolledBackId, "user", "user-1", "notice", """{"from":"rolled-back"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                        Assert.Equal(2, (await store.ListAsync("user", "user-1", unreadOnly: false, Token).ConfigureAwait(true)).Count);
                         throw new InvalidOperationException("rollback");
                     }, cancellationToken: Token)).ConfigureAwait(true);
             }).ConfigureAwait(true);
@@ -50,19 +53,19 @@ public sealed class TenantNotificationStoreTests
             await TenancyWorkspace.InTenantAsync(services, "bb", async tenant =>
             {
                 var store = tenant.GetRequiredService<INotificationStore>();
-                await store.SaveAsync(new StoredNotification(idB, "user-1", "notice", "from-bb", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                await store.SaveAsync(new StoredNotification(idB, "user", "user-1", "notice", """{"from":"bb"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
 
                 // Tenant bb cannot see, mark, or delete tenant aa's notification.
-                var list = await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                var list = await store.ListAsync("user", "user-1", unreadOnly: false, Token).ConfigureAwait(true);
                 Assert.Equal([idB], list.Select(static item => item.Id));
-                Assert.False(await store.MarkAsReadAsync(idA, "user-1", DateTimeOffset.UtcNow, Token).ConfigureAwait(true));
-                Assert.False(await store.DeleteAsync(idA, "user-1", Token).ConfigureAwait(true));
+                Assert.False(await store.MarkAsReadAsync(idA, "user", "user-1", DateTimeOffset.UtcNow, Token).ConfigureAwait(true));
+                Assert.False(await store.DeleteAsync(idA, "user", "user-1", Token).ConfigureAwait(true));
             }).ConfigureAwait(true);
 
             await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
             {
                 var store = tenant.GetRequiredService<INotificationStore>();
-                var list = await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                var list = await store.ListAsync("user", "user-1", unreadOnly: false, Token).ConfigureAwait(true);
                 var item = Assert.Single(list);
                 Assert.Equal(idA, item.Id);
                 Assert.Null(item.ReadAt);
@@ -86,7 +89,7 @@ public sealed class TenantNotificationStoreTests
                     Recipient = User,
                     Notification = JobRegistry.NameOf(typeof(TenantDbNotice)),
                     Data = JobRegistry.Serialize(new TenantDbNotice { Body = "repeated-aa" }),
-                    NotificationId = Guid.CreateVersion7(),
+                    NotificationId = Ulid.New(),
                 };
                 var queue = services.GetRequiredService<QueueManager>();
                 await queue.DispatchAsync(repeatedJob, new DispatchOptions(), Token).ConfigureAwait(true);
@@ -103,7 +106,7 @@ public sealed class TenantNotificationStoreTests
             await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
             {
                 var store = services.GetRequiredService<INotificationStore>();
-                Assert.True(await store.MarkAsReadAsync(repeatedJob!.NotificationId!.Value, "user-1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true));
+                Assert.True(await store.MarkAsReadAsync(repeatedJob!.NotificationId!.Value, Recipient.DefaultType, "user-1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true));
                 await services.GetRequiredService<QueueManager>().DispatchAsync(repeatedJob!, new DispatchOptions(), Token).ConfigureAwait(true);
             }).ConfigureAwait(true);
 
@@ -111,17 +114,17 @@ public sealed class TenantNotificationStoreTests
 
             await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
             {
-                var list = await services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
-                Assert.Equal(["queued-aa", "repeated-aa"], list.Select(static item => item.Data).Order(StringComparer.Ordinal));
+                var list = await services.GetRequiredService<INotificationStore>().ListAsync(Recipient.DefaultType, "user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                Assert.Equal(["queued-aa", "repeated-aa"], list.Select(static item => JsonNode.Parse(item.Data)!["body"]!.GetValue<string>()).Order(StringComparer.Ordinal));
                 var repeated = list.Single(item => item.Id == repeatedJob!.NotificationId);
                 Assert.NotNull(repeated.ReadAt);
             }).ConfigureAwait(true);
 
             await TenancyWorkspace.InTenantAsync(app.Services, "bb", async services =>
             {
-                var list = await services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                var list = await services.GetRequiredService<INotificationStore>().ListAsync(Recipient.DefaultType, "user-1", unreadOnly: false, Token).ConfigureAwait(true);
                 var item = Assert.Single(list);
-                Assert.Equal("queued-bb", item.Data);
+                Assert.Equal("queued-bb", JsonNode.Parse(item.Data)!["body"]!.GetValue<string>());
             }).ConfigureAwait(true);
         }, new TenantDatabaseNotificationModule());
 
@@ -139,7 +142,7 @@ public sealed class TenantNotificationStoreTests
                 {
                     error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
                         tenant.GetRequiredService<INotificationStore>().SaveAsync(
-                            new StoredNotification(Guid.CreateVersion7(), "user-1", "notice", "hello", DateTimeOffset.UtcNow), Token)).ConfigureAwait(true);
+                            new StoredNotification(Ulid.New(), "user", "user-1", "notice", """{"msg":"hello"}""", DateTimeOffset.UtcNow), Token)).ConfigureAwait(true);
                 }).ConfigureAwait(true);
                 Assert.NotNull(error);
                 Assert.Contains("NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations", error.Message, StringComparison.Ordinal);
@@ -160,17 +163,17 @@ public sealed class TenantNotificationStoreTests
                         tenant.GetRequiredService<IDatabaseConnection>(), Path.Combine(app.Root, "database/tenant"));
                     _ = await runner.MigrateAsync(new MigrationOptions { RequireHistoryTriggers = false }, Token).ConfigureAwait(true);
                     var store = tenant.GetRequiredService<INotificationStore>();
-                    var id = Guid.CreateVersion7();
-                    await store.SaveAsync(new StoredNotification(id, "user-1", "notice", "after-fix", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
-                    var saved = Assert.Single(await store.ListAsync("user-1", unreadOnly: true, Token).ConfigureAwait(true));
-                    Assert.Equal("after-fix", saved.Data);
+                    var id = Ulid.New();
+                    await store.SaveAsync(new StoredNotification(id, "user", "user-1", "notice", """{"msg":"after-fix"}""", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                    var saved = Assert.Single(await store.ListAsync("user", "user-1", unreadOnly: true, Token).ConfigureAwait(true));
+                    Assert.Equal("after-fix", JsonNode.Parse(saved.Data)!["msg"]!.GetValue<string>());
                 }).ConfigureAwait(true);
 
                 // The table exists only in the tenant databases now, and the tenant commands cannot create the central one.
                 var central = services.GetRequiredService<IDatabaseManager>().CentralConnection();
                 await central.ExecuteAsync(SqlQuery.Raw(driver == "pgsql" ? "drop table framework.notifications" : "drop table notifications"), Token).ConfigureAwait(true);
                 var error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
-                    services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token)).ConfigureAwait(true);
+                    services.GetRequiredService<INotificationStore>().ListAsync("user", "user-1", unreadOnly: false, Token)).ConfigureAwait(true);
                 Assert.Contains("NOTIFICATIONS_MIGRATION_FOLDER=database/migrations", error.Message, StringComparison.Ordinal);
                 Assert.Contains("'dotnet run --project app -- migrate'", error.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("tenant:migrate", error.Message, StringComparison.Ordinal);
@@ -203,6 +206,7 @@ public sealed class TenantNotificationStoreTests
     {
         public string Body { get; init; } = "";
         public override IReadOnlyList<string> Via(Recipient recipient) => [Database];
-        public override DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) => new(Body);
+        public override DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) =>
+            new(JsonSerializer.Serialize(new { body = Body }));
     }
 }

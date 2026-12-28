@@ -7,12 +7,26 @@
     <ProjectReference Include="../../framework/Cache.Database/Larasharp.Cache.Database.csproj" />
     <ProjectReference Include="../../framework/Database.Sqlite/Larasharp.Database.Sqlite.csproj" />
     <ProjectReference Include="../../framework/Notifications/Larasharp.Notifications.csproj" />
+    <ProjectReference Include="../../framework/Notifications.Database/Larasharp.Notifications.Database.csproj" />
     <ProjectReference Include="../../framework/Queue.Database/Larasharp.Queue.Database.csproj" />
     <ProjectReference Include="../../framework/Tenancy/Larasharp.Tenancy.csproj" />
+    <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
     <EmbeddedResource Include="../../framework/Cache.Database/Sql/sqlite/*.sql" LogicalName="Example.Cache.Sql.sample.%(Filename).sql" />
+    <CacheQuery Include="../../framework/Cache.Database/Sql/sqlite/*.sql" Exclude="../../framework/Cache.Database/Sql/sqlite/schema.sql;../../framework/Cache.Database/Sql/sqlite/clear.sql" />
+    <EmbeddedResource Include="../../framework/Notifications.Database/Sql/sqlite/*.sql" LogicalName="Example.Notifications.Sql.sample.%(Filename).sql" />
+    <EmbeddedResource Include="../../framework/Notifications.Database/Sql/sqlite/migrations/*.sql" LogicalName="Example.Notifications.Sql.sample.migrations.%(Filename).sql" />
     <EmbeddedResource Include="../../framework/Queue.Database/Sql/sqlite/*.sql" LogicalName="Example.Queue.Sql.sample.%(Filename).sql" />
     <EmbeddedResource Include="../../database/migrations/sqlite/20260101000001_jobs.sql" LogicalName="Example.Queue.Sql.sample.migrations.1_jobs.sql" />
     <EmbeddedResource Include="../../framework/Tenancy/Sql/sqlite/*.sql" LogicalName="Example.Tenancy.Sql.sample.%(Filename).sql" />
     <EmbeddedResource Include="../../framework/Tenancy/Sql/sqlite/migrations/*.sql" LogicalName="Example.Tenancy.Sql.sample.migrations.%(Filename).sql" />
   </ItemGroup>
+  <Target Name="EmbedCacheLockQueries" BeforeTargets="AssignTargetPaths">
+    <WriteLinesToFile File="$(IntermediateOutputPath)sample_lock_%(CacheQuery.Filename).sql"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('%(CacheQuery.FullPath)').Replace('cache_entries', 'cache_locks'))))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)sample_lock_%(CacheQuery.Filename).sql"
+                        LogicalName="Example.Cache.Sql.sample.lock_%(CacheQuery.Filename).sql" />
+    </ItemGroup>
+  </Target>
 </Project>
