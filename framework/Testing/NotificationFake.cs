@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Testing;
 /// <summary>Captures rendered notifications across job scopes without delivering email or text.</summary>
 public sealed class NotificationFake : INotificationTransport
 {
-    private readonly ArrayTransport messages = new();
+    private readonly ArrayTransport messages = new(store: new MemoryNotificationStore());
 
     /// <summary>Gets all captured deliveries in order.</summary>
     public IReadOnlyList<Delivery> Sent => messages.Sent;

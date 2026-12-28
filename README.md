@@ -51,7 +51,7 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Core modules: `Larasharp.Support`, `Larasharp.Foundation`, `Larasharp.Configuration`, `Larasharp.Authorization`, `Larasharp.Telemetry`, `Larasharp.Logging`, `Larasharp.Events`.
 - Web modules: `Larasharp.Http`, `Larasharp.Validation`, `Larasharp.Pagination`, `Larasharp.OpenApi`, `Larasharp.Console`.
 - Data and infrastructure modules: `Larasharp.Database`, `Larasharp.Cache`, `Larasharp.Filesystem`, `Larasharp.Redis`, `Larasharp.Queue`, `Larasharp.Scheduling`, `Larasharp.Mail`, `Larasharp.Notifications`.
-- Optional storage driver modules: `Larasharp.Cache.Database`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Database`, `Larasharp.Queue.Redis`.
+- Optional storage driver modules: `Larasharp.Cache.Database`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Notifications.Database`, `Larasharp.Queue.Database`, `Larasharp.Queue.Redis`.
 - Optional broadcasting modules: `Larasharp.Broadcasting.Encryption`, `Larasharp.Broadcasting.Pusher`, `Larasharp.Broadcasting.Redis`.
 - Optional password hashing modules: `Larasharp.Hashing.Argon2`, `Larasharp.Hashing.Bcrypt`.
 - Optional [OAuth 2.1 authorization server](docs/oauth.md): `Larasharp.OAuth`, which is not part of `Larasharp.Framework`.

@@ -24,7 +24,7 @@ CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing", "Hashing.Argon2", "Hashing.Bcrypt",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
     "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
-    "Broadcasting.Redis", "Cache", "Database", "Database.Postgres", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mail", "Mcp", "OAuth",
+    "Broadcasting.Redis", "Cache", "Database", "Database.Postgres", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mail", "Mcp", "Notifications.Database", "OAuth",
     "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router",
 )
 
@@ -34,6 +34,7 @@ ZERO_WARNING_MODULES = frozenset({
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
     "Larasharp.Database", "Larasharp.Database.Postgres", "Larasharp.Database.Sqlite", "Larasharp.Database.Translation", "Larasharp.Filesystem",
     "Larasharp.Mcp",
+    "Larasharp.Notifications.Database",
     "Larasharp.OAuth",
     "Larasharp.Tenancy",
     "Larasharp.Tenancy.Cells",

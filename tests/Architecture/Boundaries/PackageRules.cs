@@ -39,6 +39,7 @@ internal static class PackageRules
         ["Mail"] = PackageKind.Core,
         ["Mcp"] = PackageKind.Feature,
         ["Notifications"] = PackageKind.Core,
+        ["Notifications.Database"] = PackageKind.Driver,
         ["OAuth"] = PackageKind.Feature,
         ["OpenApi"] = PackageKind.Core,
         ["Pagination"] = PackageKind.Core,

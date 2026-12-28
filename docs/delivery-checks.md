@@ -20,6 +20,7 @@ Without a registration, workers deliver all requested channels.
 Customize per-channel queueing declaratively on `Notification` with `ViaQueues`, `ViaConnections`, `ViaDelays`, `AfterCommit`, `MaxExceptions`, `FailOnTimeout`, and `Middleware(recipient, channel)`.
 Send on-demand anonymous notifications with `notifier.Route(Notification.Mail, "guest@example.test").Route("webhook", "https://...").SendAsync(notice, token)` and inspect routes on custom channels via `recipient.RouteFor(channel)`.
 Manage persisted database notifications via `INotificationStore` (`SaveAsync`, `ListAsync`, `MarkAsReadAsync`, `MarkAsUnreadAsync`, `MarkAllAsReadAsync`, and `DeleteAsync`).
+Install `Larasharp.Notifications.Database` for PostgreSQL or SQLite persistence, or register a custom `INotificationStore`; delivering to `Notification.Database` without a store fails.
 
 ## Testing queued notifications
 

@@ -19,6 +19,9 @@ public sealed class SendNotificationJob : Job
     /// <summary>Gets the notification as JSON.</summary>
     public required string Data { get; init; }
 
+    /// <summary>Gets the stable identifier used when persisting to the database channel across retries.</summary>
+    public Guid NotificationId { get; init; } = Guid.CreateVersion7();
+
     [JsonIgnore]
     internal Notification? Instance { get; init; }
 
@@ -75,7 +78,7 @@ public sealed class SendNotificationJob : Job
     {
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
         var middlewares = notification.Middleware(Recipient, Channel);
-        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken);
+        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken, NotificationId);
         if (middlewares.Count == 0)
             return Invoke();
 

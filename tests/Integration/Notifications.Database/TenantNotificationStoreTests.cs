@@ -1,0 +1,153 @@
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Notifications.Messages;
+using Larasharp.Framework.Queue;
+using Larasharp.Tests.Integration.Tenancy;
+using Larasharp.Tests.Integration.Tenancy.Jobs;
+using Larasharp.Tests.Support.Tenancy;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Notifications.Database;
+
+/// <summary>Verifies tenant database isolation, transaction rollback, and queued retries for <see cref="INotificationStore"/>.</summary>
+[Trait("Category", "Integration")]
+public sealed class TenantNotificationStoreTests
+{
+    private static CancellationToken Token => TenancyWorkspace.Token;
+    private static readonly Recipient User = new("user-1");
+
+    [DatabaseTheory, EveryDatabase]
+    public Task TenantIsolationAndTransactionRollback(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(true);
+        await app.UseAsync(async services =>
+        {
+            await MigrateTenantsAsync(services, driver, "aa", "bb").ConfigureAwait(true);
+            // Central database has no notifications table: proving writes land only in tenant databases.
+            var idA = Guid.CreateVersion7();
+            var idB = Guid.CreateVersion7();
+            var rolledBackId = Guid.CreateVersion7();
+
+            await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
+            {
+                var store = tenant.GetRequiredService<INotificationStore>();
+                await store.SaveAsync(new StoredNotification(idA, "user-1", "notice", "from-aa", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+
+                // Rolled back transaction must discard the saved notification.
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    tenant.GetRequiredService<IDatabaseConnection>().TransactionAsync(async _ =>
+                    {
+                        await store.SaveAsync(new StoredNotification(rolledBackId, "user-1", "notice", "rolled-back", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                        Assert.Equal(2, (await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true)).Count);
+                        throw new InvalidOperationException("rollback");
+                    }, cancellationToken: Token)).ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            await TenancyWorkspace.InTenantAsync(services, "bb", async tenant =>
+            {
+                var store = tenant.GetRequiredService<INotificationStore>();
+                await store.SaveAsync(new StoredNotification(idB, "user-1", "notice", "from-bb", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+
+                // Tenant bb cannot see, mark, or delete tenant aa's notification.
+                var list = await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                Assert.Equal([idB], list.Select(static item => item.Id));
+                Assert.False(await store.MarkAsReadAsync(idA, "user-1", DateTimeOffset.UtcNow, Token).ConfigureAwait(true));
+                Assert.False(await store.DeleteAsync(idA, "user-1", Token).ConfigureAwait(true));
+            }).ConfigureAwait(true);
+
+            await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
+            {
+                var store = tenant.GetRequiredService<INotificationStore>();
+                var list = await store.ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                var item = Assert.Single(list);
+                Assert.Equal(idA, item.Id);
+                Assert.Null(item.ReadAt);
+            }).ConfigureAwait(true);
+        }, new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations")).ConfigureAwait(true);
+    });
+
+    [DatabaseTheory, EveryQueue]
+    public Task QueuedAndRepeatedNotificationJobsStayInTenantDatabase(string database, string connection) =>
+        TenantQueue.RunAsync(database, connection, async app =>
+        {
+            await MigrateTenantsAsync(app.Services, database, "aa", "bb").ConfigureAwait(true);
+            SendNotificationJob? repeatedJob = null;
+
+            await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
+            {
+                await services.GetRequiredService<INotifier>().SendAsync(User, new TenantDbNotice { Body = "queued-aa" }, Token).ConfigureAwait(true);
+                repeatedJob = new SendNotificationJob
+                {
+                    Channel = Notification.Database,
+                    Recipient = User,
+                    Notification = JobRegistry.NameOf(typeof(TenantDbNotice)),
+                    Data = JobRegistry.Serialize(new TenantDbNotice { Body = "repeated-aa" }),
+                };
+                var queue = services.GetRequiredService<QueueManager>();
+                await queue.DispatchAsync(repeatedJob, new DispatchOptions(), Token).ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            await TenancyWorkspace.InTenantAsync(app.Services, "bb", async services =>
+            {
+                await services.GetRequiredService<INotifier>().SendAsync(User, new TenantDbNotice { Body = "queued-bb" }, Token).ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            await app.DrainAsync().ConfigureAwait(true);
+
+            // Mark the repeated notification as read, then dispatch the exact same job again (simulating a retry).
+            await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
+            {
+                var store = services.GetRequiredService<INotificationStore>();
+                Assert.True(await store.MarkAsReadAsync(repeatedJob!.NotificationId, "user-1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true));
+                await services.GetRequiredService<QueueManager>().DispatchAsync(repeatedJob!, new DispatchOptions(), Token).ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            await app.DrainAsync().ConfigureAwait(true);
+
+            await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
+            {
+                var list = await services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                Assert.Equal(["queued-aa", "repeated-aa"], list.Select(static item => item.Data).Order(StringComparer.Ordinal));
+                var repeated = list.Single(item => item.Id == repeatedJob!.NotificationId);
+                Assert.NotNull(repeated.ReadAt);
+            }).ConfigureAwait(true);
+
+            await TenancyWorkspace.InTenantAsync(app.Services, "bb", async services =>
+            {
+                var list = await services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token).ConfigureAwait(true);
+                var item = Assert.Single(list);
+                Assert.Equal("queued-bb", item.Data);
+            }).ConfigureAwait(true);
+        }, new TenantDatabaseNotificationModule());
+
+    private static void ConfigureTenantNotifications(IServiceCollection services) =>
+        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);
+
+    private static async Task MigrateTenantsAsync(IServiceProvider services, string driver, params string[] codes)
+    {
+        foreach (var code in codes)
+        {
+            await TenancyWorkspace.InTenantAsync(services, code, tenant =>
+                NotificationStoreContractTests.ApplyMigrationAsync(tenant.GetRequiredService<IDatabaseConnection>(), driver)).ConfigureAwait(true);
+        }
+    }
+
+    private sealed class TenantDatabaseNotificationModule : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            var registry = (JobRegistry)services.Last(static service => service.ServiceType == typeof(JobRegistry)).ImplementationInstance!;
+            registry.Add(typeof(TenantDbNotice));
+            ConfigureTenantNotifications(services);
+        }
+    }
+
+    private sealed class TenantDbNotice : Notification
+    {
+        public string Body { get; init; } = "";
+        public override IReadOnlyList<string> Via(Recipient recipient) => [Database];
+        public override DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) => new(Body);
+    }
+}

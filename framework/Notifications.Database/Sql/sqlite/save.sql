@@ -1,0 +1,3 @@
+insert into notifications (id, recipient_id, type, data, created_at, read_at)
+values (@id, @recipient_id, @type, @data, @created_at, @read_at)
+on conflict (id) do nothing;

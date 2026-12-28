@@ -38,7 +38,7 @@ public sealed class ArrayTransport(
         if (mail is not null && delivery.Channel == Notification.Mail
             && !await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false))
             return false;
-        if (store is not null && delivery.Channel == Notification.Database)
+        if (delivery.Channel == Notification.Database)
             _ = await NotificationTransports.SaveDatabaseAsync(store, delivery, time, cancellationToken).ConfigureAwait(false);
         lock (gate)
             sent.Add(delivery);

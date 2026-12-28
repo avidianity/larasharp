@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Notifications.Database</PackageId>
+    <AssemblyName>Larasharp.Notifications.Database</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Notifications</RootNamespace>
+    <Description>Database notification store for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Notifications.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/migrations/*.sql" LogicalName="Larasharp.Framework.Notifications.Sql.pgsql.migrations.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Notifications.Sql.sqlite.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/migrations/*.sql" LogicalName="Larasharp.Framework.Notifications.Sql.sqlite.migrations.%(Filename).sql" />
+  </ItemGroup>
+</Project>

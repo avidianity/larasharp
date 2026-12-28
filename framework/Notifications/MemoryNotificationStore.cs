@@ -11,15 +11,20 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
     private readonly List<(string? Scope, StoredNotification Notification)> items = [];
 
     public string SingleServerReason => "MemoryNotificationStore keeps database notifications only in process memory.";
-    public string SingleServerFix => "Register a database-backed or shared INotificationStore.";
+    public string SingleServerFix => "Install Larasharp.Notifications.Database or register a shared INotificationStore.";
 
     /// <inheritdoc />
     public Task SaveAsync(StoredNotification notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
         cancellationToken.ThrowIfCancellationRequested();
+        var scope = isolation?.Current;
         lock (gate)
-            items.Add((isolation?.Current, notification));
+        {
+            if (items.Any(item => item.Scope == scope && item.Notification.Id == notification.Id))
+                return Task.CompletedTask;
+            items.Add((scope, notification));
+        }
         return Task.CompletedTask;
     }
 
@@ -35,7 +40,8 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
                 .. items
                     .Where(item => IsOf(recipientId, item) && (!unreadOnly || item.Notification.ReadAt is null))
                     .Select(static item => item.Notification)
-                    .Reverse(),
+                    .OrderByDescending(static item => item.CreatedAt)
+                    .ThenByDescending(static item => item.Id.ToString("D"), StringComparer.Ordinal),
             ];
             return Task.FromResult(matches);
         }

@@ -46,10 +46,16 @@ public static class NotificationTransports
     }
 
     internal static async Task<bool> SaveDatabaseAsync(
-        INotificationStore store, Delivery delivery, TimeProvider? time, CancellationToken cancellationToken)
+        INotificationStore? store, Delivery delivery, TimeProvider? time, CancellationToken cancellationToken)
     {
+        if (store is null)
+        {
+            throw new InvalidOperationException(
+                "Sending a notification to the 'database' channel requires an INotificationStore. " +
+                "Install Larasharp.Notifications.Database or register an INotificationStore.");
+        }
         var now = (time ?? TimeProvider.System).GetUtcNow();
-        var record = new StoredNotification(Guid.CreateVersion7(), delivery.Recipient.Id, delivery.Subject, delivery.Body, now);
+        var record = new StoredNotification(delivery.Id ?? Guid.CreateVersion7(), delivery.Recipient.Id, delivery.Subject, delivery.Body, now);
         await store.SaveAsync(record, cancellationToken).ConfigureAwait(false);
         return true;
     }

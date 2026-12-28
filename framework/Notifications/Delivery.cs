@@ -13,4 +13,7 @@ public sealed record Delivery(string Notification, string Channel, Recipient Rec
 {
     /// <summary>Gets the full email payload when rendered from a rich <see cref="Messages.MailMessage"/>.</summary>
     public Email? Email { get; init; }
+
+    /// <summary>Gets the stable notification identifier for database persistence across retries, or null to generate one.</summary>
+    public Guid? Id { get; init; }
 }

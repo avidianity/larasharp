@@ -13,6 +13,9 @@ public sealed partial class DatabaseConnectionTests
     /// <summary>Files that ask a database manager for a connection by a name that is never blank.</summary>
     private static readonly string[] NamedCalls = ["Bootstrap/DatabaseRuleChecker.cs", "Database/MigrationCommand.cs"];
 
+    /// <summary>Files that intentionally write to the database of the current scope, such as a tenant database.</summary>
+    private static readonly string[] CurrentScopeCalls = ["Notifications.Database/Drivers/DatabaseNotificationStore.cs"];
+
     /// <summary>Files that ask another manager, which has no central connection.</summary>
     private static readonly string[] OtherManagers = ["Redis/RedisServiceProvider.cs"];
 
@@ -26,8 +29,8 @@ public sealed partial class DatabaseConnectionTests
             .Select(static file => (file.Name, Text: File.ReadAllText(file.Path)))
             .ToArray();
 
-        Assert.Equal(NamedCalls, Matching(DatabaseManager(), AnyCall()));
-        Assert.Equal(OtherManagers, Matching(CallWithoutName()));
+        Assert.Equal([.. NamedCalls.Concat(CurrentScopeCalls).Order(StringComparer.Ordinal)], Matching(DatabaseManager(), AnyCall()));
+        Assert.Equal([.. OtherManagers.Concat(CurrentScopeCalls).Order(StringComparer.Ordinal)], Matching(CallWithoutName()));
 
         string[] Matching(params Regex[] patterns) =>
             [.. sources.Where(file => patterns.All(pattern => pattern.IsMatch(file.Text))).Select(static file => file.Name).Order(StringComparer.Ordinal)];

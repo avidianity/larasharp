@@ -733,8 +733,10 @@ Every other path belongs to your application.
   `cache:clear` clears only the current tenant, or only the central values without a tenant.
 - Files, temporary file URLs and signed URLs.
   Each tenant has its own folder on the disk, and `StorageDisk.Url` includes that folder.
-- The notifications in `MemoryNotificationStore`.
-  Your own `INotificationStore` must save through the `IDatabaseConnection` of the current scope.
+- The notifications in `Larasharp.Notifications.Database` and `MemoryNotificationStore`.
+  `DatabaseNotificationStore` uses the `IDatabaseConnection` of the current scope, so saves join the tenant's transaction and land in the tenant's database.
+  Set `NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations`, then run `migrations:publish` and `tenant:migrate` so every tenant database has the `notifications` table.
+  Your own `INotificationStore` must also save through the `IDatabaseConnection` of the current scope.
 - Encrypted cookies and values that `IEncrypter` encrypts.
 - JWT tokens, and everything that `Larasharp.OAuth` issues and stores.
 - Broadcast channels, presence members, whispers, channel signatures and channel encryption keys.

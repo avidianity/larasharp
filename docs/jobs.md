@@ -304,7 +304,11 @@ A notification derives from `Notification`, picks channels in `Via`, and renders
 `MailMessage` accepts optional `HtmlBody`, `From`, `ReplyTo`, `Cc`, `Bcc`, `Attachments` and `Headers` that flow to `IMailTransport`.
 Override `DispatchFor(recipient, channel, defaults)` on a notification to customize the connection, queue, delay or `AfterCommit` setting per channel.
 `INotifier` (`Notifier`) validates recipient IDs, IANA time zones, channel names and queue connections before queueing one `SendNotificationJob` per channel, supports batch sends across multiple recipients, and provides `SendNowAsync` for immediate inline delivery.
-Register an `INotificationStore` (such as `MemoryNotificationStore`) to persist `Notification.Database` deliveries with read tracking.
+Install `Larasharp.Notifications.Database` to persist `Notification.Database` deliveries in PostgreSQL or SQLite with read tracking, or register a custom `INotificationStore` (which takes precedence).
+Run `larasharp migrations:publish` and `larasharp migrate` to create the `notifications` table (`framework.notifications` on PostgreSQL).
+Set `NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations` in multi-tenant applications so migrations publish to the tenant folder and startup checks do not demand the table in the central database.
+Sending to `Notification.Database` without a registered `INotificationStore` fails with an error naming `INotificationStore` and `Larasharp.Notifications.Database`.
+Repeated saves of the same notification ID (including retried `SendNotificationJob` runs) keep one row, preserve `read_at`, and never modify another recipient's row.
 Rendering formats dates in the recipient's IANA time zone.
 The mail and text channels skip a recipient without an email address or phone number, so the remaining channels and recipients still receive the notification.
 The database channel still fails for an anonymous recipient without a database route.

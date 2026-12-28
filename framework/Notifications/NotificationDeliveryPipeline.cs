@@ -32,13 +32,14 @@ internal static class NotificationDeliveryPipeline
         Recipient recipient,
         Notification notification,
         string channel,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? notificationId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return NotificationTelemetry.DispatchAsync(
             notification.GetType().Name,
             channel,
-            () => DeliverChannelAsync(runtime, services, recipient, notification, channel, cancellationToken));
+            () => DeliverChannelAsync(runtime, services, recipient, notification, channel, notificationId, cancellationToken));
     }
 
     private static async Task<bool> DeliverChannelAsync(
@@ -47,6 +48,7 @@ internal static class NotificationDeliveryPipeline
         Recipient recipient,
         Notification notification,
         string channel,
+        Guid? notificationId,
         CancellationToken cancellationToken)
     {
         if (!await IsEligibleAsync(services, recipient, notification, channel, cancellationToken).ConfigureAwait(false))
@@ -63,7 +65,7 @@ internal static class NotificationDeliveryPipeline
         var transport = services?.GetService<INotificationTransport>()
             ?? (INotificationTransport)runtime.Create(typeof(INotificationTransport));
         var renderer = ResolveChannel(services ?? runtime.Services, channel);
-        var delivery = Render(renderer, notification, recipient, format);
+        var delivery = Render(renderer, notification, recipient, format, channel, notificationId);
         if (delivery is null)
             return false;
         if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
@@ -88,10 +90,16 @@ internal static class NotificationDeliveryPipeline
     }
 
     // Built-in channels skip recipients without a route instead of failing the remaining deliveries.
-    private static Delivery? Render(INotificationChannel renderer, Notification notification, Recipient recipient, NotificationFormat format) =>
-        renderer is NotificationChannel builtIn
+    private static Delivery? Render(
+        INotificationChannel renderer, Notification notification, Recipient recipient, NotificationFormat format, string channel, Guid? notificationId)
+    {
+        var delivery = renderer is NotificationChannel builtIn
             ? builtIn.TryRender(notification, recipient, format)
             : renderer.Render(notification, recipient, format);
+        return delivery is not null && channel == Notification.Database && notificationId is { } id && delivery.Id is null
+            ? delivery with { Id = id }
+            : delivery;
+    }
 
     private static INotificationChannel ResolveChannel(IServiceProvider? services, string channel)
     {

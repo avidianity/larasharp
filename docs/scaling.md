@@ -57,7 +57,7 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 | Queue & scheduler atomics (`IAtomicStore`) | Redis or PostgreSQL atomic store, custom shared store | In-memory `MemoryAtomicStore` |
 | Broadcasting (`BROADCAST_CONNECTION`) | `redis`, `pusher`, `reverb`, `websocket` with Redis backplane (`REDIS_CONNECTION`), `log`, `null` | `array`, `websocket` without a backplane |
 | Mail (`MAIL_MAILER`) | `smtp`, `sendgrid`, `log`, `failover` / `roundrobin` of shared transports | `array` (directly or inside `MAIL_FAILOVER_MAILERS` / `MAIL_ROUNDROBIN_MAILERS`) |
-| Notifications (`NOTIFICATION_TRANSPORT`, `INotificationStore`) | `log`, custom shared transport and store | `array`, `MemoryNotificationStore` |
+| Notifications (`NOTIFICATION_TRANSPORT`, `INotificationStore`) | `log`, `DatabaseNotificationStore` (PostgreSQL via `Larasharp.Notifications.Database`), custom shared transport and store | `array`, `MemoryNotificationStore`, `DatabaseNotificationStore` on SQLite |
 | Authentication (`AUTH_GUARD`, `IAuthUserProvider`) | `jwt`, `oauth`, `null`, database-backed `IAuthUserProvider` | `InMemoryUserProvider`, custom `ISingleServerOnly` |
 
 ## What each check protects

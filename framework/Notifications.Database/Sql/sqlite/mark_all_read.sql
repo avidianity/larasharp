@@ -1,0 +1,3 @@
+update notifications
+set read_at = @read_at
+where recipient_id = @recipient_id and read_at is null;

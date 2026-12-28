@@ -22,7 +22,7 @@ public sealed class LogTransport(
         cancellationToken.ThrowIfCancellationRequested();
         if (mail is not null && delivery.Channel == Notification.Mail)
             return NotificationTransports.SendMailAsync(mail, delivery, cancellationToken);
-        if (store is not null && delivery.Channel == Notification.Database)
+        if (delivery.Channel == Notification.Database)
             return NotificationTransports.SaveDatabaseAsync(store, delivery, time, cancellationToken);
         JobsLog.Notification(logger, delivery.Notification, delivery.Channel);
         return Task.FromResult(true);
