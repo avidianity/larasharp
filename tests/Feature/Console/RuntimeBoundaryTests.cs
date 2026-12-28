@@ -77,10 +77,12 @@ public sealed class RuntimeBoundaryTests : IDisposable
     }
 
     [Fact]
-    public async Task ExpectedServiceErrorsDoNotLeakDetailsAndUnexpectedFailuresPropagate()
+    public async Task RuntimeFailuresReturnOneWithoutLeakingDetails()
     {
         Exception[] failures =
         [
+            new NotSupportedException("private"),
+            new HttpRequestException("private"),
             new UnauthorizedAccessException("private"),
             new NpgsqlException("private"),
             new RedisException("private"),
@@ -94,9 +96,17 @@ public sealed class RuntimeBoundaryTests : IDisposable
             Assert.Equal(1, await kernel.RunAsync(["about"], writer, error));
             Assert.Equal(RuntimeCommands.Message("failed"), error.ToString().Trim());
         }
+    }
 
-        using var unexpected = new FailingWriter(new NotSupportedException());
-        await Assert.ThrowsAsync<NotSupportedException>(() => kernel.RunAsync(["about"], unexpected, TextWriter.Null));
+    [Theory]
+    [InlineData(typeof(OperationCanceledException))]
+    [InlineData(typeof(OutOfMemoryException))]
+    public async Task CancellationAndMemoryExhaustionPropagate(Type type)
+    {
+        var failure = (Exception)Activator.CreateInstance(type)!;
+        using var writer = new FailingWriter(failure);
+        var actual = await Record.ExceptionAsync(() => kernel.RunAsync(["about"], writer, TextWriter.Null));
+        Assert.Same(failure, actual);
     }
 
     private sealed class FailingWriter(Exception failure) : StringWriter(CultureInfo.InvariantCulture)
