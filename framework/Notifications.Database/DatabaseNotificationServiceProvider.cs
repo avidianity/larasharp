@@ -42,8 +42,8 @@ public sealed class DatabaseNotificationServiceProvider(Action<DatabaseNotificat
             }));
         }
 
-        services.AddSingleton(new DatabaseRequirement(static provider =>
-            provider.GetService<INotificationStore>() is DatabaseNotificationStore));
+        services.AddSettingsRequirement<DatabaseOptions>(static provider =>
+            provider.GetService<INotificationStore>() is DatabaseNotificationStore);
 
         foreach (var files in Files)
         {

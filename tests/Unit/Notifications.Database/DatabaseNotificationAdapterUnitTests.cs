@@ -76,6 +76,7 @@ public sealed class DatabaseNotificationAdapterUnitTests
         {
             Assert.IsType<MemoryNotificationStore>(services.GetRequiredService<INotificationStore>());
             Assert.All(services.GetServices<PackageSql>(), static sql => Assert.False(sql.IsRequired));
+            Assert.False(DatabaseOptions.IsRequired(services));
         }
 
         var central = new CentralPostgres();
@@ -84,6 +85,7 @@ public sealed class DatabaseNotificationAdapterUnitTests
         module.Register(servicesWithDb);
         await using var built = servicesWithDb.BuildServiceProvider();
         var store = Assert.IsType<DatabaseNotificationStore>(built.GetRequiredService<INotificationStore>());
+        Assert.True(DatabaseOptions.IsRequired(built));
         Assert.Equal((StoreReach.Everywhere, false, 2), (store.Reach, store.IsSingleServerOnly, built.GetServices<PackageSql>().Count()));
     }
 

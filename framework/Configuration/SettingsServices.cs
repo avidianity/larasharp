@@ -121,7 +121,15 @@ public static class SettingsServices
             addHealthCheck(services);
     }
 
-    /// <summary>Tells whether any selected driver requires these settings.</summary>
+    /// <summary>Declares that a package without a driver setting requires these settings while <paramref name="isUsed"/> holds.</summary>
+    public static void AddSettingsRequirement<TRequired>(this IServiceCollection services, Func<IServiceProvider, bool> isUsed)
+        where TRequired : class, ISettings<TRequired>
+    {
+        ArgumentNullException.ThrowIfNull(isUsed);
+        services.AddSingleton(new DriverDependency(typeof(TRequired), TRequired.Section, typeof(TRequired), isUsed, Check: null));
+    }
+
+    /// <summary>Tells whether any selected driver or used package requires these settings.</summary>
     public static bool RequiresSettings<T>(this IServiceProvider services)
         where T : class, ISettings<T> =>
         services.GetServices<DriverDependency>().Any(item => item.Required == typeof(T) && item.Selected(services));
