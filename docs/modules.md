@@ -35,12 +35,99 @@ Create a folder only when it contains code or resources.
 - Register bindings in `Register` and perform startup checks in `BootAsync`.
   Resolve the selected implementation through its contract.
   Keep the settings of a subsystem in its own `<Subsystem>Settings` record, which implements [`ISettings<T>`](configuration.md#settings-of-a-package).
-  Older subsystems still have theirs in `framework/Configuration/`.
   Keep application choices in `config/`.
   Keep reusable test doubles in `framework/Testing/`.
   Framework code never references the application.
 
+## Package directory
+
+Prefix each local name with `Larasharp.` to get the package ID.
+The last column lists direct project references and explicit NuGet references, including build tools.
+Compiler analyzers referenced as projects are not runtime dependencies.
+
+| Package | Purpose | Direct references |
+| --- | --- | --- |
+| Authentication | Driver-based authentication guards, user providers, token revocation, HTTP middleware, and authorization bridge | Authorization, Cache, Configuration, Events, Foundation, Http, Support |
+| Authentication.Jwt | RFC 7515 and RFC 7519 JWT signing, verification, key rotation, and bearer authentication guard | Authentication, Configuration, Foundation, Hashing, Support |
+| Authorization | Permission grants and resource policy authorization | Foundation |
+| Bootstrap | Web and console hosts for applications | Authentication, Authorization, Broadcasting, Cache, Configuration, Console, Context, Database, Encryption, Events, Filesystem, Foundation, Hashing, Http, Logging, Mail, Notifications, OpenApi, Pagination, Process, Queue, Scheduling, Support, Validation |
+| Broadcasting | Real-time event broadcasting with a built-in Pusher-protocol WebSocket server, channel authorization, and queued delivery | Configuration, Events, Foundation, Http, Queue, Support |
+| Broadcasting.Encryption | Payload encryption for private-encrypted broadcast channels, in the format of Pusher clients | BouncyCastle.Cryptography, Broadcasting, Configuration, Foundation, Support |
+| Broadcasting.Pusher | Pusher and Reverb broadcast drivers over the Pusher HTTP API | Broadcasting, Broadcasting.Encryption, Configuration, Foundation, Support |
+| Broadcasting.Redis | Redis pub/sub broadcast driver and multi-node WebSocket backplane | Broadcasting, Configuration, Foundation, Redis |
+| Cache | In-memory and null cache drivers with distributed locks | Configuration, Console, Foundation, Support |
+| Cache.Database | Database cache driver | Cache, Database, Foundation |
+| Cache.Redis | Redis cache driver | Cache, Foundation, Redis |
+| Configuration | Environment loading, secret-masked options, and strict configuration validation | Foundation, Support, dotenv.net |
+| Console | Laravel-style Artisan command parser, registry, runtime commands, and code generators | Foundation |
+| Context | Execution-scoped structured context with visible and hidden state, async isolation, and serialization snapshots | Foundation, Support |
+| Database | Database connections, transactions, typed queries, audit context, migrations, and seeding | Configuration, Console, Foundation, Support |
+| Database.Generators | Compile-time, reflection-free SqlRow source generator for Database | Microsoft.CodeAnalysis.CSharp |
+| Database.Postgres | PostgreSQL database driver and migration dialect | Configuration, Database, Foundation, Npgsql, Support |
+| Database.Sqlite | SQLite database driver and migration dialect | Database, Foundation, Microsoft.Data.Sqlite, Support |
+| Database.Translation | PostgreSQL SQL migration and query translator | pgsqlparser |
+| Encryption | Authenticated symmetric encryption, key rotation, and payload verification | Configuration, Foundation, Support |
+| Events | Inline, queued, deferred, and after-commit event dispatching | Console, Foundation, Queue |
+| Filesystem | Local and in-memory storage disks with signed downloads | Configuration, Foundation, Support |
+| Filesystem.Azure | Azure Blob Storage filesystem driver | Azure.Storage.Blobs, Configuration, Filesystem, Foundation |
+| Foundation | Service provider lifecycle, module contracts, and driver initialization primitives | Support |
+| Foundation.Generators | Source generator that lists the service providers of the installed packages at compile time | Microsoft.CodeAnalysis.CSharp |
+| Hashing | Password hashing contract, hash inspection, and driver manager | Configuration, Foundation, Support |
+| Hashing.Argon2 | Argon2i and Argon2id password hashing drivers | Configuration, Foundation, Hashing, Isopoh.Cryptography.Argon2, Support |
+| Hashing.Bcrypt | Bcrypt password hashing driver with PHP-compatible hashes | BCrypt.Net-Next, Configuration, Foundation, Hashing, Support |
+| Http | Controller-first HTTP kernel, error rendering, rate limiting, idempotency, and preflight checks | Authorization, Cache, Configuration, Context, Encryption, Foundation, Toon.Format |
+| Logging | Extensible structured logging drivers (stack, single, daily, stdout, stderr, Slack, OTLP, null) and log tailing | Configuration, Console, Context, Foundation, Support |
+| Mail | Log, array, SMTP, and SendGrid email transports with sending/sent events | Configuration, Events, Foundation, Queue, Support |
+| Mcp | Model Context Protocol servers with typed tools, resources, and prompts over Streamable HTTP and stdio | Authentication, Authorization, Configuration, Console, Context, FluentValidation, Foundation, Http, ModelContextProtocol.AspNetCore, OpenApi, Validation |
+| Notifications | Multi-channel notification dispatch, eligibility checks, and delivery transports | Configuration, Events, Foundation, Mail, Queue, Support |
+| Notifications.Database | Database notification store | Configuration, Database, Foundation, Notifications |
+| OAuth | OAuth 2.1 authorization server, oauth guard, and scope checks | Authentication, Authentication.Jwt, Configuration, Console, Database, Encryption, Foundation, Http, Support |
+| OpenApi | OpenAPI 3.1 contract generation, validation schema transformation, bounds checking, and compatibility verification | FluentValidation, Foundation, Http, Microsoft.AspNetCore.OpenApi, Microsoft.OpenApi, Pagination, Support, Validation |
+| Pagination | Cursor, offset, and simple pagination primitives, URL builders, and ASP.NET Core query binding | Http, Support |
+| Process | Fluent external process execution, pipelines, concurrent pools, timeouts, and telemetry | Foundation, Support |
+| Queue | Sync and null job queues with workers, retries, unique locks, chains, and batches | Configuration, Console, Context, Foundation, Support |
+| Queue.Database | Database queue driver, atomic store, failed job store, and batch store | Database, Foundation, Queue |
+| Queue.Redis | Redis queue driver | Configuration, Foundation, Queue, Redis, StackExchange.Redis |
+| Redis | Redis connection multiplexer, scoped key-prefixed databases, and health checks | Configuration, Foundation, StackExchange.Redis |
+| Scheduling | Cron and sub-minute scheduling with time zones, hooks, observers, and single-server/overlap locks | Console, Foundation, Queue |
+| Support | Core primitives, clock, money, entity IDs, secrets, string and number helpers, URLs, timeboxes, lotteries, and HTTP delivery client | None |
+| Telemetry | OpenTelemetry traces, metrics, and lazy OTLP log exporting | Configuration, Foundation, Logging, OpenTelemetry, OpenTelemetry.Exporter.OpenTelemetryProtocol, Support |
+| Tenancy | One database per tenant, with isolated requests, jobs, cache, files, and commands | Configuration, Console, Context, Database, Foundation, Http, Queue, Scheduling, Support |
+| Tenancy.Cells | Runs a Larasharp application as one of several cells that share a central database and serve different tenants | Authentication, Authentication.Jwt, Broadcasting, Configuration, Console, Database, Database.Postgres, Filesystem, Foundation, Http, Queue, Scheduling, Support, Tenancy |
+| Tenancy.Cells.Control | Command line tools that create the cells of a Larasharp deployment and move tenants between them | Configuration, Console, Database, Database.Postgres, Foundation, Process, Queue, Support, Tenancy, Tenancy.Cells, pgsqlparser |
+| Tenancy.Cells.Router | Sends each request of a tenant to the cell that serves it | Configuration, Database, Filesystem, Foundation, Http, Support, Tenancy, Tenancy.Cells, Yarp.ReverseProxy |
+| Testing | Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, processes, and queues in Larasharp | Authentication, Broadcasting, Cache, Database, Encryption, Events, Filesystem, Hashing, Http, Mail, Notifications, Process, Queue, Support |
+| Validation | FluentValidation integration, `PatchField<T>` partial updates, and snake_case error mapping | FluentValidation, Foundation, Http, Pagination, Support |
+
 ## Writing a package
+
+### Add a database cache driver
+
+Use [the database cache provider](../framework/Cache.Database/DatabaseCacheServiceProvider.cs) as a working example.
+
+1. Reference the cache and database contracts and Foundation.
+   Implement `ICacheDriver` in `Drivers/`.
+   Handle every `CacheOperation` atomically, including conditional writes, increments and owner-checked releases.
+   Base expiry on the store clock.
+   Set `BlocksThreads` when the underlying calls block.
+2. Give the driver a unique store name.
+   Read credentials in an `ISettings<T>` record, register it with `AddSettings<T>()` and validate required values when selected.
+   Reuse `DatabaseOptions` for the existing database connection.
+   Use `AddDriverDependency<CacheOptions, DatabaseOptions>` with the store name and `static options => options.Store`.
+3. Mark the assembly with `PackageProvider<T>` and implement `IServiceProviderModule.Register`.
+   Use `TryAddKeyedSingleton<ICacheDriver>` with the same name and resolve dependencies inside the factory.
+   Embed and register the SQL described [below](#sql-resources).
+   Check connectivity and schema through the selected dependency's health check.
+   For a separate service, supply its own check as in [the Redis provider](../framework/Cache.Redis/RedisCacheServiceProvider.cs).
+4. Return `StoreReach.Process` for private memory, `Machine` for a local shared file or `Everywhere` for storage shared across servers.
+   Advertise an atomic store only if its locks survive cache clearing.
+   Test two processes contending for one lock and two servers when claiming cross-server reach.
+5. Install the package in a clean application and select it with `CACHE_STORE`.
+   Exercise startup with missing credentials, an unavailable server and a healthy database.
+   Switch to `array` and verify startup without the new service.
+   Test expiration, cancellation, concurrent increments, ownership and isolation with the real backend.
+   Run the [package author example](../tests/PackageAuthor/ExamplePackage.cs) against the dialect.
+
 
 Use `Larasharp.Framework.Foundation.Isolation` for asynchronous scope changes.
 Dispose the value returned by `IsolationFlow.Enter(scope)` in the flow that entered it, in reverse order of entry.

@@ -122,10 +122,9 @@ hashManager.Extend("custom", new CustomHasher());
 var customHash = hashManager.Driver("custom").Make("secret");
 ```
 
-> Breaking change: `BcryptHasher` moved to `Larasharp.Hashing.Bcrypt`, and `Argon2IHasher` and `Argon2IdHasher` moved to `Larasharp.Hashing.Argon2`.
-> The format of the hashes did not change.
-> The constructor `HashManager(HashingOptions?)` is gone: pass the name of the default driver and the drivers, or a service provider.
-> Hashers are no longer services under their own type: use `IHashManager.Driver(name)` or the keyed `IHasher` service.
+> `BcryptHasher` belongs to `Larasharp.Hashing.Bcrypt`, and `Argon2IHasher` and `Argon2IdHasher` belong to `Larasharp.Hashing.Argon2`.
+
+> Resolve hashers through `IHashManager.Driver(name)` or the keyed `IHasher` service.
 > Driver names are case-sensitive.
 > `Info` and `IsHashed` of one driver recognize only the hashes of that driver.
 > `ARGON_MEMORY`, `ARGON_TIME`, and `ARGON_THREADS` have upper limits, which also apply to stored hashes.

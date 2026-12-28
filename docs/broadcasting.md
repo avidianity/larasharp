@@ -49,10 +49,9 @@ BROADCAST_ENCRYPTION_MASTER_KEY=base64-encoded-32-byte-master-key
 Outside `local` and `testing` environments, `BROADCAST_WEBSOCKET_SECRET` and `BROADCAST_WEBSOCKET_KEY` are required whenever `BROADCAST_CONNECTION=websocket` or `MapBroadcastingWebSockets()` is mapped.
 Local and testing environments fall back to development defaults when unset.
 
-> Breaking change: `BROADCAST_WEBSOCKET_KEY` and `BROADCAST_WEBSOCKET_SECRET` no longer fall back to `REVERB_*` or `PUSHER_*`.
+> `BROADCAST_WEBSOCKET_KEY` and `BROADCAST_WEBSOCKET_SECRET` do not fall back to `REVERB_*` or `PUSHER_*`.
 > Outside `local` and `testing` environments, set both variables whenever `BROADCAST_CONNECTION=websocket` or `MapBroadcastingWebSockets()` is mapped.
 
-> Breaking change: `broadcasting.*` keys are no longer seeded into `IConfigRepository`.
 > Inject `BroadcastOptions`, `PusherBroadcastSettings`, or `RedisBroadcastOptions` instead, and customize them with `SettingsStore.Change<T>`.
 
 Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever you authorize or broadcast on `private-encrypted-*` channels.
@@ -74,11 +73,9 @@ Every driver that sends data, also `redis` and [your own](#your-own-driver), rec
 The `null`, `log` and `array` drivers send nothing, so they need the package but no master key.
 `BroadcastWebSocketHub.BroadcastAsync` refuses encrypted channels, so send their events through `IBroadcaster`.
 
-> Breaking change: `BroadcastSecretBox` and the encryption of payloads moved to `Larasharp.Broadcasting.Encryption`, and `PusherBroadcastDriver` moved to `Larasharp.Broadcasting.Pusher`.
-> The format on the wire did not change.
+> `BroadcastSecretBox` and payload encryption belong to `Larasharp.Broadcasting.Encryption`, and `PusherBroadcastDriver` belongs to `Larasharp.Broadcasting.Pusher`.
 
-> Breaking change: `private-encrypted-*` channels now use Pusher-compatible SHA-256 shared-secret derivation and NaCl secretbox (XSalsa20-Poly1305 with a 24-byte nonce) instead of HKDF-SHA256 and AES-256-GCM.
-> Any custom non-Echo consumer that previously decrypted Larasharp's AES-256-GCM format must migrate to NaCl secretbox (`tweetnacl` / `libsodium`).
+> `private-encrypted-*` channels use Pusher-compatible SHA-256 shared-secret derivation and NaCl secretbox (XSalsa20-Poly1305 with a 24-byte nonce).
 
 For Pusher or Reverb:
 
@@ -128,8 +125,8 @@ Send `data` unchanged: Laravel Echo and pusher-js decrypt it with the `shared_se
 This driver returns an empty `auth` value, so your server cannot verify a subscription with it.
 Your server must check itself who may subscribe to private and presence channels.
 
-> Breaking change: the `redis` driver publishes encrypted `data` on `private-encrypted-*` channels.
-> A server that read the plain payload of these channels must now forward it unchanged, or decrypt it with `BroadcastEncrypter.Decrypt`.
+> The `redis` driver publishes encrypted `data` on `private-encrypted-*` channels.
+> Forward the encrypted payload unchanged, or decrypt it with `BroadcastEncrypter.Decrypt`.
 
 ## Defining Broadcastable Events
 
@@ -241,7 +238,6 @@ internal static void Map(WebApplication app)
 `MapBroadcastingWebSockets()` exposes the built-in Pusher-protocol WebSocket server at `BROADCAST_WEBSOCKET_PATH` (default `/app/{key}`).
 
 The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher:subscription_error` for server-side subscription rejections, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels (with server-supplied `user_id` on presence whispers), `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, `MaxPresenceMembers` (`BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS`, default `1000`, `0` for unlimited) enforcement, Pusher 4xxx close codes (`4001` unknown app key, `4003` closed or deleted tenant, `4007` unsupported protocol version, `4100` outbound queue overflow or failed presence snapshot, `4101` paused tenant, `4200` server shutdown, `4201` pong timeout, `4301` payload too large), and idle connection timeout checks with server-initiated `pusher:ping` frames.
-Connections supplying an unsupported `protocol` query parameter now receive close code `4007`, whereas Larasharp `0.4.0` accepted any value.
 Each client outbound queue enforces a limit of `256` ordinary events, a separate limit of `8192` protected frames (`pusher_internal:subscription_succeeded`, `pusher_internal:member_added`, `pusher_internal:member_removed`, and replies to client messages such as `pusher:pong`, `pusher:error`, and `pusher:subscription_error`), and a `4 MB` total UTF-8 byte budget across all queued and currently sending frames, preserving enqueue order across all frames.
 Presence `pusher_internal:subscription_succeeded` snapshots are queued as small per-channel markers and built when dequeued so they retain no queued memory and do not count against the `4 MB` byte budget, while still counting toward the `8192` protected frame limit; a single non-snapshot frame larger than `4 MB` is still allowed when nothing else is queued or being sent.
 Duplicate `pusher_internal:subscription_succeeded` frames for an unchanged subscription on the same channel are skipped while one is already queued for that connection, and pending presence snapshots for channels the client has already unsubscribed from are skipped.
@@ -486,9 +482,7 @@ Each extra driver costs only its own network calls.
 A call of `IBroadcaster.BroadcastAsync` for each connection serializes and encrypts the event again each time.
 When the second driver fails, the first one has already sent the event, and a retry of the queued job sends it again.
 
-> Breaking change: `IBroadcastDriver.BroadcastAsync` receives a `BroadcastMessage` instead of the channels and the plain payload.
-> `BroadcastDelivery.Prepare` is gone, because `IBroadcaster` prepares every event.
-> The constructors of the drivers no longer take an `IBroadcastEncrypter`.
+> `IBroadcastDriver.BroadcastAsync` receives a `BroadcastMessage`.
 
 ## Testing with BroadcastFake
 
@@ -514,7 +508,7 @@ The `array` driver records the same in `Sent` when it is the connection of the e
 When your own driver passes an event with an encrypted channel on to it, `PlainPayload` throws an `InvalidOperationException`, and `Deliveries` holds the encrypted data.
 Without this rule, any driver could read the plain payload through an `array` driver.
 
-> Breaking change: `BroadcastRecord.Payload` is now `BroadcastRecord.PlainPayload`.
+> Read the original payload from `BroadcastRecord.PlainPayload`.
 
 ## NativeAOT
 

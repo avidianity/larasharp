@@ -30,6 +30,18 @@ flowchart TD
     Worker --> Drivers
 ```
 
+## Package dependencies
+
+Use the [package directory](modules.md#package-directory) to check direct dependencies.
+Keep references acyclic.
+Core packages expose contracts and never select a concrete external driver by referencing its project.
+Bootstrap composes core services and loads optional providers from the application.
+A driver references its subsystem and the contracts or client library it implements.
+Database cache and queue packages depend on Database, leaving the choice of SQL driver to the host.
+Cells requires PostgreSQL.
+Keep compiler generators separate from runtime references and application code outside framework projects.
+Check changes against the [architecture rules](../tests/Architecture/Boundaries/README.md).
+
 ## Registering an extension
 
 Run `dotnet run --project app -- make:provider Payments` and rebuild.

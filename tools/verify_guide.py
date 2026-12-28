@@ -181,6 +181,7 @@ def verify_tenancy_guide(app_dir, version, env):
         sys.exit(f"The scheduled task of the guide must run in both tenants, got: {tested!r}")
     del env["ASPNETCORE_ENVIRONMENT"]
     run("dotnet", "run", "--project", "tests")
+    verify_sql_registration(app_dir, run, version)
     print("The code of docs/tenancy.md builds and runs in a new application.")
 
 
@@ -280,3 +281,28 @@ def run_cells(app_dir, version, env, steps):
     refused = run_console(app_dir, env | cell, "tenant:run", "acme", "about")
     require(refused.returncode != 0 and "There is no cell 'cell-a'." in refused.stdout + refused.stderr,
             f"A cell that does not exist must be refused, got: {refused.stdout}{refused.stderr}")
+
+
+def verify_sql_registration(app_dir, run, version):
+    """Compile the package author's registration code against installed packages."""
+    guide = (ROOT / "docs/modules.md").read_text(encoding="utf-8")
+    section = guide.split("### SQL resources", 1)[1].split("\n## ", 1)[0]
+    sample, = [code for language, code in BLOCK.findall(section) if language == "csharp"]
+    run("dotnet", "add", "app", "package", "Larasharp.Queue.Database", "--version", version)
+    source = app_dir / "app/SqlRegistration.cs"
+    source.write_text("""using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue;
+using Microsoft.Extensions.DependencyInjection;
+
+internal sealed class SqlRegistration
+{
+    internal void Register(IServiceCollection services)
+    {
+""" + sample + """
+    }
+}
+""", encoding="utf-8")
+    try:
+        run("dotnet", "build", "app")
+    finally:
+        source.unlink()

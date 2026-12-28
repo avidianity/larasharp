@@ -100,12 +100,12 @@ Use `settings.Change<StorageOptions>` to override these settings before startup.
 Use `AzureStorageOptions` for the connection and container when you install `Larasharp.Filesystem.Azure`.
 Only the selected Azure disk requires both values.
 Run `config:show filesystem` for both sections or `config:show filesystem.azure` for Azure alone.
-The repository keeps the original environment keys and no longer adds `filesystem.*`, `filesystems.*` or `services.azure.storage_container` aliases.
+The repository keeps the original environment keys without adding `filesystem.*`, `filesystems.*` or `services.azure.storage_container` aliases.
 
 Read `CacheOptions.Store`, `QueueOptions.Connection` and `RedisOptions.Connection` from their respective packages.
 Pass `settings` to `CacheConfig.Configure` and `QueueConfig.Configure`.
 Use `settings.Change<CacheOptions>((cache, _) => cache with { Store = "array" })` to select a store in code.
-The repository no longer seeds `cache.*` or `queue.*` aliases.
+The repository does not seed `cache.*` or `queue.*` aliases.
 Run `config:show redis` to inspect the masked connection.
 
 Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
@@ -115,7 +115,6 @@ At startup the host checks the settings registered for injection, including repl
 Use `env.SecretList` for comma-separated secrets such as previous signing keys.
 The other subsystems still have a property on the `config` object.
 
-> Breaking change: `broadcasting.*`, `cookies.*`, `database.*`, `hashing.*`, `logging.*`, `rate_limits.per_minute`, `telemetry.enabled`, and `services.slack.webhook_url` are no longer seeded into `IConfigRepository`.
 > Inject the package settings records instead (`DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `CookieDefaultsOptions`, `RateLimitOptions`, `HashingOptions`, `BcryptOptions`, `ArgonOptions`, `LogOptions`, `TelemetryOptions`, `NotificationSettings`).
 
 ## Encrypted environment files

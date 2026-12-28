@@ -30,7 +30,7 @@ The database queue reads `DB_QUEUE`, `DB_QUEUE_RETRY_AFTER` and `DB_QUEUE_AFTER_
 The Redis queue reads `REDIS_QUEUE`, `REDIS_QUEUE_RETRY_AFTER` and `REDIS_QUEUE_AFTER_COMMIT`.
 Both default to queue `default`, a reservation of 90 seconds and immediate dispatch.
 Use a positive whole number of seconds and `true` or `false` for dispatch after commit.
-Queue drivers no longer read `queue.connections.*` repository overrides.
+Queue drivers ignore `queue.connections.*` repository overrides.
 Change `DatabaseQueueOptions.Defaults` or `RedisQueueOptions.Defaults` through `settings.Change` before startup.
 
 ```csharp
