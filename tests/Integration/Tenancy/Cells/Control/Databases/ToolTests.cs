@@ -94,9 +94,9 @@ public sealed class ToolTests(CopyServers servers)
         var move = await FenceAsync().ConfigureAwait(false);
         var tools = await WriteToolAsync(tool, $"""
             echo "$@" > "$here/arguments"
-            echo "{tool}: error: COPY failed for table \"notes\": ERROR: wrong value: \"a private row\"" >&2
+            echo "{tool}: error: COPY failed for table \"notes\": ERROR: wrong value: \"a rowCanaryValue row\"" >&2
             echo "{tool}: error: the server said $PGPASSWORD" >&2
-            echo "CONTEXT: another private row" >&2
+            echo "CONTEXT: another rowCanaryValue row" >&2
             exit 3
             """).ConfigureAwait(false);
 
@@ -105,7 +105,7 @@ public sealed class ToolTests(CopyServers servers)
         Assert.Contains("exit code 3", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("COPY failed for table \"notes\"", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("the server said ***", refusal.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("private", refusal.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("rowCanaryValue", refusal.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(CopyServer.Password, refusal.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(CopyServer.Password, await File.ReadAllTextAsync(Path.Combine(tools, "arguments"), MoveCase.Token).ConfigureAwait(false), StringComparison.Ordinal);
         Assert.Empty(Directory.GetFileSystemEntries(servers.Dumps));
