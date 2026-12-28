@@ -12,6 +12,7 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddDriverSetting<IFilesystemDriver>("FILESYSTEM_DISK");
         services.AddSettings<StorageOptions>(static storage =>
         {
             // Never print a malformed file origin, which may contain credentials.

@@ -88,7 +88,7 @@ public static class SettingsServices
     private sealed record SettingsReader(Action<IServiceProvider> Read);
 
     /// <summary>Marks an environment setting as selecting a keyed <typeparamref name="TDriver"/> so <c>config:show</c> hides unknown values.</summary>
-    public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting, Func<TDriver, string>? instanceName = null)
+    public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting, Func<TDriver, string>? instanceName = null, bool list = false, string? fallback = null)
         where TDriver : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -102,7 +102,7 @@ public static class SettingsServices
             && registered.Name.Equals(setting, StringComparison.OrdinalIgnoreCase)))
         {
             services.AddSingleton(new DriverCatalog.Setting(setting, typeof(TDriver),
-                instanceName is null ? null : instance => instanceName((TDriver)instance)));
+                instanceName is null ? null : instance => instanceName((TDriver)instance), list, fallback));
         }
         return services;
     }

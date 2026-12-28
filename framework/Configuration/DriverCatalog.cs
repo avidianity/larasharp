@@ -27,12 +27,16 @@ internal sealed class DriverCatalog(IServiceCollection services)
             .FirstOrDefault(setting => setting is not null && setting.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (driverSetting is null)
             return value;
-        return DriverPackages.Find(driverSetting.Name, value) is not null || IsRegistered(driverSetting.DriverType, value)
+        var known = driverSetting.List
+            ? value.Split(',', StringSplitOptions.TrimEntries).All(IsKnown)
+            : IsKnown(value);
+        return known ? value : ConfigMasking.Hidden;
+
+        bool IsKnown(string candidate) => candidate == driverSetting.Fallback
+            || DriverPackages.Find(driverSetting.Name, candidate) is not null || IsRegistered(driverSetting.DriverType, candidate)
             || (driverSetting.InstanceName is { } name && services.Any(entry => !entry.IsKeyedService
-                && entry.ServiceType == driverSetting.DriverType && entry.ImplementationInstance is { } instance && name(instance) == value))
-            ? value
-            : ConfigMasking.Hidden;
+                && entry.ServiceType == driverSetting.DriverType && entry.ImplementationInstance is { } instance && name(instance) == candidate));
     }
 
-    internal sealed record Setting(string Name, Type DriverType, Func<object, string>? InstanceName);
+    internal sealed record Setting(string Name, Type DriverType, Func<object, string>? InstanceName, bool List, string? Fallback);
 }

@@ -17,6 +17,7 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(NotificationTelemetry.SourceName);
+        services.AddDriverSetting<INotificationTransport>("NOTIFICATION_TRANSPORT");
         services.AddSettings<NotificationSettings>();
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Mail, NotificationChannel.Mail);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Text, NotificationChannel.Text);

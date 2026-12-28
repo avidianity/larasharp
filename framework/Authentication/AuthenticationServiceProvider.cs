@@ -22,6 +22,7 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
 
         services.AddHttpContextAccessor();
         services.TryAddSingleton<AuthGuardRegistry>();
+        services.AddDriverSetting<IAuthGuard>("AUTH_GUARD", static guard => guard.Name, fallback: NullAuthGuard.GuardName);
         services.AddSettings<AuthOptions>();
         services.TryAddSingleton(ResolveDefaultOptions);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthGuard, NullAuthGuard>());

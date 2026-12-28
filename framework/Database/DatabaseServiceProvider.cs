@@ -32,6 +32,7 @@ public sealed class DatabaseServiceProvider : IServiceProviderModule, ICommandPr
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(DatabaseTelemetry.SourceName);
+        services.AddDriverSetting<IDatabaseDriver>("DB_CONNECTION");
         services.AddSettings<DatabaseOptions>();
         services.TryAddSingleton(CreateManager);
         services.TryAddSingleton<IDatabaseManager>(static provider => provider.GetRequiredService<DatabaseManager>());

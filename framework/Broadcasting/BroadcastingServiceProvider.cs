@@ -21,6 +21,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(BroadcastingTelemetry.SourceName);
+        services.AddDriverSetting<IBroadcastDriver>("BROADCAST_CONNECTION");
         services.AddSettings<BroadcastOptions>();
 
         services.TryAddSingleton<IBroadcastChannelRegistry, BroadcastChannelRegistry>();

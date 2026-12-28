@@ -22,6 +22,8 @@ public sealed class LoggingServiceProvider : IServiceProviderModule, ICommandPro
 
     public void Register(IServiceCollection services)
     {
+        services.AddDriverSetting<ILogDriver>("LOG_CHANNEL");
+        services.AddDriverSetting<ILogDriver>("LOG_STACK", list: true);
         services.AddSettings<LogOptions>();
         services.AddLogging(builder => builder.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning));
         services.AddSingleton(provider =>

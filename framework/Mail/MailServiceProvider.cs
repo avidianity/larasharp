@@ -15,6 +15,9 @@ public sealed class MailServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(MailTelemetry.SourceName);
+        services.AddDriverSetting<IMailTransport>("MAIL_MAILER");
+        services.AddDriverSetting<IMailTransport>("MAIL_FAILOVER_MAILERS", list: true);
+        services.AddDriverSetting<IMailTransport>("MAIL_ROUNDROBIN_MAILERS", list: true);
         services.AddSettings<MailSettings>();
         services.TryAddSingleton(provider => BuildGlobals(provider.GetRequiredService<MailSettings>()));
         services.TryAddKeyedSingleton<IMailTransport>("array", (provider, _) =>

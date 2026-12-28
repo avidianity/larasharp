@@ -15,10 +15,25 @@ namespace Larasharp.Tests.Unit.Configuration;
 
 public sealed class DriverSettingsTests
 {
+    public static TheoryData<string, string, string> Drivers => new()
+    {
+        { "cache", "CACHE_STORE", "array" },
+        { "queue", "QUEUE_CONNECTION", "sync" },
+        { "queue", "QUEUE_CONNECTION", "null" },
+        { "database", "DB_CONNECTION", "sqlite" },
+        { "mail", "MAIL_MAILER", "log" },
+        { "mail", "MAIL_FAILOVER_MAILERS", "log,array" },
+        { "mail", "MAIL_ROUNDROBIN_MAILERS", "array,log" },
+        { "logging", "LOG_CHANNEL", "stack" },
+        { "logging", "LOG_STACK", "daily,stack" },
+        { "broadcasting", "BROADCAST_CONNECTION", "null" },
+        { "filesystem", "FILESYSTEM_DISK", "local" },
+        { "notifications", "NOTIFICATION_TRANSPORT", "log" },
+        { "auth", "AUTH_GUARD", "jwt" },
+    };
+
     [Theory]
-    [InlineData("cache", "CACHE_STORE", "array")]
-    [InlineData("queue", "QUEUE_CONNECTION", "sync")]
-    [InlineData("queue", "QUEUE_CONNECTION", "null")]
+    [MemberData(nameof(Drivers))]
     public async Task ConfigShowUsesTheDriverCatalog(string section, string key, string registered)
     {
         using var fixture = new Fixture();
