@@ -27,6 +27,14 @@ public sealed class Env
     /// <summary>The keys that were read and have a value, with masked secrets.</summary>
     internal IReadOnlyDictionary<string, string> Display => display;
 
+    internal Env Copy(ConcurrentDictionary<string, byte> secrets)
+    {
+        var copy = new Env(raw, secrets);
+        foreach (var (key, value) in display)
+            copy.Remember(key, value);
+        return copy;
+    }
+
     public string String(string key, string defaultValue) => OptionalString(key) ?? defaultValue;
 
     public string? OptionalString(string key, string? defaultValue = null)

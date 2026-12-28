@@ -20,11 +20,7 @@ public sealed partial class SettingsStore
     public SettingsStore ForDisplay(string? keyPrefix, params string[] sections)
     {
         ArgumentNullException.ThrowIfNull(sections);
-        var copy = Copy();
-        copy.selectedSections = [.. sections];
-        if (!string.IsNullOrWhiteSpace(keyPrefix))
-            copy.SelectKeys(keyPrefix);
-        return copy;
+        return Copy([.. sections], keyPrefix);
     }
 
     private void SelectKeys(string filter)
@@ -96,23 +92,30 @@ public sealed partial class SettingsStore
     }
 
     /// <summary>Copies the values, so that a change to the copy does not reach this store.</summary>
-    internal SettingsStore Copy()
+    internal SettingsStore Copy() => Copy(selectedSections, null);
+
+    private SettingsStore Copy(string[]? selection, string? keyPrefix)
     {
         var copy = new SettingsStore(raw, BasePath)
         {
             FileName = FileName,
             LocalDefaults = LocalDefaults,
-            selectedSections = selectedSections,
+            selectedSections = selection,
             selectedKeys = selectedKeys,
         };
-        foreach (var key in secretKeys.Keys)
-            copy.secretKeys[key] = 0;
+        if (!string.IsNullOrWhiteSpace(keyPrefix))
+            copy.SelectKeys(keyPrefix);
         lock (gate)
         {
+            foreach (var key in secretKeys.Keys)
+                copy.secretKeys[key] = 0;
             foreach (var pair in Custom)
                 copy.Custom.Add(pair);
             foreach (var (name, entry) in sections)
-                copy.sections[name] = entry;
+            {
+                if (copy.MatchesSection(name))
+                    copy.sections[name] = entry with { Env = entry.Env.Copy(copy.secretKeys) };
+            }
         }
         return copy;
     }
@@ -171,7 +174,7 @@ public sealed partial class SettingsStore
             foreach (var (key, value) in DisplayAll().SelectMany(static read => read))
             {
                 if (merged.GetValueOrDefault(key) != ConfigMasking.Hidden)
-                    merged[key] = value;
+                    merged[key] = secretKeys.ContainsKey(key) ? ConfigMasking.Hidden : value;
             }
             return merged;
         }
@@ -181,6 +184,8 @@ public sealed partial class SettingsStore
     {
         lock (gate)
         {
+            if (selectedSections is { Length: > 0 })
+                return [.. sections.Values.Select(static entry => entry.Env.Display)];
             var hidden = secretKeys.Keys.ToDictionary(static key => key, static _ => ConfigMasking.Hidden, StringComparer.Ordinal);
             return [.. sections.Values.Select(static entry => entry.Env.Display), hidden];
         }
