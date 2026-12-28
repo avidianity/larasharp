@@ -54,8 +54,11 @@ public sealed class CacheAtomicTests
         await using var lifetime = central.ConfigureAwait(true);
         var driver = new DatabaseCache(central.Files);
         await VerifyAsync(time => new CacheAtomicStore(driver, time, "test")).ConfigureAwait(true);
+        var store = new CacheAtomicStore(driver, TimeProvider.System, "test");
+        Assert.True(await store.LockAsync("logged-check", "owner", TimeSpan.FromMinutes(1), Token).ConfigureAwait(true));
         using var query = central.Source.CreateCommand("select count(*) from framework.cache_locks where scope = 'locks::atomic:test'");
         Assert.Equal(1L, await query.ExecuteScalarAsync(Token).ConfigureAwait(true));
+        await store.UnlockAsync("logged-check", "owner", Token).ConfigureAwait(true);
     }, Token);
 
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(CacheTests.RedisEnabled), SkipType = typeof(CacheTests))]

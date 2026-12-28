@@ -13,8 +13,9 @@ public static class DriverContracts
     /// <summary>Verifies an <see cref="ICacheDriver"/> implementation against the framework cache contract.</summary>
     public static Task VerifyCacheDriverAsync(
         Func<ICacheDriver> createDriver,
+        Func<TimeSpan, Task>? advanceTime = null,
         CancellationToken cancellationToken = default) =>
-        CacheDriverContract.VerifyAsync(createDriver, cancellationToken);
+        CacheDriverContract.VerifyAsync(createDriver, advanceTime, cancellationToken);
 
     /// <summary>Verifies an <see cref="IAtomicStore"/> implementation against the framework lock and counter contract.</summary>
     public static Task VerifyAtomicStoreAsync(

@@ -43,7 +43,7 @@ public static class ExamplePackage
         var cacheDriver = new ExampleCache(new DatabaseCache(files));
         var queueDriver = new ExampleQueue(new DatabaseQueueDriver(files, manager));
         await DriverContracts.VerifyDatabaseDriverAsync(manager.CentralConnection, token).ConfigureAwait(false);
-        await DriverContracts.VerifyCacheDriverAsync(() => cacheDriver, token).ConfigureAwait(false);
+        await DriverContracts.VerifyCacheDriverAsync(() => cacheDriver, cancellationToken: token).ConfigureAwait(false);
         await DriverContracts.VerifyAtomicStoreAsync(time => new DatabaseAtomicStore(files, manager, time), cancellationToken: token).ConfigureAwait(false);
         await DriverContracts.VerifyNotificationStoreAsync(() => new DatabaseNotificationStore(files, manager), token).ConfigureAwait(false);
         await DriverContracts.VerifyQueueDriverAsync(

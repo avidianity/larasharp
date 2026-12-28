@@ -69,6 +69,20 @@ public sealed class DatabaseChannelStoreTests
     }
 
     [Fact]
+    public async Task MemoryStoreTruncatesTimestampsToMicrosecondsLikeDatabaseStores()
+    {
+        var store = new MemoryNotificationStore();
+        var lowerId = Ulid.Parse("01jfb000000000000000000010", CultureInfo.InvariantCulture);
+        var higherId = Ulid.Parse("01jfb000000000000000000020", CultureInfo.InvariantCulture);
+        await store.SaveAsync(new StoredNotification(higherId, "user", "42", "alert", """{"n":1}""", Now), Token);
+        await store.SaveAsync(new StoredNotification(lowerId, "user", "42", "alert", """{"n":2}""", Now.AddTicks(1)), Token);
+
+        var list = await store.ListAsync("user", "42", unreadOnly: false, Token);
+        Assert.Equal([higherId, lowerId], list.Select(static n => n.Id));
+        Assert.Equal(Now, list[1].CreatedAt);
+    }
+
+    [Fact]
     public void RecipientTypeUsesAttributeOrRegisteredTypeNameWithStableDefault()
     {
         Assert.Equal(Recipient.DefaultType, new Recipient("1").Type);

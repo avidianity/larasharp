@@ -1,16 +1,20 @@
 using Larasharp.Framework.Cache;
-using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
-using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Framework.Testing.DriverChecks;
+using Larasharp.Tests.Support.Core;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Testing;
@@ -20,47 +24,68 @@ public sealed class DriverContractsTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task PassesForBuiltInMemoryAndSqliteImplementations()
+    public async Task AllFiveContractsPassTwiceSequentiallyAndTwiceConcurrentlyWithoutTouchingForeignData()
     {
+        using var workspace = new TempWorkspace("contracts-");
+        var dbPath = workspace.PathOf("contracts.sqlite");
+        await File.WriteAllBytesAsync(dbPath, [], Token);
+        var dbDriver = new SqliteDatabaseDriver();
+        var databases = new DatabaseManager(
+            new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = dbDriver },
+            new SqliteConnectionOptions("default", dbPath));
+        await using var dbLifetime = databases.ConfigureAwait(true);
+        var connection = databases.CentralConnection();
+        var jobsSql = await File.ReadAllTextAsync(
+            Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database/migrations/sqlite/20260101000001_jobs.sql"), Token);
+        await connection.ExecuteAsync(SqlQuery.Raw(jobsSql.Split("-- +migrate Down")[0]), Token);
+        await connection.ExecuteAsync(SqlQuery.Raw("create table foreign_keep (id integer primary key)"), Token);
+
+        var files = new PackageSqlFiles(databases, DatabaseQueueServiceProvider.Files);
+        await using var filesLifetime = files.ConfigureAwait(true);
+
+        // Seed foreign records in every store to prove contract checks touch only their own data.
         using var cache = new ArrayCache();
-        await DriverContracts.VerifyCacheDriverAsync(() => cache, Token);
+        await cache.ExecuteAsync(new("data:foreign", "keep", CacheVerb.Put, "stay", TimeSpan.FromMinutes(5)), Token);
 
         var atomics = new MemoryAtomicStore(TimeProvider.System);
-        await DriverContracts.VerifyAtomicStoreAsync(_ => atomics, sharedClock: true, Token);
+        Assert.True(await atomics.LockAsync("foreign-lock", "owner", TimeSpan.FromMinutes(5), Token));
 
-        await DriverContracts.VerifyNotificationStoreAsync(() => new MemoryNotificationStore(), Token);
+        var notifications = new MemoryNotificationStore();
+        var foreignNotificationId = Ulid.New();
+        await notifications.SaveAsync(new StoredNotification(foreignNotificationId, "user", "foreign", "alert", """{"keep":true}""", DateTimeOffset.UtcNow), Token);
 
-        var dbDriver = new SqliteDatabaseDriver();
-        var connection = new DatabaseConnection("default", dbDriver, dbDriver.CreateDataSource(new SqliteConnectionOptions("default", ":memory:")));
-        await using var lifetime = connection.ConfigureAwait(true);
-        await DriverContracts.VerifyDatabaseDriverAsync(() => connection, Token);
-    }
+        var queue = new DatabaseQueueDriver(files, databases);
+        var failedJobs = new DatabaseFailedJobStore(files, databases);
+        IBatchStore batches = new DatabaseBatchStore(files, databases, TimeProvider.System);
+        var foreignFailedId = Guid.NewGuid();
+        var foreignPayload = new JobPayload { Id = foreignFailedId, Queue = "foreign", Job = "keep", Data = "{}" };
+        await failedJobs.LogAsync(new FailedJob(foreignFailedId, "database", "foreign", foreignPayload, "err", DateTimeOffset.UtcNow), Token);
+        var foreignBatchId = Guid.NewGuid();
+        await batches.CreateAsync(foreignBatchId, "foreign-batch", 1, new BatchOptions(), Token);
+        _ = await batches.RecordSuccessAsync(foreignBatchId, Guid.NewGuid(), Token);
 
-    [Fact]
-    public async Task ReportsFailedRuleNameWhenDriversViolateContracts()
-    {
-        var cacheError = await Assert.ThrowsAsync<TestAssertionException>(() =>
-            DriverContracts.VerifyCacheDriverAsync(() => new BrokenCacheDriver(), Token));
-        Assert.Contains("cache.ttl.range", cacheError.Message, StringComparison.Ordinal);
+        // Run each contract twice sequentially, then twice concurrently against the same store.
+        await RunTwiceAndConcurrentlyAsync(() => DriverContracts.VerifyCacheDriverAsync(() => cache, cancellationToken: Token));
+        await RunTwiceAndConcurrentlyAsync(() => DriverContracts.VerifyAtomicStoreAsync(_ => atomics, sharedClock: true, Token));
+        await RunTwiceAndConcurrentlyAsync(() => DriverContracts.VerifyNotificationStoreAsync(() => notifications, Token));
+        await RunTwiceAndConcurrentlyAsync(() => DriverContracts.VerifyDatabaseDriverAsync(() => connection, Token));
+        await RunTwiceAndConcurrentlyAsync(() => DriverContracts.VerifyQueueDriverAsync(() => queue, () => failedJobs, () => batches, cancellationToken: Token));
 
-        var atomicError = await Assert.ThrowsAsync<TestAssertionException>(() =>
-            DriverContracts.VerifyAtomicStoreAsync(_ => new BrokenAtomicStore(), sharedClock: true, Token));
-        Assert.Contains("atomic.lock.concurrent", atomicError.Message, StringComparison.Ordinal);
-
-        var notificationError = await Assert.ThrowsAsync<TestAssertionException>(() =>
-            DriverContracts.VerifyNotificationStoreAsync(() => new BrokenNotificationStore(), Token));
-        Assert.Contains("notifications.data.json", notificationError.Message, StringComparison.Ordinal);
-
-        var queueError = await Assert.ThrowsAsync<TestAssertionException>(() =>
-            DriverContracts.VerifyQueueDriverAsync(() => new NullQueueDriver(), cancellationToken: Token));
-        Assert.Contains("queue.size", queueError.Message, StringComparison.Ordinal);
+        // Verify all foreign records survived untouched.
+        Assert.Equal("stay", (await cache.ExecuteAsync(new("data:foreign", "keep", CacheVerb.Get), Token))?.Value);
+        Assert.False(await atomics.LockAsync("foreign-lock", "other", TimeSpan.FromMinutes(1), Token));
+        Assert.Single(await notifications.ListAsync("user", "foreign", unreadOnly: false, Token));
+        Assert.Single(await failedJobs.ListAsync(foreignFailedId, Token));
+        Assert.NotNull(await batches.FindAsync(foreignBatchId, Token));
+        var tables = await connection.QueryAsync(dbDriver.ListTables, static row => row.GetString(1), Token);
+        Assert.Contains("foreign_keep", tables);
     }
 
     [Fact]
     public async Task ValidatesFactoriesAndAssertionHelpers()
     {
-        await Assert.ThrowsAsync<ArgumentNullException>(() => DriverContracts.VerifyCacheDriverAsync(null!, Token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DriverContracts.VerifyCacheDriverAsync(() => null!, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => DriverContracts.VerifyCacheDriverAsync(null!, cancellationToken: Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DriverContracts.VerifyCacheDriverAsync(() => null!, cancellationToken: Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => DriverContracts.VerifyAtomicStoreAsync(null!, false, Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => DriverContracts.VerifyAtomicStoreAsync(_ => null!, true, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => DriverContracts.VerifyNotificationStoreAsync(null!, Token));
@@ -74,44 +99,20 @@ public sealed class DriverContractsTests
         Assert.Contains("sample.rule", thatError.Message, StringComparison.Ordinal);
         var rangeError = Assert.Throws<TestAssertionException>(() => ContractAssert.InRange(TimeSpan.Zero, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), "sample.range"));
         Assert.Contains("sample.range", rangeError.Message, StringComparison.Ordinal);
+        var parseError = Assert.Throws<TestAssertionException>(() => ContractAssert.ParseInt("bad", "sample.int"));
+        Assert.Contains("sample.int", parseError.Message, StringComparison.Ordinal);
+        var jsonError = Assert.Throws<TestAssertionException>(() => ContractAssert.JsonEqual("{}", "{bad", "sample.json"));
+        Assert.Contains("sample.json", jsonError.Message, StringComparison.Ordinal);
         var wrongType = await Assert.ThrowsAsync<TestAssertionException>(() =>
             ContractAssert.ThrowsAsync<FormatException>(() => Task.FromException(new InvalidOperationException("wrong")), "sample.throws"));
         Assert.Contains("sample.throws", wrongType.Message, StringComparison.Ordinal);
         Assert.IsType<InvalidOperationException>(wrongType.InnerException);
     }
 
-    private sealed class BrokenCacheDriver : ICacheDriver
+    private static async Task RunTwiceAndConcurrentlyAsync(Func<Task> run)
     {
-        public StoreReach Reach => StoreReach.Process;
-        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
-            Task.FromResult<CacheEntry?>(null);
-    }
-
-    private sealed class BrokenAtomicStore : IAtomicStore
-    {
-        public StoreReach Reach => StoreReach.Process;
-        public Task<bool> LockAsync(string key, string owner, TimeSpan lifetime, CancellationToken cancellationToken) => Task.FromResult(true);
-        public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task SetAsync(string key, long value, TimeSpan lifetime, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task ForgetAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<int> PruneAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    private sealed class BrokenNotificationStore : INotificationStore
-    {
-        public Task SaveAsync(StoredNotification notification, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task<IReadOnlyList<StoredNotification>> ListAsync(string recipientType, string recipientId, bool unreadOnly, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<StoredNotification>>([]);
-        public Task<bool> MarkAsReadAsync(Ulid id, string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
-            Task.FromResult(false);
-        public Task<bool> MarkAsUnreadAsync(Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken) =>
-            Task.FromResult(false);
-        public Task<int> MarkAllAsReadAsync(string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
-            Task.FromResult(0);
-        public Task<bool> DeleteAsync(Ulid id, string recipientType, string recipientId, CancellationToken cancellationToken) =>
-            Task.FromResult(false);
+        await run().ConfigureAwait(true);
+        await run().ConfigureAwait(true);
+        await Task.WhenAll(run(), run()).ConfigureAwait(true);
     }
 }

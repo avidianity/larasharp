@@ -25,9 +25,9 @@ internal static class QueueDriverContract
         try
         {
             await VerifyOrderAndSizeAsync(driver, low, cancellationToken).ConfigureAwait(false);
-            await VerifyPriorityAndDelayAsync(driver, high, low, cancellationToken).ConfigureAwait(false);
+            await VerifyPriorityAndDelayAsync(driver, high, low, wait, cancellationToken).ConfigureAwait(false);
             await VerifyReservationExpiryAndOwnershipAsync(driver, low, wait, cancellationToken).ConfigureAwait(false);
-            await VerifyReleaseAndPostponeAsync(driver, low, cancellationToken).ConfigureAwait(false);
+            await VerifyReleaseAndPostponeAsync(driver, low, wait, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -50,10 +50,9 @@ internal static class QueueDriverContract
         await driver.PushAsync(second, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
         ContractAssert.Equal(2L, await driver.SizeAsync(queue, cancellationToken).ConfigureAwait(false), "queue.size");
 
-        var reserved = await driver.PopAsync([queue], Lease, cancellationToken).ConfigureAwait(false);
-        ContractAssert.That(reserved is not null, "queue.pop.ready", "PopAsync must return a ready job.");
-        ContractAssert.Equal(1, reserved!.Payload.Attempts, "queue.pop.attempts");
+        var reserved = await PopExpectedAsync(driver, queue, 1, "queue.pop.ready", "PopAsync must return a ready job.", cancellationToken).ConfigureAwait(false);
         ContractAssert.Equal(first.Id, reserved.Payload.Id, "queue.pop.order");
+        ContractAssert.Equal(first.Data, reserved.Payload.Data, "queue.pop.payload");
 
         await driver.DeleteAsync(reserved, cancellationToken).ConfigureAwait(false);
         ContractAssert.Equal(1L, await driver.SizeAsync(queue, cancellationToken).ConfigureAwait(false), "queue.delete");
@@ -62,42 +61,50 @@ internal static class QueueDriverContract
         ContractAssert.Equal(0L, await driver.SizeAsync(queue, cancellationToken).ConfigureAwait(false), "queue.clear");
     }
 
-    private static async Task VerifyPriorityAndDelayAsync(IQueueDriver driver, string high, string low, CancellationToken cancellationToken)
+    private static async Task VerifyPriorityAndDelayAsync(
+        IQueueDriver driver, string high, string low, Func<TimeSpan, Task> wait, CancellationToken cancellationToken)
     {
         var delayed = new JobPayload { Id = Guid.NewGuid(), Queue = high, Job = "contract.later", Data = "{}" };
         var lowJob = new JobPayload { Id = Guid.NewGuid(), Queue = low, Job = "contract.low", Data = "{}" };
         var highJob = new JobPayload { Id = Guid.NewGuid(), Queue = high, Job = "contract.high", Data = "{}" };
 
-        await driver.PushAsync(delayed, TimeSpan.FromSeconds(4), cancellationToken).ConfigureAwait(false);
+        var shortDelay = TimeSpan.FromMilliseconds(120);
+        await driver.PushAsync(delayed, shortDelay, cancellationToken).ConfigureAwait(false);
         await driver.PushAsync(lowJob, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
         await driver.PushAsync(highJob, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
 
-        var first = await driver.PopAsync([high, low], Lease, cancellationToken).ConfigureAwait(false);
-        ContractAssert.That(first is not null, "queue.priority", "High-priority job must be popped first.");
-        ContractAssert.Equal(highJob.Id, first!.Payload.Id, "queue.priority");
-        await driver.DeleteAsync(first, cancellationToken).ConfigureAwait(false);
-
-        var second = await driver.PopAsync([high, low], Lease, cancellationToken).ConfigureAwait(false);
-        ContractAssert.That(second is not null, "queue.priority", "Lower-priority job must be popped after higher-priority queue empties.");
-        ContractAssert.Equal(lowJob.Id, second!.Payload.Id, "queue.priority");
-        await driver.DeleteAsync(second, cancellationToken).ConfigureAwait(false);
+        await PopAndDeleteAsync(driver, [high, low], highJob.Id, "queue.priority", "High-priority job must be popped first.", cancellationToken).ConfigureAwait(false);
+        await PopAndDeleteAsync(driver, [high, low], lowJob.Id, "queue.priority", "Lower-priority job must be popped after higher-priority queue empties.", cancellationToken).ConfigureAwait(false);
 
         ContractAssert.That(await driver.PopAsync([high, low], Lease, cancellationToken).ConfigureAwait(false) is null,
             "queue.delay", "Delayed job must not be popped before its delay elapses.");
-        await driver.ClearAsync(high, cancellationToken).ConfigureAwait(false);
+
+        await wait(TimeSpan.FromMilliseconds(180)).ConfigureAwait(false);
+        await PopAndDeleteAsync(driver, [high, low], delayed.Id, "queue.delay.ready", "Delayed job must be popped once its delay elapses.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task PopAndDeleteAsync(
+        IQueueDriver driver, IReadOnlyList<string> queues, Guid expectedId, string rule, string detail, CancellationToken cancellationToken)
+    {
+        var job = await driver.PopAsync(queues, Lease, cancellationToken).ConfigureAwait(false);
+        ContractAssert.That(job is not null, rule, detail);
+        ContractAssert.Equal(expectedId, job!.Payload.Id, rule);
+        await driver.DeleteAsync(job, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task VerifyReservationExpiryAndOwnershipAsync(
         IQueueDriver driver, string queue, Func<TimeSpan, Task> wait, CancellationToken cancellationToken)
     {
-        var payload = new JobPayload { Id = Guid.NewGuid(), Queue = queue, Job = "contract.lease", Data = "{}" };
-        await driver.PushAsync(payload, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        var payload = await PushAsync(driver, queue, "contract.lease", "{}", TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        _ = payload;
 
-        var shortLease = TimeSpan.FromMilliseconds(80);
+        var shortLease = TimeSpan.FromMilliseconds(120);
         var first = await driver.PopAsync([queue], shortLease, cancellationToken).ConfigureAwait(false);
         ContractAssert.That(first is not null, "queue.lease.claim", "Ready job must be claimable.");
+        ContractAssert.That(await driver.PopAsync([queue], shortLease, cancellationToken).ConfigureAwait(false) is null,
+            "queue.lease.exclusive", "A reserved job must not be claimed again before its lease expires.");
 
-        await wait(TimeSpan.FromMilliseconds(120)).ConfigureAwait(false);
+        await wait(TimeSpan.FromMilliseconds(180)).ConfigureAwait(false);
         var next = await driver.PopAsync([queue], shortLease, cancellationToken).ConfigureAwait(false);
         ContractAssert.That(next is not null, "queue.lease.reclaim", "Expired reservation must be reclaimable.");
         ContractAssert.Equal(2, next!.Payload.Attempts, "queue.lease.attempts");
@@ -109,22 +116,35 @@ internal static class QueueDriverContract
         ContractAssert.Equal(0L, await driver.SizeAsync(queue, cancellationToken).ConfigureAwait(false), "queue.delete_owned.current");
     }
 
-    private static async Task VerifyReleaseAndPostponeAsync(IQueueDriver driver, string queue, CancellationToken cancellationToken)
+    private static async Task VerifyReleaseAndPostponeAsync(
+        IQueueDriver driver, string queue, Func<TimeSpan, Task> wait, CancellationToken cancellationToken)
     {
-        var payload = new JobPayload { Id = Guid.NewGuid(), Queue = queue, Job = "contract.postpone", Data = """{"note":"\"attempts\":7"}""" };
-        await driver.PushAsync(payload, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        var payload = await PushAsync(driver, queue, "contract.postpone", """{"note":"\"attempts\":7"}""", TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
 
         var reserved = await PopExpectedAsync(driver, queue, 1, "queue.postpone", "Ready job must be claimable before postpone.", cancellationToken).ConfigureAwait(false);
+        await driver.PostponeAsync(reserved, TimeSpan.FromMilliseconds(120), cancellationToken).ConfigureAwait(false);
         await driver.PostponeAsync(reserved, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-        await driver.PostponeAsync(reserved, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        ContractAssert.That(await driver.PopAsync([queue], Lease, cancellationToken).ConfigureAwait(false) is null,
+            "queue.postpone.delay", "Postponed job with a delay must not be popped immediately.");
 
+        await wait(TimeSpan.FromMilliseconds(180)).ConfigureAwait(false);
         var again = await PopExpectedAsync(driver, queue, 1, "queue.postpone.attempts", "Postponed job must return to the queue.", cancellationToken).ConfigureAwait(false);
-        await driver.ReleaseAsync(again, TimeSpan.FromSeconds(4), cancellationToken).ConfigureAwait(false);
+        ContractAssert.Equal(payload.Data, again.Payload.Data, "queue.postpone.payload");
+
+        await driver.ReleaseAsync(again, TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         ContractAssert.That(await driver.PopAsync([queue], Lease, cancellationToken).ConfigureAwait(false) is null,
             "queue.release.delay", "Released job with a delay must not be popped immediately.");
         ContractAssert.Equal(1L, await driver.SizeAsync(queue, cancellationToken).ConfigureAwait(false), "queue.release.delay");
 
         await driver.ClearAsync(queue, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<JobPayload> PushAsync(
+        IQueueDriver driver, string queue, string job, string data, TimeSpan delay, CancellationToken cancellationToken)
+    {
+        var payload = new JobPayload { Id = Guid.NewGuid(), Queue = queue, Job = job, Data = data };
+        await driver.PushAsync(payload, delay, cancellationToken).ConfigureAwait(false);
+        return payload;
     }
 
     private static async Task<ReservedJob> PopExpectedAsync(
@@ -142,19 +162,30 @@ internal static class QueueDriverContract
         var payload = new JobPayload { Id = Guid.NewGuid(), Queue = "default", Job = "contract.failed", Data = """{"x":1}""" };
         var failed = new FailedJob(payload.Id, "contract", "default", payload, "boom", DateTimeOffset.UtcNow);
 
-        await store.LogAsync(failed, cancellationToken).ConfigureAwait(false);
-        var byId = await store.ListAsync(failed.Id, cancellationToken).ConfigureAwait(false);
-        ContractAssert.Equal(1, byId.Count, "queue.failed.log");
-        ContractAssert.Equal(failed.Id, byId[0].Id, "queue.failed.log");
+        try
+        {
+            await store.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+            var byId = await store.ListAsync(failed.Id, cancellationToken).ConfigureAwait(false);
+            ContractAssert.Equal(1, byId.Count, "queue.failed.log");
+            ContractAssert.Equal(failed.Id, byId[0].Id, "queue.failed.log");
 
-        ContractAssert.That(await store.ForgetLoggedAsync(byId[0], cancellationToken).ConfigureAwait(false),
-            "queue.failed.forget_logged", "ForgetLoggedAsync must remove the exact logged entry.");
-        ContractAssert.That(!await store.ForgetLoggedAsync(byId[0], cancellationToken).ConfigureAwait(false),
-            "queue.failed.forget_logged.idempotent", "Repeating ForgetLoggedAsync must return false.");
+            var all = await store.ListAsync(null, cancellationToken).ConfigureAwait(false);
+            ContractAssert.That(all.Any(item => item.Id == failed.Id),
+                "queue.failed.list_all", "ListAsync(null) must include logged failed jobs.");
 
-        await store.LogAsync(failed, cancellationToken).ConfigureAwait(false);
-        ContractAssert.Equal(1, await store.ForgetAsync(failed.Id, cancellationToken).ConfigureAwait(false), "queue.failed.forget");
-        ContractAssert.Equal(0, (await store.ListAsync(failed.Id, cancellationToken).ConfigureAwait(false)).Count, "queue.failed.forget");
+            ContractAssert.That(await store.ForgetLoggedAsync(byId[0], cancellationToken).ConfigureAwait(false),
+                "queue.failed.forget_logged", "ForgetLoggedAsync must remove the exact logged entry.");
+            ContractAssert.That(!await store.ForgetLoggedAsync(byId[0], cancellationToken).ConfigureAwait(false),
+                "queue.failed.forget_logged.idempotent", "Repeating ForgetLoggedAsync must return false.");
+
+            await store.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+            ContractAssert.Equal(1, await store.ForgetAsync(failed.Id, cancellationToken).ConfigureAwait(false), "queue.failed.forget");
+            ContractAssert.Equal(0, (await store.ListAsync(failed.Id, cancellationToken).ConfigureAwait(false)).Count, "queue.failed.forget");
+        }
+        finally
+        {
+            _ = await store.ForgetAsync(failed.Id, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task VerifyBatchesAsync(Func<IBatchStore> createBatches, CancellationToken cancellationToken)
@@ -189,7 +220,5 @@ internal static class QueueDriverContract
         await store.CancelAsync(cancelId, cancellationToken).ConfigureAwait(false);
         var cancelled = await store.FindAsync(cancelId, cancellationToken).ConfigureAwait(false);
         ContractAssert.That(cancelled?.CancelledAt is not null, "queue.batches.cancel", "Cancelled batch must set CancelledAt.");
-
-        _ = await store.PruneAsync(DateTimeOffset.UtcNow.AddDays(1), cancellationToken).ConfigureAwait(false);
     }
 }

@@ -54,16 +54,17 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         ArgumentNullException.ThrowIfNull(notification);
         notification.Validate();
         cancellationToken.ThrowIfCancellationRequested();
+        var normalized = notification.NormalizeTimestamps();
         return RunAsync(sql => sql.ExecuteAsync(
             "save",
             cancellationToken,
-            ("id", notification.Id),
-            ("recipient_type", notification.RecipientType),
-            ("recipient_id", notification.RecipientId),
-            ("type", notification.Type),
-            ("data", notification.Data),
-            ("created_at", notification.CreatedAt),
-            ("read_at", notification.ReadAt)));
+            ("id", normalized.Id),
+            ("recipient_type", normalized.RecipientType),
+            ("recipient_id", normalized.RecipientId),
+            ("type", normalized.Type),
+            ("data", normalized.Data),
+            ("created_at", normalized.CreatedAt),
+            ("read_at", normalized.ReadAt)));
     }
 
     /// <inheritdoc />
@@ -95,7 +96,7 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
             ("id", id),
             ("recipient_type", recipientType),
             ("recipient_id", recipientId),
-            ("read_at", readAt))).ConfigureAwait(false) > 0;
+            ("read_at", StoredNotification.TruncateToMicroseconds(readAt)))).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
@@ -115,7 +116,7 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
             cancellationToken,
             ("recipient_type", recipientType),
             ("recipient_id", recipientId),
-            ("read_at", readAt)));
+            ("read_at", StoredNotification.TruncateToMicroseconds(readAt))));
     }
 
     /// <inheritdoc />

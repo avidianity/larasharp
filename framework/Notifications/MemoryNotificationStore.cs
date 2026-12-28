@@ -20,12 +20,13 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
         ArgumentNullException.ThrowIfNull(notification);
         notification.Validate();
         cancellationToken.ThrowIfCancellationRequested();
+        var normalized = notification.NormalizeTimestamps();
         var scope = isolation?.Current;
         lock (gate)
         {
-            if (items.Any(item => item.Scope == scope && item.Notification.Id == notification.Id))
+            if (items.Any(item => item.Scope == scope && item.Notification.Id == normalized.Id))
                 return Task.CompletedTask;
-            items.Add((scope, notification));
+            items.Add((scope, normalized));
         }
         return Task.CompletedTask;
     }
@@ -54,7 +55,7 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
     /// <inheritdoc />
     public Task<bool> MarkAsReadAsync(
         Ulid id, string recipientType, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
-        UpdateReadStateAsync(id, recipientType, recipientId, readAt, cancellationToken);
+        UpdateReadStateAsync(id, recipientType, recipientId, StoredNotification.TruncateToMicroseconds(readAt), cancellationToken);
 
     /// <inheritdoc />
     public Task<bool> MarkAsUnreadAsync(
@@ -68,6 +69,7 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientType);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
+        var normalizedReadAt = StoredNotification.TruncateToMicroseconds(readAt);
         lock (gate)
         {
             var updated = 0;
@@ -76,7 +78,7 @@ public sealed class MemoryNotificationStore(IIsolationScope? isolation = null) :
                 var (scope, notification) = items[index];
                 if (!IsOf(recipientType, recipientId, items[index]) || notification.ReadAt is not null)
                     continue;
-                items[index] = (scope, notification with { ReadAt = readAt });
+                items[index] = (scope, notification with { ReadAt = normalizedReadAt });
                 updated++;
             }
             return Task.FromResult(updated);

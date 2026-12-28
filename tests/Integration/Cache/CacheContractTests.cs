@@ -186,5 +186,5 @@ public sealed class CacheContractTests
     }
 
     private static Task VerifyAsync(ICacheDriver driver) =>
-        DriverContracts.VerifyCacheDriverAsync(() => driver, Token);
+        DriverContracts.VerifyCacheDriverAsync(() => driver, cancellationToken: Token);
 }

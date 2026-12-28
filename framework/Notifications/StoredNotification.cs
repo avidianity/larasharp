@@ -13,6 +13,17 @@ public sealed record StoredNotification(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReadAt = null)
 {
+    /// <summary>Truncates a timestamp to whole microseconds so memory and database stores agree on ordering.</summary>
+    public static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value) =>
+        new(value.Ticks - (value.Ticks % TimeSpan.TicksPerMicrosecond), value.Offset);
+
+    /// <summary>Returns a copy with <see cref="CreatedAt"/> and <see cref="ReadAt"/> truncated to whole microseconds.</summary>
+    public StoredNotification NormalizeTimestamps() => this with
+    {
+        CreatedAt = TruncateToMicroseconds(CreatedAt),
+        ReadAt = ReadAt is { } readAt ? TruncateToMicroseconds(readAt) : null,
+    };
+
     /// <summary>Validates recipient fields, notification type, and JSON payload.</summary>
     public void Validate()
     {

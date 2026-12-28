@@ -296,7 +296,9 @@ The default is `log` even with `MAIL_MAILER=array`.
 Register an `INotificationStore` before using the database channel.
 It throws when the store is missing.
 `StoredNotification`, `Delivery.Id`, `SendNotificationJob.NotificationId`, and `INotificationStore` now use lowercase `Ulid` identifiers, require `recipient_type` alongside `recipient_id`, and store JSON payloads (`jsonb` on PostgreSQL).
+Finish all waiting notification jobs that carry legacy `Guid` IDs before upgrading.
 Mark recipient classes with `[RecipientType("...")]` for a stable name across renames, or use `Recipient.For<T>(id)` and `Recipient.TypeOf<T>()` (falling back to `JobRegistry.NameOf(type)`, with `Recipient.DefaultType` as the default).
+Existing notifications stored for a recipient without a type stay under `Recipient.DefaultType` if the application later declares a recipient type; migrate or query both types if you need historical rows.
 Preserve `Delivery.Id` and `SendNotificationJob.NotificationId` across retries.
 The memory store ignores repeated IDs and orders notifications by time and ID.
 

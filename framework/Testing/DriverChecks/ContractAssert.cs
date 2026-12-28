@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace Larasharp.Framework.Testing.DriverChecks;
 
 internal static class ContractAssert
@@ -18,6 +22,26 @@ internal static class ContractAssert
     {
         if (value < low || value > high)
             throw new TestAssertionException($"Contract rule '{rule}' failed: value {value} is outside [{low}, {high}].");
+    }
+
+    public static int ParseInt(string? value, string rule) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : throw new TestAssertionException($"Contract rule '{rule}' failed: expected integer value, got '{value}'.");
+
+    public static void JsonEqual(string expectedJson, string? actualJson, string rule)
+    {
+        if (actualJson is null)
+            throw new TestAssertionException($"Contract rule '{rule}' failed: expected JSON '{expectedJson}', got null.");
+        try
+        {
+            if (!JsonNode.DeepEquals(JsonNode.Parse(expectedJson), JsonNode.Parse(actualJson)))
+                throw new TestAssertionException($"Contract rule '{rule}' failed: expected JSON '{expectedJson}', got '{actualJson}'.");
+        }
+        catch (JsonException error)
+        {
+            throw new TestAssertionException($"Contract rule '{rule}' failed: malformed JSON '{actualJson}'.", error);
+        }
     }
 
     public static async Task<TException> ThrowsAsync<TException>(Func<Task> action, string rule)
