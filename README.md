@@ -7,6 +7,8 @@ Start locally without a database.
 Install the driver packages you need and select them in your configuration.
 Every scaffolded application comes with strict analyzers, OpenAPI contract checks and a Laravel-style command line for generating modules, controllers and jobs.
 
+See the [upgrade guide](docs/upgrade.md) before upgrading a 0.4.0 application.
+
 ## Create an application
 
 Install the .NET 11 SDK version selected in [global.json](global.json).
