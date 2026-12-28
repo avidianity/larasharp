@@ -45,10 +45,10 @@ internal static class PlainMembers
 
     private static bool IsStatic(MemberDeclarationSyntax member) => member.Modifiers.Any(SyntaxKind.StaticKeyword);
 
-    /// <summary>A call or a new object in the initial value is logic too. The value of another member and a collection expression are not.</summary>
+    /// <summary>Only literal initial values describe data without executing user code.</summary>
     private static bool HasLogic(PropertyDeclarationSyntax property) => property.ExpressionBody is not null
         || property.AccessorList?.Accessors.Any(static accessor => accessor.Body is not null || accessor.ExpressionBody is not null) == true
-        || property.Initializer?.DescendantNodes().Any(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax) == true;
+        || property.Initializer is { Value: not LiteralExpressionSyntax };
 
     /// <summary>A plain constructor only copies its parameters.</summary>
     private static bool IsPlain(ConstructorDeclarationSyntax constructor) =>
