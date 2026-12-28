@@ -29,6 +29,7 @@ CORE_MODULES = tuple(project.parent.name for project in PROJECTS if project.pare
 
 KNOWN_WARNING_CEILINGS = {
     "Larasharp.Authorization": 6,
+    "Larasharp.Bootstrap": 1,
     "Larasharp.Cache": 13,
     "Larasharp.Console": 4,
     "Larasharp.Context": 4,
@@ -40,7 +41,9 @@ KNOWN_WARNING_CEILINGS = {
     "Larasharp.OpenApi": 3,
     "Larasharp.Pagination": 4,
     "Larasharp.Queue": 10,
+    "Larasharp.Queue.Database": 6,
     "Larasharp.Redis": 4,
+    "Larasharp.Testing": 11,
     "Larasharp.Validation": 37,
 }
 
