@@ -73,20 +73,33 @@ public sealed class CacheTests
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public Task DatabasePruneRequiresPublishedTables() => TemplateDatabase.RunFreshAsync(
-        Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
-        async database =>
+    public Task ReachableDatabaseWithoutCacheTablesFailsCacheHealthCheck() => WithoutCacheTables(async (central, backend, token) =>
+    {
+        using var command = central.Source.CreateCommand("SELECT 1");
+        Assert.Equal(1, await command.ExecuteScalarAsync(token).ConfigureAwait(true));
+
+        var health = await backend.CheckHealthAsync(new HealthCheckContext(), token).ConfigureAwait(true);
+
+        Assert.Equal(HealthStatus.Unhealthy, health.Status);
+        Assert.Contains("framework.cache_entries", health.Description, StringComparison.Ordinal);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public Task DatabasePruneRequiresPublishedTables() => WithoutCacheTables(async (_, backend, token) =>
+    {
+        Assert.Null(await backend.ExecuteAsync(new CacheOperation("data:empty", "key", CacheVerb.Get), token).ConfigureAwait(true));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => backend.PruneAsync(token)).ConfigureAwait(true);
+        Assert.Equal("The table framework.cache_entries is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.", error.Message);
+    });
+
+    private static Task WithoutCacheTables(Func<CentralPostgres, DatabaseCache, CancellationToken, Task> test) =>
+        TemplateDatabase.RunFreshAsync(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!, async database =>
         {
             var central = new CentralPostgres(database);
-            await using (central.ConfigureAwait(true))
-            {
-                var backend = new DatabaseCache(central.Files);
-                Assert.Null(await backend.ExecuteAsync(new CacheOperation("data:empty", "key", CacheVerb.Get), TestContext.Current.CancellationToken).ConfigureAwait(true));
-                var error = await Assert.ThrowsAsync<InvalidDataException>(() => backend.PruneAsync(TestContext.Current.CancellationToken)).ConfigureAwait(true);
-                Assert.Equal("The table framework.cache_entries is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.", error.Message);
-            }
-        },
-        TestContext.Current.CancellationToken);
+            await using var lifetime = central.ConfigureAwait(true);
+            await test(central, new DatabaseCache(central.Files), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }, TestContext.Current.CancellationToken);
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]

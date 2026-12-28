@@ -117,16 +117,28 @@ Use [the database cache provider](../framework/Cache.Database/DatabaseCacheServi
 3. Mark the assembly with `PackageProvider<T>` and implement `IServiceProviderModule.Register`.
    Use `TryAddKeyedSingleton<ICacheDriver>` with the same name and resolve dependencies inside the factory.
    Embed and register the SQL described [below](#sql-resources).
-   Check connectivity and schema through the selected dependency's health check.
+   Implement `IHealthCheck` on the cache driver itself.
+   The database probe runs `SELECT 1`, which can succeed without cache tables.
+   Run the dialect's `schema` query in `CheckHealthAsync`, even after successful initialization.
+   Return an unhealthy result naming the missing table or permission and the recovery command.
+   Without a driver check, successful initialization alone can produce a healthy result.
    For a separate service, supply its own check as in [the Redis provider](../framework/Cache.Redis/RedisCacheServiceProvider.cs).
 4. Return `StoreReach.Process` for private memory, `Machine` for a local shared file or `Everywhere` for storage shared across servers.
    Advertise an atomic store only if its locks survive cache clearing.
    Test two processes contending for one lock and two servers when claiming cross-server reach.
 5. Install the package in a clean application and select it with `CACHE_STORE`.
    Exercise startup with missing credentials, an unavailable server and a healthy database.
+   On PostgreSQL, prove that `SELECT 1` succeeds before publishing the cache tables.
+   Assert that the cache check fails, then publish and apply migrations and verify recovery.
    Switch to `array` and verify startup without the new service.
    Test expiration, cancellation, concurrent increments, ownership and isolation with the real backend.
-   Run the [package author example](../tests/PackageAuthor/ExamplePackage.cs) against the dialect.
+   Adapt the [package author example](../tests/PackageAuthor/ExamplePackage.cs) in a test project that references your driver.
+   It constructs `ExampleDatabase` directly and uses SQLite storage even when you install another provider.
+   Replace that constructor with your driver and pass its test credentials to `ReadSettings`.
+   Change the [embedded resources](../tests/PackageAuthor/Larasharp.Tests.PackageAuthor.csproj) from SQLite files to your queries and migrations.
+   Replace `sample` in their logical resource names with the driver's `Name`.
+   Keep the prefixes in `Files()` aligned with those logical names.
+   Run `ExamplePackage.RunAsync` on a disposable database and verify the published migrations, tenant count, cached receipt and broadcast event.
 
 
 Use `Larasharp.Framework.Foundation.Isolation` for asynchronous scope changes.
