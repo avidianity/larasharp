@@ -6,6 +6,7 @@ Every framework subsystem emits spans and metrics using only the built-in .NET `
 
 ## Configuration
 
+Install `Larasharp.Telemetry` for traces, metrics or either log channel (`otel` and `opentelemetry`).
 Set `OTEL_ENABLED=true` to export traces and metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`.
 `TelemetryOptions` owns these settings and validates them at startup; override them in code with `SettingsStore.Change<TelemetryOptions>`.
 

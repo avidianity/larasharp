@@ -20,6 +20,8 @@ Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduc
 
 ## Typed configuration repository and nested configs
 
+Omit `WithConfig` when package defaults already cover your settings.
+For named rate limits alone, use [`WithHttp(HttpConfig.Configure)`](http.md#rate-limits).
 Use `WithConfig(settings => ...)` in `bootstrap/Application.cs` to change settings before providers register.
 For application settings, implement `ISettings<T>` on a record, register it with `services.AddSettings<T>()` and inject the record.
 Read secrets with `env.OptionalSecret` in the record's `Read` method.

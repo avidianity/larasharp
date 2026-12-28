@@ -50,7 +50,7 @@ Errors marked safe for display show only their message.
 - `daily` rotates files on the first write after UTC midnight and keeps `LOG_DAILY_DAYS` days.
 - `single` appends to one application log file.
 - `stdout` and `stderr` write JSON lines to the corresponding process streams.
-- `opentelemetry` and `otel` export logs to `OTEL_EXPORTER_OTLP_ENDPOINT` over OTLP.
+- `opentelemetry` and `otel` require `Larasharp.Telemetry` and export logs to `OTEL_EXPORTER_OTLP_ENDPOINT` over OTLP.
   Set `OTEL_ENABLED=true` to also export traces and metrics; see [telemetry](telemetry.md).
 - `slack` sends the severity and event name to a Slack incoming webhook.
   The webhook receives no context, request details or actor identifiers.

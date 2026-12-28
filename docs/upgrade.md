@@ -53,6 +53,7 @@ Keep the `Larasharp.Framework` namespace prefix in C#.
 | `Larasharp.Hashing` alone | Add `Larasharp.Hashing.Bcrypt` or `Larasharp.Hashing.Argon2` for the algorithms you use |
 | `Larasharp.Broadcasting` alone for hosted or encrypted channels | Install `Larasharp.Broadcasting.Pusher` for Pusher or Reverb and ensure `Larasharp.Broadcasting.Encryption` is available for encrypted channels |
 
+Install `Larasharp.Telemetry` for `OTEL_ENABLED=true`, `LOG_CHANNEL=otel` or `LOG_CHANNEL=opentelemetry`.
 The standard starter references `Larasharp.Authentication.Jwt` and `Larasharp.Hashing.Bcrypt` explicitly.
 For SQLite add `Larasharp.Database.Sqlite`.
 For Redis add `Larasharp.Cache.Redis`, `Larasharp.Queue.Redis` or `Larasharp.Broadcasting.Redis` for each role in use.
@@ -71,7 +72,7 @@ A package update alone does not rename your assembly.
 
 Keep the generated package list separate from application providers.
 Replace `ApplicationOptions.Load`, `ApplicationOptionsBuilder` and `ApplicationOptions` injection with a single `SettingsStore` and typed records.
-Convert each existing configuration file to accept `SettingsStore` and call it from `WithConfig`.
+Convert configuration files that override package settings to accept `SettingsStore` and call them from `WithConfig`.
 Move custom `ServicesConfig` assignments to explicit sections and remove the old callback once its entries are migrated.
 Move HTTP overrides from `AppConfig.ConfigureHttp` to `HttpConfig`.
 
@@ -111,7 +112,29 @@ namespace Larasharp.App.Bootstrap;
 internal static partial class Packages;
 ```
 
-The new callback receives only the store.
+Omit `WithConfig` when you keep all package defaults.
+If you only customize named rate limits, register `HttpConfig.Configure` with `WithHttp`.
+
+```csharp
+ApplicationDefinition.Create(typeof(Application).Assembly)
+    .WithPackages(Packages.All)
+    .WithProviders(Providers.All)
+    .WithHttp(HttpConfig.Configure);
+```
+
+In `config/HttpConfig.cs`, import `Larasharp.Framework.Http` and `Larasharp.Framework.Configuration`.
+
+```csharp
+internal static class HttpConfig
+{
+    internal static void Configure(HttpOptions http, SettingsStore settings)
+    {
+        http.RateLimits["sign-in"] = 5;
+    }
+}
+```
+
+When you also override package settings, the new `WithConfig` callback receives only the store.
 Register packages before your own providers so your registrations can override the defaults.
 
 ```csharp
@@ -121,7 +144,6 @@ ApplicationDefinition.Create(typeof(Application).Assembly)
     .WithConfig(settings =>
     {
         AppConfig.Configure(settings);
-        HttpConfig.Configure(settings);
     })
 ```
 
@@ -361,7 +383,12 @@ Keep the file names of existing migrations so that the runner recognizes the one
 Change `SqlFileCatalog.Read(directory, name)` to `SqlFileCatalog.Read(directory, driver, name)`.
 Application queries cannot override framework migration SQL.
 Supply any application-specific audit SQL yourself.
-Publish migrations inside the application and review them before applying them.
+Add a trigger that calls `history.capture()` to every audited PostgreSQL table, including tables created outside migrations.
+In background jobs, wrap audited writes in `WithContextAsync` with a `DatabaseSessionContext` containing the actor and request ID.
+`migrations:publish` writes files only for the selected `DB_CONNECTION`.
+Run it once for each database your application supports and review the files before applying them.
+The [SQLite translator](sql-translation.md) recognizes unchanged installer and published package migrations that need no SQLite output.
+Review edited migrations and your own SQL separately.
 
 ```sh
 dotnet run --project app -- migrations:publish
@@ -411,19 +438,29 @@ Replace `LegacyId<T>` with `IntId<T>` and regenerate OpenAPI clients for `IntIdO
 Expect lowercase `Str.Ulid()` output.
 Rename controller members that hide `Cookies`, `Cookie`, `HasCookie`, `QueueCookie` or `ForgetCookie`.
 Use the pipeline extensions instead of constructing internal cookie and authentication middleware.
-Handle HTTP 503 when rate limit or idempotency storage fails.
+Handle HTTP 503 when rate limiting, idempotency or token revocation cannot reach the cache.
 
 Replace `JwtOptionsLoader` with the settings store.
 Configure signing material for `AUTH_GUARD=jwt` and remove `JWT_PUBLIC_KEY` for HS256.
 Supply valid OAuth keys and an HTTPS issuer when `APP_URL` uses plain HTTP.
 Workers and commands also validate these settings.
-Tests that authenticate JWTs need `Larasharp.Authentication.Jwt` and an explicit provider.
-Import `Larasharp.Framework.Authentication` and `Larasharp.Framework.Testing`.
+`TestApplication` does not discover your application's packages.
+Reference the packages you use in tests and register their providers explicitly.
+For JWT and Argon2, import `Larasharp.Framework.Authentication`, `Larasharp.Framework.Hashing` and `Larasharp.Framework.Testing`.
 
 ```csharp
 var builder = TestApplication.Create()
-    .ConfigureServices(services => new JwtAuthenticationServiceProvider().Register(services));
+    .WithEnv("HASH_DRIVER", "argon2id")
+    .ConfigureServices(services =>
+    {
+        new JwtAuthenticationServiceProvider().Register(services);
+        new Argon2HashingServiceProvider().Register(services);
+    });
 ```
+
+Set `QUEUE_CONNECTION=sync` when a test expects a job to finish during the request.
+Test hosts sharing a cache store, application name and environment also share rate limit counters for the same caller.
+Use separate stores to isolate those tests.
 
 Declare custom guard names with `services.AddDriverName<IAuthGuard>("name")`.
 
@@ -562,6 +599,8 @@ The newly public `DriverHealthCheck<T>` and `DriverLifecycle` live in `Foundatio
 Build the application and run its tests before deploying.
 Check `about` with production settings in a staging environment.
 Exercise a read and a write through each selected store and confirm that workers can reserve and complete a test job.
+Verify the job's expected effects and inspect failed job storage.
+A worker can exit with code 0 after retrying a job or recording a failure.
 Check tenant isolation and sign in with a freshly issued token before restoring traffic.
 
 ## Package authors and custom drivers

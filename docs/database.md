@@ -68,6 +68,7 @@ Optional settings:
 - `DB_TIMEOUT` - Command timeout in seconds.
 - `DB_MAX_POOL_SIZE` - Maximum pool size.
 - `DB_REQUIRE_HISTORY_TRIGGERS` - Enforce `history.capture()` triggers on public tables during `migrate` (default `true`).
+  Attach a `history.capture()` trigger to every audited PostgreSQL table, even when your application creates it outside migrations.
   Tables without an `id` column can pass the primary key column name (or `pk=<column>`) to `history.capture()`, or rely on its row-fingerprint fallback for composite keys.
 
 PostgreSQL uses a separate pool for each purpose passed to `PackageSqlFiles.Separate`, including the database cache.
@@ -234,6 +235,9 @@ Available operations on `IDatabaseConnection`:
 - `WithContextAsync(new DatabaseSessionContext(actor, requestId), ...)` for audit and history triggers, with or without a returned result
 - `WithRawConnectionAsync` as a zero-overhead escape hatch that still joins ambient `DatabaseTransaction` scopes
 
+For background jobs that write audited rows, call `WithContextAsync` with a `DatabaseSessionContext` containing the actor and request ID.
+Use the connection passed to the callback for those writes.
+
 Nested `TransactionAsync` and `WithContextAsync` calls on the same data source share one transaction via savepoints, isolate nested `AfterCommit` and `AfterRollback` callbacks, reject mismatched `IsolationLevel` or `Attempts` overrides, and restore the outer session context on return.
 `AfterRollback` also runs when the connection dies during the `COMMIT`, although the server may have committed the transaction.
 
@@ -261,6 +265,7 @@ Call `MigrationRunner` directly or run CLI commands:
 
 - `make:migration <name> [--down]` creates a UTC timestamped SQL file under `database/migrations/<driver>` (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
 - `migrations:publish` writes the migrations of the installed packages that your application does not have yet.
+  It writes only for the selected `DB_CONNECTION`, so run it once per supported database.
   It finds a migration by its name, so a second run writes nothing, and it never changes a file that exists.
   When it writes tenant migrations, run `tenant:install` and then `tenant:migrate`, because only `tenant:install` copies the history functions that they can need.
 - `migrate:status` lists applied batch numbers and pending files.

@@ -5,6 +5,27 @@ The package has zero external NuGet dependencies beyond the Larasharp framework 
 
 ## TestApplication
 
+`TestApplication` does not automatically register the packages your application uses.
+For example, register the JWT and Argon2 providers in tests that use both.
+
+```csharp
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Testing;
+
+var builder = TestApplication.Create()
+    .WithEnv("HASH_DRIVER", "argon2id")
+    .ConfigureServices(services =>
+    {
+        new JwtAuthenticationServiceProvider().Register(services);
+        new Argon2HashingServiceProvider().Register(services);
+    });
+```
+
+Set `QUEUE_CONNECTION=sync` when the request must finish a job before the test checks its effects.
+Hosts with the same application name and environment share rate limit counters for the same caller when they share cache storage.
+Use separate cache stores for independent limits.
+
 Use `TestApplication.Create()` to build an isolated test application without manual DI or host boilerplate.
 Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers (including encryption, hashing, and authentication, but no driver of a package such as [JWT](jwt.md#deterministic-testing)), and deletes the temporary directory on `Dispose` or `DisposeAsync`.
 

@@ -174,6 +174,7 @@ With `--once`, `--stop-when-empty` or a positive `--max-jobs`, it exits with cod
 An unlimited worker reports the failure and exits with code 0 when asked to stop.
 Otherwise it retries until shutdown or the time limit.
 A job that the worker retries or records as failed does not change the exit code.
+Even after exit code 0, check the job's effects and inspect failed job storage.
 Calling `Worker.RunAsync` directly retains its retry behavior.
 `WorkerOptions` carries Laravel's options: connection, queues in priority order, tries, backoff, timeout, sleep, rest, max jobs, max time, stop when empty and force.
 
