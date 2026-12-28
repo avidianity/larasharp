@@ -84,6 +84,24 @@ public sealed class LockConsoleTests : IDisposable
         Assert.DoesNotContain("PRIVATE_ROUTE", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("about")]
+    [InlineData("queue:work", "--once")]
+    public async Task StartupListsAllUnknownDrivers(params string[] args)
+    {
+        var definition = Create();
+        string[] settings = ["CACHE_STORE", "DB_CONNECTION", "QUEUE_CONNECTION", "AUTH_GUARD"];
+        TestEnvFile.Write(workspace.FullName, settings.ToDictionary(key => key, key => "private" + key, StringComparer.Ordinal));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await definition.CreateConsole(workspace.FullName).RunAsync(args, TextWriter.Null, error));
+        var text = error.ToString();
+        Assert.DoesNotContain("private", text, StringComparison.OrdinalIgnoreCase);
+        var lines = text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(settings.Length, lines.Length);
+        foreach (var key in settings)
+            Assert.Contains(lines, line => line.StartsWith(key + " ", StringComparison.Ordinal) && line.Contains("Registered: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task FrameworkCommandChecksIsolation()
     {

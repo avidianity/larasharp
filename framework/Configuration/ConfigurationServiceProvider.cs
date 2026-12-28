@@ -37,10 +37,20 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
     /// <summary>Checks the final registrations, including in hosts without a provider boot phase.</summary>
     public static void CheckSettings(IServiceProvider services, CancellationToken cancellationToken = default)
     {
+        List<string>? errors = null;
         foreach (var check in services.GetServices<SettingsCheck>())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            check.Run(services);
+            try
+            {
+                check.Run(services);
+            }
+            catch (InvalidDataException error) when (SettingsError.IsDriverError(error))
+            {
+                (errors ??= []).Add(error.Message);
+            }
         }
+        if (errors is not null)
+            throw SettingsError.From(new InvalidDataException(string.Join(Environment.NewLine, errors.Distinct(StringComparer.Ordinal))));
     }
 }

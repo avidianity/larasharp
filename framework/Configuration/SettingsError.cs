@@ -3,6 +3,7 @@ namespace Larasharp.Framework.Configuration;
 /// <summary>Creates errors about settings that the console shows to the user. Never put the value of a secret into them.</summary>
 public static class SettingsError
 {
+    private static readonly object DriverError = new();
     private const string Safe = "larasharp.config.safe";
 
     /// <summary>Marks a setting name, without its value, as safe for the console.</summary>
@@ -39,11 +40,15 @@ public static class SettingsError
     public static InvalidDataException UnregisteredDriver(string setting, string name, string? subject = null, params IReadOnlyCollection<string> registered)
     {
         ArgumentNullException.ThrowIfNull(registered);
-        if (DriverPackages.Find(setting, name) is { } package)
-            return Of(subject is null ? $"{setting}={name}" : $"{subject} '{name}'", $"needs package {package.Package}.");
         const string notRegistered = "names a driver that no installed package registers.";
-        return Of(subject ?? setting, registered.Count == 0 ? notRegistered : $"{notRegistered} Registered: {string.Join(", ", registered)}.");
+        var error = DriverPackages.Find(setting, name) is { } package
+            ? Of(subject is null ? $"{setting}={name}" : $"{subject} '{name}'", $"needs package {package.Package}.")
+            : Of(subject ?? setting, registered.Count == 0 ? notRegistered : $"{notRegistered} Registered: {string.Join(", ", registered)}.");
+        error.Data[DriverError] = true;
+        return error;
     }
+
+    internal static bool IsDriverError(InvalidDataException error) => error.Data[DriverError] is true;
 
     /// <summary>Turns an error whose message is safe to show into an error about settings, so the console prints the message.</summary>
     /// <param name="error">The error with the whole sentence. Its message must not contain the value of a setting that can be secret.</param>

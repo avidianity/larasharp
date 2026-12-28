@@ -33,8 +33,14 @@ internal sealed class DatabaseQueueBackend : IQueueBackend
     internal static StoreReach? Reach(IServiceProvider services)
     {
         var databaseOptions = services.GetService<DatabaseOptions>();
-        if (databaseOptions is not null && !databaseOptions.IsConfigured(services))
-            return null;
+        if (databaseOptions is not null)
+        {
+            // An unavailable database must not prevent validation of the other queue connections.
+            var driver = databaseOptions.ResolveDriverName(services);
+            if (driver is null || !services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(IDatabaseDriver), driver)
+                || !databaseOptions.IsConfigured(services))
+                return null;
+        }
         var databases = services.GetService<IDatabaseManager>();
         if (databases is null || !DatabaseQueueServiceProvider.HasDialect(services, databases.CentralOptions.Driver))
             return null;

@@ -138,6 +138,22 @@ public sealed class OptionalPackageTests
     }
 
     [Fact]
+    public async Task MissingDatabasePackageDoesNotHideOtherDriverErrors()
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        var settings = LocalSettings(fixture, "array").Replace("QUEUE_CONNECTION=sync", "QUEUE_CONNECTION=private", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, settings + "\nDB_CONNECTION=sqlite\nAUTH_GUARD=private\n", token);
+        var console = Bare.WithPackages(static () => [new DatabaseQueueServiceProvider()]).CreateConsole(fixture.Root);
+        using var error = new StringWriter();
+        Assert.Equal(1, await console.RunAsync(["about"], TextWriter.Null, error, null, token));
+        Assert.Equal(string.Join(Environment.NewLine,
+            "DB_CONNECTION=sqlite needs package Larasharp.Database.Sqlite.",
+            "QUEUE_CONNECTION names a driver that no installed package registers. Registered: null, sync.",
+            "AUTH_GUARD names a driver that no installed package registers. Registered: null."), error.ToString().Trim());
+    }
+
+    [Fact]
     public async Task NetworkFailureDoesNotExposeTheRequest()
     {
         using var fixture = new Fixture();
