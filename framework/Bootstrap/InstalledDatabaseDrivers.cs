@@ -21,7 +21,7 @@ internal static class InstalledDatabaseDrivers
         catch (Exception error) when (IsSettingsProblem(error))
         {
         }
-        return options is null ? SettingsStore.ReadEnvironmentValue(root, "DB_CONNECTION") : options.Get<DatabaseOptions>().Driver;
+        return options is null ? SettingsStore.ReadEnvironmentValue(root, DatabaseOptions.ReadDriver) : options.Get<DatabaseOptions>().Driver;
     }
 
     internal static async Task<int> PublishAsync(ApplicationDefinition definition, string root, ConsoleContext context, CommandEntry command)

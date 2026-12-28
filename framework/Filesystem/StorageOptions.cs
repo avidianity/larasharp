@@ -28,10 +28,17 @@ public sealed record StorageOptions(string Disk) : ISettings<StorageOptions>
         return new(env.String("FILESYSTEM_DISK", ""))
         {
             Shared = env.Bool("FILESYSTEM_SHARED", false),
-            Origin = env.OptionalUri("FILESYSTEM_URL"),
+            Origin = ReadOrigin(env),
             FileKey = generated ?? key,
             GeneratedKey = generated,
         };
+    }
+
+    /// <summary>Reads only the file origin, including in a router with no storage disk.</summary>
+    public static Uri? ReadOrigin(Env env)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+        return env.OptionalUri("FILESYSTEM_URL");
     }
 
     public void Check(IServiceProvider services)

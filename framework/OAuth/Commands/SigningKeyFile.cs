@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.OAuth.Commands;
@@ -19,7 +20,7 @@ internal sealed class SigningKeyFile(string root)
         await using var lifetime = exclusive.ConfigureAwait(false);
         FileProtection.Check(path);
         var content = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-        string[] names = [OAuthOptions.PrivateKeyName, OAuthOptions.NextKeyName, OAuthOptions.PreviousKeysName];
+        string[] names = [OAuthSigningKeys.PrivateKeyName, OAuthSigningKeys.NextKeyName, OAuthSigningKeys.PreviousKeysName];
         var values = names.ToDictionary(static name => name, name => EnvironmentText.Read(content, name) ?? string.Empty, StringComparer.Ordinal);
         var current = SigningKeyValues.From(new SettingsStore(values).Get<OAuthOptions>());
         var changed = step(current).ChangesFrom(current)

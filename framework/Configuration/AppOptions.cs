@@ -34,23 +34,25 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
 
     public static string Section => "app";
 
+    /// <summary>Reads the environment name without validating unrelated application settings.</summary>
+    public static string? ReadEnvironment(Env env)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+        return env.OptionalString("APP_ENV");
+    }
+
     public static AppOptions Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
         var timezone = env.String("APP_TIMEZONE", "UTC");
         if (timezone != "UTC" && !TryFindTimeZone(timezone))
             throw SettingsError.Invalid("APP_TIMEZONE");
-        var address = env.OptionalString("APP_URL");
-        Uri? url = null;
-        if (address is not null && (!Uri.TryCreate(address, UriKind.Absolute, out url)
-            || url.Scheme is not ("http" or "https") || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0))
-            throw SettingsError.Invalid("APP_URL");
-        return new(env.String("APP_NAME", ""), env.String("APP_ENV", ""))
+        return new(env.String("APP_NAME", ""), ReadEnvironment(env) ?? "")
         {
             Debug = env.Bool("APP_DEBUG", false),
             MultiServer = env.Bool("APP_MULTI_SERVER", false),
             MaintenanceDriver = env.String("MAINTENANCE_DRIVER", "file"),
-            Url = url,
+            Url = ReadUrl(env),
             Timezone = timezone,
             Locale = env.String("APP_LOCALE", "en"),
             FallbackLocale = env.String("APP_FALLBACK_LOCALE", "en"),
@@ -71,6 +73,22 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
     }
 
     internal static bool IsMaintenanceDriver(string name) => name is "file" or "cache";
+
+    private static Uri? ReadUrl(Env env)
+    {
+        Uri? url;
+        try
+        {
+            url = env.OptionalUri("APP_URL");
+        }
+        catch (InvalidDataException error)
+        {
+            throw SettingsError.Invalid("APP_URL", error);
+        }
+        if (url is not null && (url.Scheme is not ("http" or "https") || url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0))
+            throw SettingsError.Invalid("APP_URL");
+        return url;
+    }
 
     private static string ReadInstance(Env env)
     {

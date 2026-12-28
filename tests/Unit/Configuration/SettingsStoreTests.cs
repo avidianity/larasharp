@@ -8,6 +8,26 @@ namespace Larasharp.Tests.Unit.Configuration;
 public sealed class SettingsStoreTests
 {
     [Fact]
+    public void SingleSettingReaderPrefersTheProcessThenTheFile()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var key = "SAMPLE_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            Assert.Null(SettingsStore.ReadEnvironmentValue(directory.FullName, key));
+            File.WriteAllText(Path.Combine(directory.FullName, ".env"), $"{key}=file\n");
+            Assert.Equal("file", SettingsStore.ReadEnvironmentValue(directory.FullName, key));
+            Environment.SetEnvironmentVariable(key, "process");
+            Assert.Equal("process", SettingsStore.ReadEnvironmentValue(directory.FullName, env => env.OptionalString(key)));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, null);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void SectionIsReadOnceAndChangedInCode()
     {
         var store = Store("redis");

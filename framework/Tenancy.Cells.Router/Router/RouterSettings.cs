@@ -55,7 +55,7 @@ internal sealed record RouterSettings(
     }
 
     /// <summary>Accepts only what the application accepts, because both compare a link with it.</summary>
-    private static Uri ReadFileOrigin(Env env) => StorageOptions.RequireOrigin(env.OptionalUri("FILESYSTEM_URL"));
+    private static Uri ReadFileOrigin(Env env) => StorageOptions.RequireOrigin(StorageOptions.ReadOrigin(env));
 
     /// <summary>Reads a network such as <c>10.0.0.0/24</c>, or one address.</summary>
     private static IPNetwork ReadNetwork(string value)

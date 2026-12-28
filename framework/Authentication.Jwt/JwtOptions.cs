@@ -94,12 +94,14 @@ public sealed record JwtOptions : ISettings<JwtOptions>
 
     private static JwtAlgorithm ReadAlgorithm(Env env)
     {
-        var raw = env.OptionalString("JWT_ALGORITHM");
-        if (raw is null)
-            return JwtAlgorithm.HS256;
-        return JwtAlgorithms.TryParse(raw, out var algorithm)
-            ? algorithm
-            : throw SettingsError.Invalid("JWT_ALGORITHM");
+        try
+        {
+            return env.Enum("JWT_ALGORITHM", JwtAlgorithm.HS256);
+        }
+        catch (InvalidDataException error)
+        {
+            throw SettingsError.Invalid("JWT_ALGORITHM", error);
+        }
     }
 
     private static JwtSigningKey? ReadSigningKey(

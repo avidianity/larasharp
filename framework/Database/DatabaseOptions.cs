@@ -29,7 +29,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public static DatabaseOptions Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
-        return new(env.OptionalString("DB_CONNECTION"))
+        return new(ReadDriver(env))
         {
             RequireHistoryTriggers = env.Bool("DB_REQUIRE_HISTORY_TRIGGERS", defaultValue: true),
         };
@@ -92,10 +92,17 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         _ = resolved.ReadCentralSettings(services, "default", ResolveRoot(services));
     }
 
+    /// <summary>Reads only the driver selection, even if the rest of the application cannot start.</summary>
+    public static string? ReadDriver(Env env)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+        return env.OptionalString("DB_CONNECTION");
+    }
+
     private void CheckSample(IServiceProvider services, SettingsStore app, SettingsStore sample)
     {
-        var envDriver = NormalizeDriver(app.CreateEnv().OptionalString("DB_CONNECTION"));
-        var sampleDriver = NormalizeDriver(sample.CreateEnv().OptionalString("DB_CONNECTION"));
+        var envDriver = NormalizeDriver(ReadDriver(app.CreateEnv()));
+        var sampleDriver = NormalizeDriver(ReadDriver(sample.CreateEnv()));
         var driverName = (Driver != envDriver ? Driver : sampleDriver) ?? services.GetService<DefaultDatabaseDriver>()?.Name;
         if (driverName is not null
             && services.GetKeyedService<IDatabaseDriver>(driverName) is { } sampleDriverImpl

@@ -1,4 +1,4 @@
-# Second names of a setting in the configuration.
+# Additional readers of the same environment key.
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.

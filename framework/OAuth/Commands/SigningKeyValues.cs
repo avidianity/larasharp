@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.OAuth.Tokens;
 using Larasharp.Framework.Support;
 
@@ -41,9 +42,9 @@ internal sealed record SigningKeyValues(string? Active, string? Next, IReadOnlyL
 
     private (string Name, string Value)[] Variables() =>
     [
-        (OAuthOptions.PrivateKeyName, Active ?? string.Empty),
-        (OAuthOptions.NextKeyName, Next ?? string.Empty),
-        (OAuthOptions.PreviousKeysName, string.Join(',', Previous)),
+        (OAuthSigningKeys.PrivateKeyName, Active ?? string.Empty),
+        (OAuthSigningKeys.NextKeyName, Next ?? string.Empty),
+        (OAuthSigningKeys.PreviousKeysName, string.Join(',', Previous)),
     ];
 
     /// <exception cref="InvalidOperationException">A server cannot start with these keys.</exception>

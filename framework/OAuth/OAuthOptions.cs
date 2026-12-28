@@ -11,10 +11,6 @@ namespace Larasharp.Framework.OAuth;
 /// <summary>Configures the authorization server: its scopes, resources, lifetimes, and client registration rules.</summary>
 public sealed record OAuthOptions : ISettingsResolver<OAuthOptions>
 {
-    internal const string PrivateKeyName = "OAUTH_PRIVATE_KEY";
-    internal const string NextKeyName = "OAUTH_NEXT_KEY";
-    internal const string PreviousKeysName = "OAUTH_PREVIOUS_KEYS";
-
     public static string Section => "oauth";
 
     OAuthOptions ISettingsResolver<OAuthOptions>.Resolve(IServiceProvider services) =>
@@ -23,13 +19,14 @@ public sealed record OAuthOptions : ISettingsResolver<OAuthOptions>
     public static OAuthOptions Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
+        var keys = OAuthSigningKeys.Read(env);
         return new OAuthOptions
         {
             Issuer = env.String("OAUTH_ISSUER", "").TrimEnd('/'),
             ConsentUrl = env.OptionalUri("OAUTH_CONSENT_URL"),
-            PrivateKey = env.OptionalSecret(PrivateKeyName),
-            NextKey = env.OptionalSecret(NextKeyName),
-            PreviousKeys = [.. env.SecretList(PreviousKeysName).Select(static key => key.Reveal())],
+            PrivateKey = keys.Active,
+            NextKey = keys.Next,
+            PreviousKeys = [.. keys.Previous.Select(static key => key.Reveal())],
         };
     }
 

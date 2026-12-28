@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
@@ -138,7 +139,7 @@ public static class ScheduledJobFrequencies
         return job.When((services, _) =>
         {
             var current = services?.GetService<IHostEnvironment>()?.EnvironmentName
-                ?? Environment.GetEnvironmentVariable("APP_ENV")
+                ?? AppOptions.ReadEnvironment(SettingsStore.FromEnvironment().CreateEnv())
                 ?? "Production";
             return Task.FromResult(allowed.Contains(current));
         });

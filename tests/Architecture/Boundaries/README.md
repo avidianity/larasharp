@@ -30,7 +30,7 @@ They stop honest mistakes, not a developer who wants to cheat.
 - `package-names`, `package-lists`: a package has the name of its folder, and every hand-written list names it.
 - `equal-names`, `helper-names`, `legacy-names`: a type has a name of its own that says what it does.
 - `configuration-settings`, `configuration-types`, `unused-settings`: a package owns its settings, and some code reads each of them.
-- `raw-settings`, `setting-names`, `configure-http`: `Env` parses settings, a setting has one name, and one method configures HTTP.
+- `raw-settings`, `setting-names`, `configure-http`: `Env` parses settings, each constant environment key has one reader, and one method configures HTTP.
 
 ## Forms that pass on purpose
 
@@ -42,15 +42,14 @@ A reviewer must notice them.
 - A comparison with a value whose name does not say that it holds a driver.
 - A comparison through a call that is not in `DriverChoices.cs`, such as a method of your own.
 - `slack` in a lower-case sentence, because it is also an ordinary word.
-- The name of a setting in capital letters, such as `REDIS_CONNECTION`, in a driver rule.
-  `configuration-settings` checks these names, except when the code joins them, as in `$"DB_{name}"`.
+- A setting key computed at runtime, such as `$"DB_{name}"`.
 - A temporary table, because it is gone with its connection.
 - SQL in a file that does not end in `.sql`, and an embedded file that `ManifestEmbeddedFileProvider` reads.
 - A default implementation in an interface, because an interface can then grow without breaking the drivers of others.
 - A type whose name ends in `HelperBase`, `Utils` or `Config`.
 - An unused internal constant for a friend, because the compiler copies its value.
   No current friend relies on a constant alone.
-- Parsing of a setting in a file that neither reads `Raw` nor has the name of a settings reader.
+- Parsing after a value passes through another method or a field.
 
 ## Compiler version
 
