@@ -62,7 +62,7 @@ class Applications:
 
     def _create_application(self):
         application = self._installer.create(APPLICATION, self._folder, "--cache", "redis", "--queue", "database")
-        for package in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells"):
+        for package in ("Larasharp.Broadcasting.Redis", "Larasharp.Tenancy", "Larasharp.Tenancy.Cells"):
             self._run("add", "app", "package", package, "--version", self._installer.version, folder=application)
         for command in ("tenant:install", "cell:install"):
             self._run("run", "--project", "app", "--", command, folder=application, env=NO_POSTGRES)

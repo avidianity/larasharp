@@ -3,9 +3,6 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pusher
-framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
-framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql

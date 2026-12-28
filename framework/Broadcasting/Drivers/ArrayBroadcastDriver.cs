@@ -18,7 +18,7 @@ public sealed class ArrayBroadcastDriver : ILocalBroadcastDriver, ISingleServerO
     public string Name => "array";
 
     public string SingleServerReason => "ArrayBroadcastDriver records broadcast events only in process memory.";
-    public string SingleServerFix => "Set BROADCAST_CONNECTION=redis, pusher, reverb, websocket (with REDIS_CONNECTION), log, or null.";
+    public string SingleServerFix => "Set BROADCAST_CONNECTION to a driver that reaches the clients of every server, or to log or null.";
 
     /// <summary>Gets a snapshot of all recorded broadcasts in order.</summary>
     public IReadOnlyList<BroadcastRecord> Sent
