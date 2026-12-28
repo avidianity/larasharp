@@ -108,7 +108,7 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(error);
         if (!QueueRetryCommands.TryConnection(queue, connection, out var target))
         {
-            await Line(error, $"Unknown queue connection [{connection}].", cancellationToken).ConfigureAwait(false);
+            await Line(error, QueueOptions.Unknown(connection!, queue.ConnectionNames).Message, cancellationToken).ConfigureAwait(false);
             return 1;
         }
         var targetQueue = string.IsNullOrWhiteSpace(queueName) ? target.Queue : queueName;
@@ -196,12 +196,12 @@ public static class JobCommands
     {
         if (!TryParseTarget(raw, out var connectionName, out var queueName))
         {
-            await Line(error, $"Invalid queue monitor target [{raw}].", cancellationToken).ConfigureAwait(false);
+            await Line(error, "Invalid queue monitor target. Use connection:queue.", cancellationToken).ConfigureAwait(false);
             return false;
         }
         if (!QueueRetryCommands.TryConnection(queue, connectionName, out var target))
         {
-            await Line(error, $"Unknown queue connection [{connectionName}].", cancellationToken).ConfigureAwait(false);
+            await Line(error, QueueOptions.Unknown(connectionName!, queue.ConnectionNames).Message, cancellationToken).ConfigureAwait(false);
             return false;
         }
         var size = await queue.SizeAsync(queueName, target.Name, cancellationToken).ConfigureAwait(false);

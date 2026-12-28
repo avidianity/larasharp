@@ -41,7 +41,8 @@ public sealed class QueueBoundaryTests
             Atomics = new MemoryAtomicStore(new Clock()),
         };
         var error = Assert.Throws<ArgumentException>("name", () => new QueueManager(setup));
-        Assert.Contains("missing", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("missing", error.Message, StringComparison.Ordinal);
+        Assert.Contains("QUEUE_CONNECTION names a driver that no installed package registers.", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

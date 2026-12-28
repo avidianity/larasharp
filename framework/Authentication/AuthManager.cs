@@ -59,7 +59,8 @@ public sealed class AuthManager : IAuthManager
         if (guards.TryGetValue(target, out var registered))
             return registered;
 
-        throw new InvalidOperationException(SettingsError.UnregisteredDriver("AUTH_GUARD", target).Message);
+        throw new InvalidOperationException(SettingsError.UnregisteredDriver("AUTH_GUARD", target,
+            registered: [.. guards.Keys.Concat(registry.Names).Where(DriverName.IsValid).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)]).Message);
     }
 
     public void Extend(string name, IAuthGuard guard) => registry.Extend(name, guard);

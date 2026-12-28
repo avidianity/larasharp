@@ -19,11 +19,11 @@ public sealed class DatabaseBootstrapCoverageTests
         try
         {
             FileProtection.WriteOwnerOnly(Path.Combine(root, ".env"),
-                "APP_NAME=TestApp\nAPP_ENV=local\nDB_CONNECTION=mysql\n",
+                "APP_NAME=TestApp\nAPP_ENV=local\nDB_CONNECTION=secret123\n",
                 overwrite: true);
             var (code, _, err) = await RunAsync(Application.Configure().CreateConsole(root), "make:migration", "create_items");
             Assert.NotEqual(0, code);
-            Assert.Contains("Database driver 'mysql' is not registered.", err, StringComparison.Ordinal);
+            Assert.Equal("DB_CONNECTION names a driver that no installed package registers. Registered: pgsql, sqlite.", err.Trim());
         }
         finally
         {

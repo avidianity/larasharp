@@ -56,7 +56,7 @@ public sealed class QueueManager
     public QueueConnection Connection(string? name) =>
         connections.TryGetValue(name ?? defaultConnection, out var connection)
             ? connection
-            : throw new ArgumentException($"Unknown queue connection {name ?? defaultConnection}.", nameof(name));
+            : throw new ArgumentException(QueueOptions.Unknown(name ?? defaultConnection, ConnectionNames).Message, nameof(name));
 
     /// <summary>Registers a default connection and/or queue route for a job type.</summary>
     /// <typeparam name="TJob">The job type.</typeparam>

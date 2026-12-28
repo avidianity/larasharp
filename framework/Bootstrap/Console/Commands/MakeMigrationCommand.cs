@@ -32,16 +32,8 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         var (installed, fallback) = InstalledDatabaseDrivers.Discover(Definition);
         var selected = string.IsNullOrWhiteSpace(raw) ? fallback : raw;
         var normalized = selected is null ? "" : DatabaseOptions.NormalizeDriverName(selected);
-        if (string.IsNullOrWhiteSpace(normalized) || !installed.Contains(normalized, StringComparer.Ordinal))
-        {
-            if (installed.Length == 0 || DriverPackages.Find("DB_CONNECTION", normalized) is not null)
-                throw SettingsError.UnregisteredDriver("DB_CONNECTION", normalized);
-            var label = !string.IsNullOrWhiteSpace(normalized) && DriverName.IsValid(normalized)
-                ? $"Database driver '{normalized}'"
-                : "DB_CONNECTION";
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"{label} is not registered. Set DB_CONNECTION to one of: {string.Join(", ", installed)}."));
-        }
+        if (!installed.Contains(normalized, StringComparer.Ordinal))
+            throw SettingsError.UnregisteredDriver("DB_CONNECTION", normalized, registered: installed);
         return normalized;
     }
 }

@@ -32,7 +32,7 @@ public sealed class DatabaseManagerTests
         manager.AddConnection(new FakeConnectionOptions("analytics"));
         Assert.Throws<InvalidOperationException>(() =>
             manager.AddConnection(new FakeConnectionOptions("analytics")));
-        Assert.Throws<KeyNotFoundException>(() => manager.Connection("missing"));
+        Assert.DoesNotContain("missing", Assert.Throws<KeyNotFoundException>(() => manager.Connection("missing")).Message, StringComparison.Ordinal);
 
         var observed = new List<QueryExecuted>();
         var slow = new List<QueryExecuted>();
@@ -247,7 +247,7 @@ public sealed class DatabaseManagerTests
         await using var emptyLifetime = emptyServices.ConfigureAwait(true);
         var diManager = new DatabaseManager(emptyServices, new FakeConnectionOptions("default", Driver: "missing"));
         await using var diManagerLifetime = diManager.ConfigureAwait(true);
-        Assert.Throws<InvalidOperationException>(() => diManager.Connection());
+        Assert.DoesNotContain("missing", Assert.Throws<InvalidOperationException>(() => diManager.Connection()).Message, StringComparison.Ordinal);
 
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, """

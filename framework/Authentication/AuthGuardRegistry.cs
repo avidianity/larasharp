@@ -12,6 +12,8 @@ public sealed class AuthGuardRegistry
     private readonly ConcurrentDictionary<string, Func<IServiceProvider, IAuthGuard>> factories =
         new(StringComparer.OrdinalIgnoreCase);
 
+    internal IEnumerable<string> Names => factories.Keys;
+
     public void Extend(string name, IAuthGuard guard)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

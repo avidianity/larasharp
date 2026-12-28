@@ -113,7 +113,7 @@ internal static class QueueRetryCommands
     {
         if (!TryConnection(queue, job.Connection, out var connection))
         {
-            await WriteLineAsync(error, $"Unable to retry failed job with ID [{job.Id}] because queue connection [{job.Connection}] is not configured.", cancellationToken).ConfigureAwait(false);
+            await WriteLineAsync(error, $"Unable to retry failed job with ID [{job.Id}]. {QueueOptions.Unknown(job.Connection, queue.ConnectionNames).Message}", cancellationToken).ConfigureAwait(false);
             return false;
         }
         var payload = job.Payload with { Attempts = 0, Exceptions = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };

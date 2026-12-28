@@ -122,7 +122,7 @@ public sealed class DatabaseManager : IDatabaseManager
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (!entries.TryGetValue(key, out var entry))
-            throw new KeyNotFoundException($"Database connection '{key}' is not configured.");
+            throw new KeyNotFoundException($"Database connection is not configured. Registered: {string.Join(", ", entries.Keys.Where(DriverName.IsValid).Order(StringComparer.Ordinal))}.");
         if (Volatile.Read(ref entry.Connection) is { } existing)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
@@ -176,10 +176,14 @@ public sealed class DatabaseManager : IDatabaseManager
             ?? throw UnregisteredDriver(normalized);
     }
 
-    private static InvalidOperationException UnregisteredDriver(string normalized) =>
-        new(DriverName.IsValid(normalized)
-            ? $"Database driver '{normalized}' is not registered."
-            : "Database driver is not registered.");
+    private InvalidOperationException UnregisteredDriver(string normalized)
+    {
+        IEnumerable<string> names = drivers is null
+            ? services!.DriverNames<IDatabaseDriver>()
+            : drivers.Keys;
+        return new InvalidOperationException(SettingsError.UnregisteredDriver("DB_CONNECTION", normalized,
+            registered: [.. names.Where(DriverName.IsValid).Order(StringComparer.Ordinal)]).Message);
+    }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Query listeners are isolated so one faulty listener cannot abort remaining listeners or mask database exceptions.")]

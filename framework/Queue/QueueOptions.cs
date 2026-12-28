@@ -31,7 +31,10 @@ public sealed record QueueOptions(string Connection) : ISettings<QueueOptions>
     internal static void CheckConnection(string connection, IEnumerable<string> names)
     {
         if (!names.Contains(connection, StringComparer.Ordinal))
-            throw SettingsError.UnregisteredDriver(Setting, connection,
-                registered: [.. names.Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
+            throw Unknown(connection, names);
     }
+
+    internal static InvalidDataException Unknown(string connection, IEnumerable<string> names) =>
+        SettingsError.UnregisteredDriver(Setting, connection,
+            registered: [.. names.Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
 }

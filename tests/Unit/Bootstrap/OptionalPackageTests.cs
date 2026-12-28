@@ -121,6 +121,22 @@ public sealed class OptionalPackageTests
         Assert.Equal("CACHE_STORE=redis needs package Larasharp.Cache.Redis.", error.Message);
     }
 
+    [Theory]
+    [InlineData("secret.123")]
+    [InlineData("secret123")]
+    public async Task GuardCheckDoesNotCreateOtherGuards(string guard)
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        var settings = LocalSettings(fixture, "array").Replace("HASH_DRIVER=bcrypt", "", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, settings + $"\nAUTH_GUARD={guard}\n", token);
+        var console = Bare.WithPackages(static () => [new Larasharp.Framework.Authentication.JwtAuthenticationServiceProvider()])
+            .CreateConsole(fixture.Root);
+        using var error = new StringWriter();
+        Assert.Equal(1, await console.RunAsync(["about"], TextWriter.Null, error, null, token));
+        Assert.Equal("AUTH_GUARD names a driver that no installed package registers. Registered: jwt, null.", error.ToString().Trim());
+    }
+
     [Fact]
     public async Task NetworkFailureDoesNotExposeTheRequest()
     {

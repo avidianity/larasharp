@@ -138,7 +138,8 @@ public sealed class QueueCliCommandsTests
         var (badExit, badOut, _) = await RunAsync(queue, (q, stdout, _) =>
             JobCommands.ClearAsync(q, "missing", null, stdout, Token));
         Assert.Equal(1, badExit);
-        Assert.Contains("missing", badOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("missing", badOut, StringComparison.Ordinal);
+        Assert.Contains("Registered: fake.", badOut, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -203,7 +204,8 @@ public sealed class QueueCliCommandsTests
             JobCommands.MonitorAsync(q, ["", ":emails", "fake:", "missing:default"], 10, stdout, stderr, Token));
         Assert.Equal(1, badExit);
         Assert.Contains("Invalid queue monitor target", badErr, StringComparison.Ordinal);
-        Assert.Contains("missing", badErr, StringComparison.Ordinal);
+        Assert.DoesNotContain("missing", badErr, StringComparison.Ordinal);
+        Assert.Contains("Registered: fake.", badErr, StringComparison.Ordinal);
     }
 
     [Fact]

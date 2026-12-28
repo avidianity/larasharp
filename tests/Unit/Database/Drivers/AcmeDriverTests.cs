@@ -105,7 +105,7 @@ public sealed class AcmeDriverTests
         workspace.WriteOwnerOnly(".env", "DB_CONNECTION=mysql\n");
         var (exit, _, error) = await RunAsync(workspace, [new NeedsSettings(), new PostgresDatabaseServiceProvider(), new SqliteDatabaseServiceProvider()], "make:migration", "items");
         Assert.Equal(1, exit);
-        Assert.Equal("Database driver 'mysql' is not registered. Set DB_CONNECTION to one of: acme, pgsql, sqlite.", error.Trim());
+        Assert.Equal("DB_CONNECTION names a driver that no installed package registers. Registered: acme, pgsql, sqlite.", error.Trim());
         Assert.False(Directory.Exists(Path.Combine(workspace.Root, "database")));
     }
 

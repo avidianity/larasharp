@@ -2,6 +2,8 @@
 
 `Larasharp.Authentication` provides driver-agnostic authentication guards, user providers, token revocation, HTTP middleware, controller attributes, and an automatic authorization bridge.
 The core package has zero JWT-specific dependencies and lets applications plug in any guard driver through `IAuthGuard`, `Extend`, or `ViaRequest`.
+When registering a custom `IAuthGuard` for `AUTH_GUARD`, also register its name with `services.AddDriverName<IAuthGuard>("custom")`.
+This lets startup validate the setting without constructing the guard or its dependencies.
 
 ## Configuration
 

@@ -187,7 +187,8 @@ public sealed class JobCommandsTests
 
         Assert.Equal(1, exit);
         Assert.Contains(retired.Id.ToString(), error, StringComparison.Ordinal);
-        Assert.Contains("retired", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("retired", error, StringComparison.Ordinal);
+        Assert.Contains("Registered: fake.", error, StringComparison.Ordinal);
         Assert.Contains(valid.Id.ToString(), output, StringComparison.Ordinal);
         var pushed = Assert.Single(driver.Payloads);
         Assert.Equal(valid.Id, pushed.Id);
