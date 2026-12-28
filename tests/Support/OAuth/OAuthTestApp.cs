@@ -148,7 +148,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
     private static async Task<byte[]> BuildDatabaseAsync()
     {
         using var workspace = new TempWorkspace("oauth-");
-        workspace.WriteOwnerOnly(".env", Environment(workspace, postgres: null).Replace("WAL", "DELETE", StringComparison.Ordinal));
+        workspace.WriteOwnerOnly(".env", Environment(workspace, postgres: null).Replace("DB_JOURNAL_MODE=WAL", "DB_JOURNAL_MODE=DELETE", StringComparison.Ordinal));
         await InstallAsync(workspace).ConfigureAwait(false);
         return await File.ReadAllBytesAsync(workspace.PathOf(DatabaseFile)).ConfigureAwait(false);
     }
