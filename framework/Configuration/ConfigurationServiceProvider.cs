@@ -49,6 +49,10 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
             {
                 (errors ??= []).Add(error.Message);
             }
+            catch (Exception error) when (errors is not null && error is not (OperationCanceledException or OutOfMemoryException))
+            {
+                // Without its driver a later check can fail for that reason alone, so the driver errors come first.
+            }
         }
         if (errors is not null)
             throw SettingsError.From(new InvalidDataException(string.Join(Environment.NewLine, errors.Distinct(StringComparer.Ordinal))));

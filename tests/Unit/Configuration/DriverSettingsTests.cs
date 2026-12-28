@@ -274,4 +274,21 @@ public sealed class DriverSettingsTests
         new QueueServiceProvider().Register(services);
         return services.BuildServiceProvider();
     }
+
+    [Fact]
+    public void ErrorsThatFollowFromAMissingDriverDoNotReplaceDriverErrors()
+    {
+        var services = new ServiceCollection();
+        foreach (var error in new Exception[]
+        {
+            SettingsError.UnregisteredDriver("CACHE_STORE", "unknown"),
+            new InvalidOperationException("No cache."),
+            SettingsError.UnregisteredDriver("AUTH_GUARD", "unknown"),
+        })
+            services.AddSingleton(new SettingsCheck(typeof(DriverSettingsTests), _ => throw error));
+        using var provider = services.BuildServiceProvider();
+        var shown = Assert.Throws<InvalidDataException>(() =>
+            ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken));
+        Assert.Equal(["CACHE_STORE", "AUTH_GUARD"], shown.Message.Split(Environment.NewLine).Select(line => line.Split(' ')[0]));
+    }
 }
