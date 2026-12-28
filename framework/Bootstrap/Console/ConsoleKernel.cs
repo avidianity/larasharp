@@ -16,11 +16,14 @@ public sealed class ConsoleKernel
         var handlers = new HostCommands(definition, root);
         RuntimeCommands.Register(line, definition, root, source);
         if (source)
-            line.Register("contract:generate {file?}", CommandRegistry.Message(ContractCommand.Generate), handlers.Generate);
-        line.Register("contract:check {--snapshot=} {--released=}", CommandRegistry.Message(ContractCommand.Check), handlers.Check);
-        line.Register("route:list {--method=} {--path=} {--json}", CommandRegistry.Message("route:list"), handlers.RouteList);
-        line.Register("serve {--urls=}", CommandRegistry.Message("serve"), context =>
-            CommandFailure.RunAsync(() => handlers.Serve(context), context.CancellationToken));
+            RegisterHost("contract:generate {file?}", ContractCommand.Generate, handlers.Generate);
+        RegisterHost("contract:check {--snapshot=} {--released=}", ContractCommand.Check, handlers.Check);
+        RegisterHost("route:list {--method=} {--path=} {--json}", "route:list", handlers.RouteList);
+        RegisterHost("serve {--urls=}", "serve", handlers.Serve);
+
+        void RegisterHost(string signature, string name, Func<ConsoleContext, Task<int>> handle) =>
+            line.Register(signature, CommandRegistry.Message(name), context =>
+                CommandFailure.RunAsync(() => handle(context), context.CancellationToken));
     }
 
     public Task<int> RunAsync(string[] args, TextWriter output, TextWriter error) =>

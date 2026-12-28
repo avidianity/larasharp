@@ -67,6 +67,23 @@ public sealed class LockConsoleTests : IDisposable
         Assert.DoesNotContain("private", output.ToString() + error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("route:list")]
+    [InlineData("contract:generate")]
+    [InlineData("contract:check")]
+    public async Task ContractHostFailuresHideApplicationMessages(string command)
+    {
+        var definition = Create().WithRouting(api: _ => throw new InvalidOperationException("PRIVATE_ROUTE"));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await definition.CreateConsole(workspace.FullName).RunAsync([command], TextWriter.Null, error);
+        Assert.Equal(1, exit);
+        var text = error.ToString();
+        Assert.StartsWith(RuntimeCommands.Message("failed"), text, StringComparison.Ordinal);
+        Assert.Contains("System.InvalidOperationException", text, StringComparison.Ordinal);
+        Assert.Contains("LockConsoleTests.cs:line", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_ROUTE", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FrameworkCommandChecksIsolation()
     {

@@ -63,39 +63,39 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         private static bool IsLoginFailure(DbException error) => error.SqlState?.StartsWith("28", StringComparison.Ordinal) == true;
     }
 
-    internal Task Generate(Arguments arguments, TextWriter output) =>
-        RunContract([ContractCommand.Generate, Snapshot(arguments.Get("file"))], output);
+    internal Task<int> Generate(ConsoleContext context) =>
+        RunContract([ContractCommand.Generate, Snapshot(context.Arguments.Get("file"))], context);
 
-    internal Task Check(Arguments arguments, TextWriter output)
+    internal Task<int> Check(ConsoleContext context)
     {
-        List<string> command = [ContractCommand.Check, "--snapshot", Snapshot(arguments.Get("snapshot"))];
-        if (arguments.Get("released") is { } released)
+        List<string> command = [ContractCommand.Check, "--snapshot", Snapshot(context.Arguments.Get("snapshot"))];
+        if (context.Arguments.Get("released") is { } released)
             command.AddRange(["--released", ResolvePath(released)]);
-        return RunContract(command, output);
+        return RunContract(command, context);
     }
 
-    internal Task RouteList(Arguments arguments, TextWriter output) =>
-        RouteListRenderer.WriteAsync(
+    internal async Task<int> RouteList(ConsoleContext context)
+    {
+        var arguments = context.Arguments;
+        await RouteListRenderer.WriteAsync(
             definition,
             arguments.Get("method"),
             arguments.Get("path"),
             arguments.Has("json"),
-            output,
-            CancellationToken.None);
+            context.Output.Writer,
+            context.CancellationToken).ConfigureAwait(false);
+        return CommandExitCodes.Success;
+    }
 
     private string Snapshot(string? file) => ResolvePath(file ?? ContractConsole.SnapshotPath);
 
     private string ResolvePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw new InvalidDataException("Path must not be empty.");
+            throw new CommandFailedException("Path must not be empty.");
         return Path.GetFullPath(path, root);
     }
 
-    private async Task RunContract(IReadOnlyList<string> command, TextWriter output)
-    {
-        using var error = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        if (await ContractCommand.RunAsync(definition, command, output, error, CancellationToken.None).ConfigureAwait(false) != 0)
-            throw new InvalidDataException(error.ToString().TrimEnd());
-    }
+    private Task<int> RunContract(IReadOnlyList<string> command, ConsoleContext context) =>
+        ContractCommand.RunAsync(definition, command, context.Output.Writer, context.Output.ErrorWriter, context.CancellationToken);
 }
