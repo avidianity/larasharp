@@ -12,7 +12,13 @@ internal sealed class SettingReaders
         "Parse", "TryParse", "Split", "TryCreate", "ToBoolean", "ToInt16", "ToInt32", "ToInt64", "ToDouble", "ToDecimal", "ToSingle",
     };
 
-    private readonly List<(string Key, SourceFile File, InvocationExpressionSyntax Call)> reads = [];
+    private static readonly HashSet<string> ParserTypes = new(StringComparer.Ordinal)
+    {
+        "Boolean", "Byte", "SByte", "Int16", "Int32", "Int64", "UInt16", "UInt32", "UInt64", "Double", "Decimal", "Single",
+        "String", "Enum", "Convert", "Uri",
+    };
+
+    private readonly List<(string Key, SourceFile File, SyntaxNode Call)> reads = [];
     internal List<Violation> Parsing { get; } = [];
 
     internal SettingReaders(IReadOnlyList<SourceFile> files)
@@ -20,11 +26,11 @@ internal sealed class SettingReaders
         var imports = SourceFile.ParseText("Imports.cs", "global using System; global using System.Collections.Generic; global using System.Linq;");
         var trees = files.Select(static file => file.Syntax.SyntaxTree).Append(imports.Syntax.SyntaxTree);
         var compilation = CSharpCompilation.Create("Settings", trees,
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location), MetadataReference.CreateFromFile(typeof(Uri).Assembly.Location)]);
         var env = compilation.GetTypeByMetadataName("Larasharp.Framework.Configuration.Env")
             ?? throw new InvalidOperationException("Cannot inspect Env.");
         var getters = env.GetMembers().OfType<IMethodSymbol>()
-            .Where(static method => method.Parameters is [{ Name: "key" }, ..] && method.DeclaredAccessibility == Accessibility.Public)
+            .Where(static method => method.Parameters is [{ Name: "key" }, ..] && method.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal)
             .Select(static method => method.Name).ToHashSet(StringComparer.Ordinal);
         getters.UnionWith(["GetEnvironmentVariable", "ReadEnvironmentValue"]);
         foreach (var file in files)
@@ -43,16 +49,33 @@ internal sealed class SettingReaders
         var sources = new HashSet<SyntaxNode>();
         foreach (var call in candidates)
             InspectRead(file, call, model, env, sources);
-        sources.UnionWith(RawSettings(file, model));
+        foreach (var raw in RawSettings(file, model))
+        {
+            sources.Add(raw);
+            InspectLookup(file, raw, model);
+        }
         if (sources.Count != 0 || repository)
             FindParsing(file, calls, model, sources, repository);
     }
 
-    private static IEnumerable<SyntaxNode> RawSettings(SourceFile file, SemanticModel model) =>
+    private static IEnumerable<MemberAccessExpressionSyntax> RawSettings(SourceFile file, SemanticModel model) =>
         from member in file.Syntax.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
         where member.Name.Identifier.ValueText == "Raw"
             && model.GetSymbolInfo(member).Symbol is IPropertySymbol { ContainingType.Name: "SettingsStore" }
         select member;
+
+    private void InspectLookup(SourceFile file, MemberAccessExpressionSyntax raw, SemanticModel model)
+    {
+        var key = raw.Parent switch
+        {
+            ElementAccessExpressionSyntax index => index.ArgumentList.Arguments[0],
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "TryGetValue" or "GetValueOrDefault",
+                Parent: InvocationExpressionSyntax call } => call.ArgumentList.Arguments[0],
+            _ => null,
+        };
+        if (key is not null && model.GetConstantValue(key.Expression).Value is string name)
+            reads.Add((name, file, raw));
+    }
 
     private void InspectRead(SourceFile file, InvocationExpressionSyntax call, SemanticModel model, INamedTypeSymbol env, HashSet<SyntaxNode> sources)
     {
@@ -100,7 +123,7 @@ internal sealed class SettingReaders
         var locals = DerivedLocals(file, model, sources);
         foreach (var call in calls)
         {
-            if (!Parsers.Contains(Name(call)))
+            if (!IsParser(call, model))
                 continue;
             var input = call.Expression is MemberBindingExpressionSyntax && call.Parent is ConditionalAccessExpressionSyntax conditional
                 ? (SyntaxNode)conditional : call;
@@ -109,17 +132,25 @@ internal sealed class SettingReaders
         }
     }
 
+    private static bool IsParser(InvocationExpressionSyntax call, SemanticModel model)
+    {
+        if (!Parsers.Contains(Name(call)) || model.GetSymbolInfo(call).Symbol is not IMethodSymbol method)
+            return false;
+        var type = method.ContainingType;
+        return type.ContainingNamespace.ToDisplayString() == "System"
+            && ParserTypes.Contains(type.Name);
+    }
+
+    /// <summary>Roslyn identifies the locals written by declarations, assignments, patterns and out arguments.</summary>
     private static HashSet<ISymbol> DerivedLocals(SourceFile file, SemanticModel model, HashSet<SyntaxNode> sources)
     {
         var locals = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var node in file.Syntax.DescendantNodes())
         {
-            if (node is VariableDeclaratorSyntax { Initializer.Value: { } value } variable && Derived(value, model, sources, locals)
-                && model.GetDeclaredSymbol(variable) is { } local)
-                locals.Add(local);
-            if (node is AssignmentExpressionSyntax assignment && Derived(assignment.Right, model, sources, locals)
-                && model.GetSymbolInfo(assignment.Left).Symbol is ILocalSymbol target)
-                locals.Add(target);
+            if (node is not (LocalDeclarationStatementSyntax or AssignmentExpressionSyntax or IsPatternExpressionSyntax or InvocationExpressionSyntax))
+                continue;
+            if (Derived(node, model, sources, locals) && model.AnalyzeDataFlow(node) is { Succeeded: true } flow)
+                locals.UnionWith(flow.WrittenInside.OfType<ILocalSymbol>());
         }
         return locals;
     }

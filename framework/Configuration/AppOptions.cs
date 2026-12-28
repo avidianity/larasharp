@@ -34,12 +34,8 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
 
     public static string Section => "app";
 
-    /// <summary>Reads the environment name without validating unrelated application settings.</summary>
-    public static string? ReadEnvironment(Env env)
-    {
-        ArgumentNullException.ThrowIfNull(env);
-        return env.OptionalString("APP_ENV");
-    }
+    /// <summary>Reads the configured name, or the untrimmed process value when there is no host.</summary>
+    public static string? ReadEnvironment(Env? env = null) => Env.FromStoreOrProcess("APP_ENV", env);
 
     public static AppOptions Read(Env env)
     {
@@ -47,12 +43,13 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
         var timezone = env.String("APP_TIMEZONE", "UTC");
         if (timezone != "UTC" && !TryFindTimeZone(timezone))
             throw SettingsError.Invalid("APP_TIMEZONE");
+        var url = ReadUrl(env);
         return new(env.String("APP_NAME", ""), ReadEnvironment(env) ?? "")
         {
             Debug = env.Bool("APP_DEBUG", false),
             MultiServer = env.Bool("APP_MULTI_SERVER", false),
             MaintenanceDriver = env.String("MAINTENANCE_DRIVER", "file"),
-            Url = ReadUrl(env),
+            Url = url,
             Timezone = timezone,
             Locale = env.String("APP_LOCALE", "en"),
             FallbackLocale = env.String("APP_FALLBACK_LOCALE", "en"),

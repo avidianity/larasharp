@@ -46,11 +46,21 @@ public sealed class SettingReaderTests
     [InlineData("""var text = env.OptionalString("VALUE"); _ = int.Parse(text);""")]
     [InlineData("""var source = env; _ = source.String("ITEMS", "").Split(',');""")]
     [InlineData("""_ = env.OptionalString("ITEMS")?.Split(',');""")]
+    [InlineData("""if (env.OptionalString("FLAG") is { } flag) _ = bool.TryParse(flag, out _);""")]
+    [InlineData("""if (settings.Raw.TryGetValue("CACHE_STORE", out var store)) _ = store.Split(',');""")]
     public void ParsingFollowsTheValueInAnyFile(string code) => Assert.Single(Inspect(code).Parsing);
 
     [Fact]
     public void UnrelatedParsingInAReaderIsAllowed() =>
         Assert.Empty(Inspect("""_ = env.Bool("FLAG", true); _ = int.Parse("42");""").Parsing);
+
+    [Fact]
+    public void RawLookupCountsAsAReader() =>
+        Assert.Single(Inspect("""_ = env.String("CACHE_STORE", ""); settings.Raw.TryGetValue("CACHE_STORE", out var store);""").Duplicates());
+
+    [Fact]
+    public void DomainParsersAreAllowed() =>
+        Assert.Empty(Inspect("""_ = CronExpression.Parse(env.String("JOB_CRON", "* * * * *"));""").Parsing);
 
     private static SourceFile EnvironmentSource() =>
         SourceFile.ParseText("framework/Configuration/Env.cs", Repository.Read("framework/Configuration/Env.cs"));
@@ -59,7 +69,9 @@ public sealed class SettingReaderTests
         EnvironmentSource(),
         SourceFile.ParseText("framework/Cache/OrdinaryReader.cs", $$"""
             using Larasharp.Framework.Configuration;
-            class OrdinaryReader { void Read(Env env) { {{code}} } }
+            class SettingsStore { internal IReadOnlyDictionary<string, string> Raw { get; } }
+            class CronExpression { public static CronExpression Parse(string text) => new(); }
+            class OrdinaryReader { void Read(Env env, SettingsStore settings) { {{code}} } }
             """),
     ]);
 }

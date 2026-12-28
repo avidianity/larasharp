@@ -7,6 +7,13 @@ namespace Larasharp.Tests.Unit.Configuration;
 
 public sealed class AppSettingsTests
 {
+    [Fact]
+    public void InvalidAddressPrecedesInvalidDebugFlag()
+    {
+        var env = new Env(new Dictionary<string, string> { ["APP_URL"] = "relative", ["APP_DEBUG"] = "maybe" });
+        Assert.Equal("APP_URL", Assert.Throws<InvalidDataException>(() => AppOptions.Read(env)).Message);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

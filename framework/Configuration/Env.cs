@@ -34,6 +34,10 @@ public sealed class Env
         return copy;
     }
 
+    /// <summary>Without a settings store, preserve the process value exactly, including an empty string.</summary>
+    internal static string? FromStoreOrProcess(string key, Env? env) =>
+        env is null ? Environment.GetEnvironmentVariable(key) : env.OptionalString(key);
+
     public string String(string key, string defaultValue) => OptionalString(key) ?? defaultValue;
 
     public string? OptionalString(string key, string? defaultValue = null)

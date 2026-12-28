@@ -139,7 +139,7 @@ public static class ScheduledJobFrequencies
         return job.When((services, _) =>
         {
             var current = services?.GetService<IHostEnvironment>()?.EnvironmentName
-                ?? AppOptions.ReadEnvironment(SettingsStore.FromEnvironment().CreateEnv())
+                ?? AppOptions.ReadEnvironment()
                 ?? "Production";
             return Task.FromResult(allowed.Contains(current));
         });
