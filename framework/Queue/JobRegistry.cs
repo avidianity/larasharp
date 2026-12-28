@@ -9,6 +9,11 @@ namespace Larasharp.Framework.Queue;
 /// </summary>
 public sealed class JobRegistry
 {
+    private static readonly JsonSerializerOptions JobOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private const string Root = "Larasharp.";
     private readonly ConcurrentDictionary<string, Type> aliases = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Type> types = new(StringComparer.Ordinal);
@@ -70,11 +75,11 @@ public sealed class JobRegistry
     public static string Serialize(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return JsonSerializer.Serialize(value, value.GetType(), PayloadJson.Options);
+        return JsonSerializer.Serialize(value, value.GetType(), JobOptions);
     }
 
     /// <summary>Reads an object of a registered type.</summary>
     public object Deserialize(string name, string json) =>
-        JsonSerializer.Deserialize(json, Resolve(name), PayloadJson.Options)
+        JsonSerializer.Deserialize(json, Resolve(name), JobOptions)
             ?? throw new JsonException($"Empty data for {name}.");
 }
