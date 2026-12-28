@@ -161,6 +161,7 @@ def verify_tenancy_guide(app_dir, version, env):
         run("dotnet", "run", "--project", "app", "--", *arguments)
 
     text = GUIDE.read_text(encoding="utf-8")
+    run("dotnet", "add", "app", "package", "Larasharp.Database.Sqlite", "--version", version)
     env = env | sqlite_settings(app_dir)
     steps = commands(text)
     console("make:controller", "Orders", "ShowOrder")

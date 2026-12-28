@@ -9,6 +9,8 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Validation;
 
+// Keep the timing check clear of other validation workloads and changes to the shared defaults.
+[Collection(PasswordRuleDefaultsGroup.Name)]
 public sealed class ValidationMediumRegressionsTests
 {
     public ValidationMediumRegressionsTests()
