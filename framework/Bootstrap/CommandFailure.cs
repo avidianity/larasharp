@@ -3,6 +3,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 using System.Text;
 
@@ -37,14 +38,9 @@ internal static class CommandFailure
         var cause = safe ? error.InnerException : error;
         if (cause is not null && error is not CommandFailedException)
         {
-            try
-            {
-                await services.GetRequiredService<IApplicationExceptionHandler>().ReportAsync(cause, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception failure) when (failure is not OutOfMemoryException)
-            {
-                // The command has already shown its failure. A custom reporter cannot change its exit code.
-            }
+            // The command has already shown its failure. A custom reporter cannot change its exit code or keep it running.
+            await ExceptionReporting.ReportSafelyAsync(services, null,
+                services.GetService<ILogger<ExceptionHandler>>() ?? NullLogger<ExceptionHandler>.Instance, "command", cause, CancellationToken.None).ConfigureAwait(false);
         }
         if (output is null)
             throw new CommandFailedException(message, error);

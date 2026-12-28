@@ -38,15 +38,9 @@ internal sealed class CommandConsole(IOptionsMonitor<ConsoleLoggerOptions> optio
         {
             if (exception is not null && Duplicates.Contains((category, eventId.Name)))
                 return;
-            if (exception is not null && eventId.Name == "ReportingFailed" &&
-                (category == typeof(QueueManager).FullName || category == "Larasharp.Framework.Http.Bootstrap.LiveHealthCheck"))
+            if (exception is not null && Replacements.TryGetValue((category, eventId.Name), out var safe))
             {
-                inner.Log(logLevel, eventId, "Exception reporting failed.", null, static (message, _) => message);
-                return;
-            }
-            if (exception is not null && category == typeof(ExceptionHandler).FullName && eventId.Name == "LogCallbackFailure")
-            {
-                inner.Log(logLevel, eventId, "Exception handler callback failed.", null, static (message, _) => message);
+                inner.Log(logLevel, eventId, safe, null, static (message, _) => message);
                 return;
             }
             inner.Log(logLevel, eventId, state, exception, formatter);
@@ -55,6 +49,17 @@ internal sealed class CommandConsole(IOptionsMonitor<ConsoleLoggerOptions> optio
 
     private const string Host = "Microsoft.Extensions.Hosting.Internal.Host";
     private const string Checks = "Microsoft.Extensions.Diagnostics.HealthChecks.DefaultHealthCheckService";
+    private const string ReportingFailed = "Exception reporting failed.";
+
+    /// <summary>Failures of the reporting itself: they stay visible without the text of the exception.</summary>
+    private static readonly Dictionary<(string Category, string? Event), string> Replacements = new()
+    {
+        [(typeof(QueueManager).FullName!, "ReportingFailed")] = ReportingFailed,
+        [(typeof(ExceptionHandler).FullName!, "ReportingFailed")] = ReportingFailed,
+        [("Larasharp.Framework.Http.Bootstrap.LiveHealthCheck", "ReportingFailed")] = ReportingFailed,
+        [(typeof(ExceptionHandler).FullName!, "LogCallbackFailure")] = "Exception handler callback failed.",
+    };
+
     private static readonly HashSet<(string Category, string? Event)> Duplicates =
     [
         (typeof(QueueManager).FullName!, "Released"),

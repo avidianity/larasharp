@@ -6,6 +6,11 @@ namespace Larasharp.Framework.Foundation;
 /// <summary>Reports application errors without stopping a long-running service if reporting fails.</summary>
 public static partial class ExceptionReporting
 {
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+
+    /// <summary>The default log sink needs a moment after its deadline to say that a report was not delivered.</summary>
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(1);
+
     /// <summary>Uses the supplied handler or resolves one from the current scope.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exception reporting failures must not terminate the worker or scheduler loop.")]
     public static async Task ReportSafelyAsync(
@@ -23,10 +28,12 @@ public static partial class ExceptionReporting
         {
             // A failed reservation can race shutdown. Give the report its own bounded lifetime.
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            limit.CancelAfter(Limit);
             var report = handler.ReportAsync(exception, limit.Token);
-            // The default sink observes this deadline and emits the delivery warning before returning.
-            await (handler is ExceptionHandler ? report : report.WaitAsync(limit.Token)).ConfigureAwait(false);
+            // A callback of the application can ignore the token, so the wait ends without it.
+            _ = report.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            await report.WaitAsync(Limit + Grace, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception secondary) when (secondary is not OutOfMemoryException)
         {

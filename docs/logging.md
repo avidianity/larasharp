@@ -29,6 +29,8 @@ The default log sink waits up to five seconds for each report.
 These delays add up when several operations fail in sequence.
 Once shutdown starts, all reports share half the host shutdown timeout, including writes already in progress.
 If a report times out, the sink writes `Exception report was not delivered.` to standard error at most once per minute.
+If the driver fails at once instead, the exception handler logs that failure, also at most once per minute.
+Commands, workers and scheduled tasks stop waiting for a `Report` callback after six seconds and continue.
 If a driver ignores cancellation, the sink skips further writes until the outstanding write finishes.
 A listener cannot recursively report through the same handler.
 Background cache refreshes and hosted services also report failures through the application exception handler.

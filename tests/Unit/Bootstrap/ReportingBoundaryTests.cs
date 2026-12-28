@@ -59,6 +59,56 @@ public sealed class ReportingBoundaryTests : IDisposable
     }
 
     [Fact]
+    public async Task ACallbackThatNeverEndsCannotKeepACommandRunning()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        var run = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithExceptions(exceptions => exceptions.Report<IOException>(_ => release.Task))
+            .WithRouting(console: schedule => schedule.Call("broken", _ => throw new IOException("private")))
+            .CreateConsole(workspace.FullName).RunAsync(["schedule:run"], TextWriter.Null, TextWriter.Null, null, Token);
+        try
+        {
+            Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(15), Token));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await run.ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task ADriverThatFailsAtOnceIsMentionedOncePerMinute()
+    {
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        using var output = new StringWriter();
+        var previous = System.Console.Out;
+        var app = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithProviders(() => [new Provider(services => services.AddKeyedSingleton<ILogDriver>("single", new BrokenDriver()))]);
+        try
+        {
+            System.Console.SetOut(output);
+            using var host = ConsoleHost.Build(app, workspace.FullName, app.LoadConfiguration(workspace.FullName),
+                new Framework.Console.CommandSignatureAttribute("queue:work", "test"));
+            var handler = host.Services.GetRequiredService<IApplicationExceptionHandler>();
+            foreach (var name in new[] { "first", "second", "third" })
+                await handler.ReportAsync(new IOException(name), Token);
+        }
+        finally
+        {
+            System.Console.SetOut(previous);
+        }
+        Assert.Equal(2, output.ToString().Split("Exception handler callback failed.").Length);
+        Assert.DoesNotContain("private-disk", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private sealed class BrokenDriver : ILogDriver
+    {
+        public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken) => throw new IOException("private-disk");
+    }
+
+    [Fact]
     public async Task AListenerCannotRecursivelyReportItsFailure()
     {
         var calls = 0;

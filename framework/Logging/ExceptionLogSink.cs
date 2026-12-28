@@ -56,14 +56,23 @@ internal sealed class ExceptionLogSink : IExceptionReportSink, IDisposable
             _ = write.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
+        catch (Exception error) when (error is not OutOfMemoryException && !TakeWarning())
+        {
+            // The handler logs the first failure of a minute. A destination that stays broken must not flood the console.
+        }
     }
 
     private void Warn()
     {
+        if (TakeWarning())
+            System.Console.Error.WriteLine("Exception report was not delivered.");
+    }
+
+    private bool TakeWarning()
+    {
         var now = Environment.TickCount64;
         var next = Volatile.Read(ref nextWarning);
-        if (now >= next && Interlocked.CompareExchange(ref nextWarning, now + 60000, next) == next)
-            System.Console.Error.WriteLine("Exception report was not delivered.");
+        return now >= next && Interlocked.CompareExchange(ref nextWarning, now + 60000, next) == next;
     }
 
     private async Task WriteAsync(Exception exception, LogLevel level, IReadOnlyDictionary<string, object?> context, CancellationToken cancellationToken)
