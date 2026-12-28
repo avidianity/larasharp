@@ -26,6 +26,7 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         services.AddDriverSetting<IAuthGuard>("AUTH_GUARD", static guard => guard.Name, fallback: NullAuthGuard.GuardName);
         services.AddSettings<AuthOptions>();
         services.TryAddSingleton(ResolveDefaultOptions);
+        services.AddDriverName<IAuthGuard>(NullAuthGuard.GuardName);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthGuard, NullAuthGuard>());
         services.TryAddScoped<ITokenRevocationStore>(provider =>
             provider.GetService<CacheStore>() is { } cache

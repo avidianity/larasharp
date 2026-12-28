@@ -46,6 +46,8 @@ public sealed class QueueManager
 
     internal JobRunner Runner { get; }
 
+    internal IEnumerable<string> ConnectionNames => connections.Keys;
+
     internal Func<QueueConnection, Exception, bool>? LockRollsBackOverride { get; init; }
 
     /// <summary>Finds a connection by name.</summary>

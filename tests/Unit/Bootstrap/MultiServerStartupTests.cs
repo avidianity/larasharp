@@ -166,6 +166,7 @@ public sealed class MultiServerStartupTests : IDisposable
                 new DelegatingAtomicStore(new MemoryAtomicStore(TimeProvider.System)) { Reach = StoreReach.Machine });
         });
 
+        Assert.Contains("CACHE_STORE", error.Message, StringComparison.Ordinal);
         Assert.Collection(
             IssueLines(error.Message),
             line => Assert.StartsWith("- QUEUE_CONNECTION: The queue connection 'file' keeps its jobs on one machine.", line, StringComparison.Ordinal),

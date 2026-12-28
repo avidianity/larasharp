@@ -9,6 +9,9 @@ internal sealed class DriverCatalog(IServiceCollection services)
                 && descriptor.ServiceType == serviceType
                 && descriptor.ServiceKey is string)
             .Select(static descriptor => (string)descriptor.ServiceKey!)
+            .Concat(services.Where(static entry => !entry.IsKeyedService)
+                .Select(static entry => entry.ImplementationInstance).OfType<Registration>()
+                .Where(entry => entry.DriverType == serviceType).Select(static entry => entry.Name))
             .Where(DriverName.IsValid)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];

@@ -34,6 +34,8 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         var normalized = selected is null ? "" : DatabaseOptions.NormalizeDriverName(selected);
         if (string.IsNullOrWhiteSpace(normalized) || !installed.Contains(normalized, StringComparer.Ordinal))
         {
+            if (installed.Length == 0 || DriverPackages.Find("DB_CONNECTION", normalized) is not null)
+                throw SettingsError.UnregisteredDriver("DB_CONNECTION", normalized);
             var label = !string.IsNullOrWhiteSpace(normalized) && DriverName.IsValid(normalized)
                 ? $"Database driver '{normalized}'"
                 : "DB_CONNECTION";

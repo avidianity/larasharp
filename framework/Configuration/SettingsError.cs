@@ -5,6 +5,16 @@ public static class SettingsError
 {
     private const string Safe = "larasharp.config.safe";
 
+    /// <summary>Marks a setting name, without its value, as safe for the console.</summary>
+    public static InvalidDataException Invalid(string setting, Exception? cause = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(setting);
+        var error = new InvalidDataException(setting, cause);
+        error.Data[Safe] = true;
+        error.Data["larasharp.config.name"] = true;
+        return error;
+    }
+
     /// <summary>Creates an error such as <c>REDIS_CONNECTION is required.</c></summary>
     public static InvalidDataException Missing(string setting) => Of(setting, "is required.");
 
@@ -52,6 +62,6 @@ public static class SettingsError
     {
         ArgumentNullException.ThrowIfNull(error);
         ArgumentException.ThrowIfNullOrWhiteSpace(problem);
-        return error.Data[Safe] is true ? error.Message : $"{error.Message} {problem}";
+        return error.Data[Safe] is true && error.Data["larasharp.config.name"] is not true ? error.Message : $"{error.Message} {problem}";
     }
 }

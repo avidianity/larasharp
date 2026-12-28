@@ -25,8 +25,13 @@ public sealed record QueueOptions(string Connection) : ISettings<QueueOptions>
         services.CheckDriverDependencies<QueueOptions>(Connection);
         var names = services.GetServices<QueueConnection>().Select(static item => item.Name)
             .Concat(services.GetServices<IQueueBackend>().Select(backend => backend.FindConnection(services)?.Name).OfType<string>());
-        if (!names.Contains(Connection, StringComparer.Ordinal))
-            throw SettingsError.UnregisteredDriver(Setting, Connection,
+        CheckConnection(Connection, names);
+    }
+
+    internal static void CheckConnection(string connection, IEnumerable<string> names)
+    {
+        if (!names.Contains(connection, StringComparer.Ordinal))
+            throw SettingsError.UnregisteredDriver(Setting, connection,
                 registered: [.. names.Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
     }
 }

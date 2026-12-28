@@ -20,6 +20,54 @@ public sealed class OptionalPackageTests
         string.Join('\n', File.ReadLines(fixture.PathName).Where(static line => !line.StartsWith("DB_", StringComparison.Ordinal)))
             .Replace("CACHE_STORE=array", $"CACHE_STORE={store}", StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("AUTH_GUARD", "jwt", "Authentication.Jwt", "about", "queue:work --once")]
+    [InlineData("AUTH_GUARD", "oauth", "OAuth", "about", "queue:work --once")]
+    [InlineData("QUEUE_CONNECTION", "redis", "Queue.Redis", "queue:work redis --once")]
+    [InlineData("QUEUE_CONNECTION", "database", "Queue.Database", "queue:work database --once")]
+    [InlineData("DB_CONNECTION", "pgsql", "Database.Postgres", "make:migration items")]
+    [InlineData("DB_CONNECTION", "sqlite", "Database.Sqlite", "make:migration items")]
+    public async Task MissingPackageIsActionable(string key, string name, string package, params string[] commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        var settings = LocalSettings(fixture, "array");
+        if (key != "QUEUE_CONNECTION")
+            settings += $"\n{key}={name}\n";
+        await File.WriteAllTextAsync(fixture.PathName, settings, token);
+        var expected = $"{key}={name} needs package Larasharp.{package}.";
+        if (key == "AUTH_GUARD")
+        {
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                Bare.RunConsoleHostAsync(fixture.Root, (_, _) => Task.CompletedTask, token));
+            Assert.Equal(expected, error.Message);
+        }
+        foreach (var command in commands)
+        {
+            using var error = new StringWriter();
+            Assert.Equal(1, await Bare.CreateConsole(fixture.Root).RunAsync(command.Split(' '), TextWriter.Null, error, null, token));
+            Assert.Equal(expected, error.ToString().Trim());
+        }
+    }
+
+    [Theory]
+    [InlineData("AUTH_GUARD=private", "about", "Registered: null.")]
+    [InlineData("DB_CONNECTION=private", "make:migration items", "DB_CONNECTION names a driver that no installed package registers.")]
+    [InlineData("", "queue:work private --once", "Registered: ")]
+    public async Task SettingErrorsKeepNamesAndHideUnknownValues(string setting, string input, string expected)
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        ArgumentNullException.ThrowIfNull(input);
+        var settings = LocalSettings(fixture, "array");
+        await File.WriteAllTextAsync(fixture.PathName, settings + $"\n{setting}\n", token);
+        using var error = new StringWriter();
+        Assert.Equal(1, await Bare.CreateConsole(fixture.Root).RunAsync(input.Split(' '), TextWriter.Null, error, null, token));
+        Assert.Contains(expected, error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("private", error.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task PublishUsesInstalledPackagesBeforeSettingsExist()
     {

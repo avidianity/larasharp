@@ -13,6 +13,10 @@ public static class JobCommands
     /// <summary>Runs <c>queue:work</c> until shutdown, restart, a limit or a timeout.</summary>
     public static async Task<int> WorkAsync(QueueManager queue, WorkerOptions options, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Connection is { } connection)
+            QueueOptions.CheckConnection(connection, queue.ConnectionNames);
         var stop = await new Worker(queue, options).RunAsync(cancellationToken).ConfigureAwait(false);
         return stop == WorkerStop.TimedOut ? 1 : 0;
     }

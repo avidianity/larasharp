@@ -170,6 +170,6 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         issues.Add(
             "IAtomicStore",
             $"{store.GetType().Name} keeps job locks, scheduler locks, rate limits, and restart signals {place}.",
-            "Register a shared IAtomicStore.");
+            "Configure CACHE_STORE, QUEUE_CONNECTION or DB_CONNECTION to use an atomic store that every server reaches.");
     }
 }

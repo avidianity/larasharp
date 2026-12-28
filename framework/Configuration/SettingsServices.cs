@@ -103,12 +103,20 @@ public static class SettingsServices
 
     private sealed record SettingsReader(Action<IServiceProvider> Read);
 
+    /// <summary>Lists registered driver names without resolving the drivers.</summary>
+    public static IReadOnlyList<string> DriverNames<TDriver>(this IServiceProvider services) where TDriver : notnull
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<DriverCatalog>()?.NamesOf(typeof(TDriver)) ?? [];
+    }
+
     /// <summary>Declares the name of a driver registered without a service key, without constructing it for diagnostics.</summary>
     public static void AddDriverName<TDriver>(this IServiceCollection services, string name)
         where TDriver : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        services.TryAddSingleton(new DriverCatalog(services));
         services.AddSingleton(new DriverCatalog.Registration(typeof(TDriver), name));
     }
 
@@ -183,7 +191,7 @@ public static class SettingsServices
             throw SettingsError.Missing(setting);
         if (services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(TDriver), name))
             return;
-        throw SettingsError.UnregisteredDriver(setting, name, subject, services.GetService<DriverCatalog>()?.NamesOf(typeof(TDriver)) ?? []);
+        throw SettingsError.UnregisteredDriver(setting, name, subject, services.DriverNames<TDriver>());
     }
 
     internal static SettingsStore? FindStore(IServiceCollection services)
