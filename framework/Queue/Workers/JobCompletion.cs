@@ -135,7 +135,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         }
         catch (Exception error) when (contain && error is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(Runtime.Logger, connection, error);
+            await Runtime.WorkerErrorAsync(connection, error).ConfigureAwait(false);
         }
     }
 
@@ -185,6 +185,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
     {
         var failed = new FailedJob(successor.Id, connection.Name, successor.Queue, successor, error.ToString(), Runtime.Time.GetUtcNow());
         await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+        await Runtime.ReportAsync(connection.Name, error).ConfigureAwait(false);
         JobsLog.Failed(Runtime.Logger, successor.Job, successor.Id, 0, error);
         QueueMetrics.Failed(connection.Name, successor.Queue, successor.Job, TimeSpan.Zero);
         await NotifyFailedAsync(connection.Name, successor, error, cancellationToken).ConfigureAwait(false);
@@ -202,7 +203,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         await NotifyFailedAsync(connection.Name, successor, error, cancellationToken).ConfigureAwait(false);
         var catchFailure = await DispatchChainCatchAsync(completed.ChainCatch, connection.Name, cancellationToken).ConfigureAwait(false);
         if (catchFailure is not null)
-            JobsLog.WorkerError(Runtime.Logger, connection.Name, catchFailure);
+            await Runtime.WorkerErrorAsync(connection.Name, catchFailure).ConfigureAwait(false);
     }
 
     public Task UnlockAsync(JobPayload payload, CancellationToken cancellationToken) =>
@@ -218,7 +219,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(Runtime.Logger, connection, error);
+            await Runtime.WorkerErrorAsync(connection, error).ConfigureAwait(false);
         }
     }
 
@@ -232,7 +233,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(Runtime.Logger, connection, error);
+            await Runtime.WorkerErrorAsync(connection, error).ConfigureAwait(false);
         }
     }
 
@@ -318,7 +319,7 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(Runtime.Logger, connection ?? "default", error);
+            await Runtime.WorkerErrorAsync(connection ?? "default", error).ConfigureAwait(false);
         }
     }
 

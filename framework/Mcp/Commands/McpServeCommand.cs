@@ -11,7 +11,7 @@ internal sealed class McpServeCommand(McpServerRegistry registry, IServiceProvid
     public override async Task<int> ExecuteAsync(ConsoleContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var server = context.Argument("server") is { } name ? registry.Get(name) : Only();
+        var server = context.Argument("server") is { } name ? Named(name) : Only();
         server.Catalog(services);
         var input = System.Console.OpenStandardInput();
         await using var inputLifetime = input.ConfigureAwait(false);
@@ -21,8 +21,12 @@ internal sealed class McpServeCommand(McpServerRegistry registry, IServiceProvid
         return CommandExitCodes.Success;
     }
 
+    private McpServerDefinition Named(string name) =>
+        registry.All.FirstOrDefault(server => string.Equals(server.Name, name, StringComparison.Ordinal))
+        ?? throw new CommandFailedException($"No MCP server is named '{name}'. Run mcp:list to see the registered servers.");
+
     private McpServerDefinition Only() =>
         registry.All.Count == 1
             ? registry.All.First()
-            : throw new InvalidOperationException($"Name one of the {registry.All.Count} registered MCP servers. Run mcp:list to see them.");
+            : throw new CommandFailedException($"Name one of the {registry.All.Count} registered MCP servers. Run mcp:list to see them.");
 }

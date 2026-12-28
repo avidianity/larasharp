@@ -377,15 +377,15 @@ public sealed class ScheduledJob
             await hook(services, cancellationToken).ConfigureAwait(false);
     }
 
-    internal Task RunOnSuccessAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
-        ScheduleHooks.RunAsync(successHooks, hook => hook(services, cancellationToken), logger, Name, instant, cancellationToken);
+    internal Task RunOnSuccessAsync(IServiceProvider? services, ScheduleFailure failure, CancellationToken cancellationToken) =>
+        ScheduleHooks.RunAsync(successHooks, hook => hook(services, cancellationToken), failure, cancellationToken);
 
     internal Task RunOnFailureAsync(
-        IServiceProvider? services, Exception error, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
-        ScheduleHooks.RunAsync(failureHooks, hook => hook(services, error, cancellationToken), logger, Name, instant, cancellationToken);
+        IServiceProvider? services, Exception error, ScheduleFailure failure, CancellationToken cancellationToken) =>
+        ScheduleHooks.RunAsync(failureHooks, hook => hook(services, error, cancellationToken), failure, cancellationToken);
 
-    internal Task RunAfterAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
-        ScheduleHooks.RunAsync(afterHooks, hook => hook(services, cancellationToken), logger, Name, instant, cancellationToken);
+    internal Task RunAfterAsync(IServiceProvider? services, ScheduleFailure failure, CancellationToken cancellationToken) =>
+        ScheduleHooks.RunAsync(afterHooks, hook => hook(services, cancellationToken), failure, cancellationToken);
 
     private bool MatchesMinute(DateTimeOffset instant) =>
         Expression.IsDue(instant, Zone) && (!LastDayOfMonthOnly || IsLastDayOfLocalMonth(instant));

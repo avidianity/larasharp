@@ -42,6 +42,9 @@ public sealed class CacheStartupTests
         var output = result.Output + result.Error;
         Assert.Contains("Startup checks failed", output, StringComparison.Ordinal);
         Assert.Contains("The server refused the login", output, StringComparison.Ordinal);
+        Assert.Contains("28P01", result.Log, StringComparison.Ordinal);
+        Assert.Contains("PostgresException", result.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("PostgresException", output, StringComparison.Ordinal);
         Assert.DoesNotContain(database.Password!, output, StringComparison.Ordinal);
         Assert.DoesNotContain("   at ", output, StringComparison.Ordinal);
     }
@@ -131,7 +134,14 @@ public sealed class CacheStartupTests
                 var result = await RunAsync(login.ConnectionString, ["serve", "--urls=http://127.0.0.1:0"]).ConfigureAwait(true);
                 var output = result.Output + result.Error;
                 Assert.NotEqual(0, result.Exit);
-                Assert.Contains(expected, output, StringComparison.Ordinal);
+                if (usage)
+                    Assert.Contains(expected, output, StringComparison.Ordinal);
+                else
+                {
+                    Assert.Contains(expected, result.Log, StringComparison.Ordinal);
+                    Assert.DoesNotContain(expected, output, StringComparison.Ordinal);
+                }
+                Assert.DoesNotContain("   at ", output, StringComparison.Ordinal);
                 Assert.DoesNotContain(login.Password!, output, StringComparison.Ordinal);
                 Assert.DoesNotContain("dbug:", output, StringComparison.Ordinal);
             }
@@ -187,13 +197,16 @@ public sealed class CacheStartupTests
         }
     }
 
-    private static async Task<(int Exit, string Output, string Error)> RunAsync(string database, string[] args)
+    private static async Task<(int Exit, string Output, string Error, string Log)> RunAsync(string database, string[] args)
     {
         var workspace = RuntimeProcess.CreateWorkspace("cache startup ");
         try
         {
             Configure(workspace, database);
-            return await RuntimeProcess.ExecuteStreamsAsync(workspace.FullName, args, "local").ConfigureAwait(true);
+            var result = await RuntimeProcess.ExecuteStreamsAsync(workspace.FullName, args, "local").ConfigureAwait(true);
+            var path = Path.Combine(workspace.FullName, "storage", "logs", "larasharp.log");
+            var log = File.Exists(path) ? await File.ReadAllTextAsync(path, Token).ConfigureAwait(true) : string.Empty;
+            return (result.Exit, result.Output, result.Error, log);
         }
         finally
         {
@@ -207,6 +220,7 @@ public sealed class CacheStartupTests
         TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["LOG_LEVEL"] = "warning",
+            ["LOG_CHANNEL"] = "single",
             ["CACHE_STORE"] = "database",
             ["DB_HOST"] = config.Host!,
             ["DB_PORT"] = config.Port.ToString(CultureInfo.InvariantCulture),

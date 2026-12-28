@@ -11,14 +11,17 @@ namespace Larasharp.Framework.Queue.Commands;
 public static class JobCommands
 {
     /// <summary>Runs <c>queue:work</c> until shutdown, restart, a limit or a timeout.</summary>
-    public static async Task<int> WorkAsync(QueueManager queue, WorkerOptions options, CancellationToken cancellationToken)
+    public static Task<int> WorkAsync(QueueManager queue, WorkerOptions options, CancellationToken cancellationToken) =>
+        WorkAsync(queue, options, TextWriter.Null, cancellationToken);
+
+    internal static async Task<int> WorkAsync(QueueManager queue, WorkerOptions options, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
         if (options.Connection is { } connection)
             QueueOptions.CheckConnection(connection, queue.ConnectionNames);
-        var stop = await new Worker(queue, options).RunAsync(cancellationToken).ConfigureAwait(false);
-        return stop == WorkerStop.TimedOut ? 1 : 0;
+        var stop = await new Worker(queue, options) { CommandError = error }.RunAsync(cancellationToken).ConfigureAwait(false);
+        return stop is WorkerStop.TimedOut or WorkerStop.ConnectionFailed ? 1 : 0;
     }
 
     /// <summary>Runs <c>queue:restart</c>.</summary>
@@ -226,8 +229,8 @@ public static class JobCommands
     }
 
     private static Task Row(TextWriter writer, object?[] cells, CancellationToken cancellationToken) =>
-        Line(writer, string.Join('\t', cells), cancellationToken);
+        writer.WriteLineAsync(string.Join('\t', cells.Select(static cell => Console.ConsoleText.SingleLine(cell?.ToString() ?? string.Empty))).AsMemory(), cancellationToken);
 
     private static Task Line(TextWriter writer, string text, CancellationToken cancellationToken) =>
-        writer.WriteLineAsync(text.AsMemory(), cancellationToken);
+        writer.WriteLineAsync(Console.ConsoleText.SingleLine(text).AsMemory(), cancellationToken);
 }

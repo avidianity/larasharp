@@ -9,6 +9,7 @@ namespace Larasharp.Framework.Foundation;
 /// <summary>Default implementation of <see cref="IApplicationExceptionHandler"/>.</summary>
 public sealed partial class ExceptionHandler : IApplicationExceptionHandler
 {
+    private readonly AsyncLocal<bool> reporting = new();
     private static readonly object ReportedMarker = new();
 
     private readonly ReportableCallback[] reportCallbacks;
@@ -62,6 +63,21 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(exception);
+        if (reporting.Value)
+            return;
+        reporting.Value = true;
+        try
+        {
+            await ReportCoreAsync(exception, context, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            reporting.Value = false;
+        }
+    }
+
+    private async Task ReportCoreAsync(Exception exception, IReadOnlyDictionary<string, object?>? context, CancellationToken cancellationToken)
+    {
         var mapped = Map(exception);
         if (IsIgnored(mapped))
             return;

@@ -190,8 +190,8 @@ public sealed class ScheduleLifecycleAndCliTests
         Assert.Contains("Unable to find", missingErr.ToString(), StringComparison.Ordinal);
 
         using var failOut = new StringWriter();
-        Assert.Equal(1, await ScheduleCommands.TestAsync(multiScheduler, "broken", failOut, TextWriter.Null, Token).ConfigureAwait(true));
-        Assert.Contains("dispatch failed", failOut.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, await ScheduleCommands.TestAsync(multiScheduler, "broken", TextWriter.Null, failOut, Token).ConfigureAwait(true));
+        Assert.Contains("Scheduled task broken failed.", failOut.ToString(), StringComparison.Ordinal);
 
         using var intOut = new StringWriter();
         Assert.Equal(0, await ScheduleCommands.InterruptAsync(multiScheduler, intOut, Token).ConfigureAwait(true));

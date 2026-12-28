@@ -17,4 +17,7 @@ public enum WorkerStop
 
     /// <summary>A job ignored its timeout; the process must exit so the reservation can expire.</summary>
     TimedOut,
+
+    /// <summary>A bounded command could not use the queue connection.</summary>
+    ConnectionFailed,
 }

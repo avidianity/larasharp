@@ -2,6 +2,8 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Console;
@@ -43,7 +45,8 @@ public static class ConsoleHost
         Func<IServiceProvider, CancellationToken, Task<int>> action,
         CommandSignatureAttribute? command,
         CancellationToken cancellationToken,
-        bool reservesStandardOutput = false)
+        bool reservesStandardOutput = false,
+        TextWriter? errorOutput = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(action);
@@ -54,42 +57,62 @@ public static class ConsoleHost
             cancellationToken);
         var token = linked.Token;
         if (token.IsCancellationRequested)
-            return cancellationToken.IsCancellationRequested
-                ? CommandExitCodes.Interrupted
-                : CommandExitCodes.Success;
-        var started = false;
+            return CancellationExit(cancellationToken);
+        BackgroundReports? background = null;
+        var result = CommandExitCodes.Success;
         try
         {
-            if (command?.Boots != false)
+            try
             {
-                await host.StartAsync(token).ConfigureAwait(false);
-                started = true;
+                if (command?.Boots != false)
+                {
+                    await host.StartAsync(token).ConfigureAwait(false);
+                    background = new BackgroundReports(host.Services, command is null ? null : errorOutput ?? System.Console.Error);
+                }
+                result = await InvokeAsync(host.Services, action, token).ConfigureAwait(false);
             }
-
-            var scope = host.Services.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                var exitCode = CommandExitCodes.Success;
-                await scope.ServiceProvider.GetRequiredService<Func<IServiceProvider, Func<Task>, Task>>()(scope.ServiceProvider, async () =>
-                    exitCode = await action(scope.ServiceProvider, token).ConfigureAwait(false)).ConfigureAwait(false);
-                return exitCode;
+                result = CancellationExit(cancellationToken);
             }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            return cancellationToken.IsCancellationRequested
-                ? CommandExitCodes.Interrupted
-                : CommandExitCodes.Success;
-        }
-        catch (Exception error) when (command is not null && error is not OutOfMemoryException)
-        {
-            throw await CommandFailure.ReportAsync(error, host.Services).ConfigureAwait(false);
+            catch (Exception error) when (command is not null && error is not OutOfMemoryException)
+            {
+                result = await CommandFailure.ReportAsync(error, host.Services, errorOutput).ConfigureAwait(false);
+            }
         }
         finally
         {
-            if (started)
-                await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            if (background is not null)
+                result = await StopAsync(host, command, errorOutput, result, background).ConfigureAwait(false);
         }
+        return result;
+    }
+
+    private static int CancellationExit(CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested ? CommandExitCodes.Interrupted : CommandExitCodes.Success;
+
+    private static async Task<int> StopAsync(IHost host, CommandSignatureAttribute? command, TextWriter? errorOutput, int result, BackgroundReports background)
+    {
+        try
+        {
+            await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            await background.FinishAsync().ConfigureAwait(false);
+            return result;
+        }
+        catch (Exception error) when (command is not null && error is not OutOfMemoryException)
+        {
+            return await CommandFailure.ReportAsync(error, host.Services, errorOutput).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<int> InvokeAsync(IServiceProvider services, Func<IServiceProvider, CancellationToken, Task<int>> action, CancellationToken token)
+    {
+        var scope = services.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var exitCode = CommandExitCodes.Success;
+        await scope.ServiceProvider.GetRequiredService<Func<IServiceProvider, Func<Task>, Task>>()(scope.ServiceProvider, async () =>
+            exitCode = await action(scope.ServiceProvider, token).ConfigureAwait(false)).ConfigureAwait(false);
+        return exitCode;
     }
 
     internal static IHost Build(
@@ -111,12 +134,14 @@ public static class ConsoleHost
             // Protocol commands already send their diagnostic log to stderr.
             if (!reservesStandardOutput)
                 builder.Logging.AddFilter<ConsoleLoggerProvider>(typeof(ExceptionHandler).FullName, LogLevel.None);
+            builder.Logging.AddFilter<ConsoleLoggerProvider>(typeof(QueueManager).FullName, LogLevel.None);
             builder.Logging.AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None);
             builder.Services.AddSingleton(new RunningCommand(command.Name));
         }
         FrameworkProviders.Register(builder.Services, options, definition,
             [new ValidationServiceProvider(definition.ApplicationAssembly), definition.CreateCommands()],
             command?.ChecksServers != false);
+        builder.Services.AddSingleton(provider => provider.GetRequiredKeyedService<IExceptionReportSink>(typeof(IExceptionReportSink)));
         if (definition.ConfigureExceptions is not null)
             builder.Services.AddSingleton(definition.ConfigureExceptions);
         // A listener may use what a provider prepares while the application starts.

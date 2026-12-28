@@ -32,7 +32,7 @@ public sealed class McpCommandTests
         await using var app = McpTestHost.Build();
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         var command = new McpServeCommand(McpServerRegistry.From(app.Services), app.Services);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => command.ExecuteAsync(Context(app.Services, writer)));
+        var error = await Assert.ThrowsAsync<CommandFailedException>(() => command.ExecuteAsync(Context(app.Services, writer)));
         Assert.Contains("Name one of the 3 registered MCP servers", error.Message, StringComparison.Ordinal);
     }
 

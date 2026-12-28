@@ -24,7 +24,15 @@ public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isol
     /// Starts work that outlives its caller. It keeps the isolation scope of the caller, but not its transaction,
     /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds, unless the handler itself fails.
     /// </summary>
-    public Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
+    public Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError) =>
+        StartAsync(work, error =>
+        {
+            onError(error);
+            return Task.CompletedTask;
+        });
+
+    /// <summary>Awaits the failure handler before releasing the captured isolation scope.</summary>
+    public Task StartAsync(Func<IServiceProvider, Task> work, Func<Exception, Task> onError)
     {
         var enter = isolation.Capture();
         var hold = isolation.Hold();
@@ -39,13 +47,13 @@ public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isol
         });
 
         // The handler gets each failure of the work and of its scope, but not a failure of its own.
-        void Report(Exception error)
+        async Task Report(Exception error)
         {
             if (ReferenceEquals(error, handlerFailure))
                 ExceptionDispatchInfo.Throw(error);
             try
             {
-                onError(error);
+                await onError(error).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
@@ -61,7 +69,7 @@ public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isol
         return true;
     });
 
-    private static async Task HandleAsync(Func<Task> work, Action<Exception> onError)
+    private static async Task HandleAsync(Func<Task> work, Func<Exception, Task> onError)
     {
         try
         {
@@ -69,7 +77,7 @@ public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isol
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            onError(error);
+            await onError(error).ConfigureAwait(false);
         }
     }
 }

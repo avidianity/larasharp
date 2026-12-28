@@ -14,6 +14,53 @@ namespace Larasharp.Tests.Unit.Queue;
 public sealed class WorkerLimitTests
 {
     [Fact]
+    public Task ReservationErrorDuringShutdownStillFailsTheCommand() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var driver = new FakeQueueDriver
+        {
+            OnPop = async () =>
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                throw new IOException("broken");
+            },
+        };
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("name\nFORGED", driver)],
+            Default = "name\nFORGED",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Atomics = harness.CreateAtomics(),
+        });
+        using var error = new StringWriter();
+        var options = new WorkerOptions { StopWhenEmpty = true, MaxJobs = 1 };
+        var config = new Framework.Foundation.ExceptionConfiguration();
+        var reports = 0;
+        config.Report<IOException>((_, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            reports++;
+            return Task.CompletedTask;
+        }).Stop();
+        var worker = new Worker(queue, options, new Framework.Foundation.ExceptionHandler(config)) { CommandError = error };
+        Assert.Equal(WorkerStop.ConnectionFailed, await worker.RunAsync(stop.Token).ConfigureAwait(true));
+        Assert.Equal(1, reports);
+        Assert.Equal("Queue connection name FORGED failed.", error.ToString().Trim());
+    });
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public Task BoundedCommandFailsOnConnectionError(bool empty, int maxJobs) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager(new FakeQueueDriver { OnPop = () => throw new IOException("private") });
+        var options = new WorkerOptions { StopWhenEmpty = empty, MaxJobs = maxJobs };
+        var run = Framework.Queue.Commands.JobCommands.WorkAsync(queue, options, Harness.Token);
+        Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(2), Harness.Token).ConfigureAwait(true));
+    });
+
+    [Fact]
     public Task IdleWorkerStopsAtTimeLimitWithoutCountingEmptyPolls() => Harness.QueueAsync(Harness.Memory, async (harness, queue) =>
     {
         var interval = TimeSpan.FromSeconds(5);

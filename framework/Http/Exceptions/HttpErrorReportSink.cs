@@ -5,7 +5,8 @@ namespace Larasharp.Framework.Http.Exceptions;
 
 internal sealed partial class HttpErrorReportSink(
     ErrorReporter reporter,
-    ILogger<ExceptionHandler> logger) : IExceptionReportSink
+    ILogger<ExceptionHandler> logger,
+    [FromKeyedServices(typeof(IExceptionReportSink))] IExceptionReportSink? channel = null) : IExceptionReportSink
 {
     private static readonly AsyncLocal<ActiveReport?> Current = new();
 
@@ -24,10 +25,24 @@ internal sealed partial class HttpErrorReportSink(
     {
         if (Current.Value is { } active)
         {
-            reporter.Report(active.Context, active.Error, level, context, countStatus: false, exception);
+            if (channel is null)
+                reporter.Report(active.Context, active.Error, level, context, countStatus: false, exception);
+            else if (reporter.ReportRoute(active.Context, active.Error, exception) is { } route)
+            {
+                var fields = new Dictionary<string, object?>(context, StringComparer.Ordinal)
+                {
+                    ["route"] = route,
+                    ["status"] = active.Error.Status.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["code"] = active.Error.Code,
+                    ["requestId"] = active.Context.TraceIdentifier,
+                };
+                return channel.ReportAsync(exception, level, fields, cancellationToken);
+            }
             return Task.CompletedTask;
         }
 
+        if (channel is not null)
+            return channel.ReportAsync(exception, level, context, cancellationToken);
         if (!logger.IsEnabled(level))
             return Task.CompletedTask;
 

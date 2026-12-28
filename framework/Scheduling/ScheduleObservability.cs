@@ -20,6 +20,7 @@ internal static class ScheduleObservability
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
+            await ScheduleFailure.ReportAsync(queue, error).ConfigureAwait(false);
             ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, InterruptKey, queue.ScheduledJobs.Time.GetUtcNow(), error);
             return null;
         }
@@ -122,6 +123,7 @@ internal static class ScheduleObservability
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
+                await ScheduleFailure.ReportAsync(queue, error).ConfigureAwait(false);
                 ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, job.Name, tick, error);
             }
         }

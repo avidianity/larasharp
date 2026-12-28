@@ -61,7 +61,10 @@ With the [tenancy](tenancy.md) package, every tenant has its own buckets.
 
 Override default `LogLevel.Error` severity per exception type with `Level<TException>(LogLevel)`.
 Attach global diagnostic metadata with `Context(...)`, and implement `IHasExceptionContext` on custom exceptions to add per-exception fields.
-Register one or more `IExceptionReportSink` implementations in DI to route default reports to external systems; when none are registered, `ExceptionHandler` logs through `ILogger<ExceptionHandler>`.
+Configured applications write default reports to the active [log channel](logging.md).
+HTTP reports retain the per-scope reporting window and include the route, status, error code and request ID.
+Register additional `IExceptionReportSink` implementations in DI to send reports to other systems.
+Without any sinks, a standalone `ExceptionHandler` uses `ILogger<ExceptionHandler>`.
 
 ## Mapping and HTTP rendering
 
@@ -75,5 +78,8 @@ Use the HTTP helper extensions in `Larasharp.Framework.Http.Exceptions` to regis
 
 ## Console, queue, and scheduling integration
 
-Console registries (`CommandRegistry.UseExceptionHandler`) and `ConsoleCommandRunner` report command failures through `IApplicationExceptionHandler` while keeping existing exit codes and stderr output intact.
+The caller that handles an exception reports it once.
+A nested command or synchronous queue job that rethrows leaves reporting to its caller.
+For example, an HTTP request that dispatches a synchronous job reports its failure with the request route.
+If your application catches a failure from `ConsoleCommandRunner.ExecuteAsync` or a synchronous dispatch, report it there.
 Queue workers (`JobRunner` and `Worker`) and `Scheduler` automatically report failed jobs, worker errors, and failed scheduled tasks through the registered `IApplicationExceptionHandler` without disrupting settlement or loop execution.

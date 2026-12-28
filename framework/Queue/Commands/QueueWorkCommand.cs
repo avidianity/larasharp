@@ -1,5 +1,4 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Queue.Workers;
 using System.Globalization;
 
@@ -9,10 +8,10 @@ namespace Larasharp.Framework.Queue.Commands;
     "queue:work {connection?} {--queue=} {--tries=1} {--backoff=0} {--timeout=60} {--sleep=3}" +
     " {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once} {--force}",
     "Process jobs until stopped or a limit is reached.")]
-internal sealed class QueueWorkCommand(QueueManager queue) : ICommand
+internal sealed class QueueWorkCommand(QueueManager queue) : ConsoleCommand
 {
-    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        CommandCheck.SucceedsAsync(JobCommands.WorkAsync(queue, WorkOptions(arguments), cancellationToken));
+    public override Task<int> ExecuteAsync(ConsoleContext context) =>
+        JobCommands.WorkAsync(queue, WorkOptions(context.Arguments), context.Output.ErrorWriter, context.CancellationToken);
 
     private static WorkerOptions WorkOptions(Arguments args)
     {

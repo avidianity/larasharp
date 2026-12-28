@@ -36,7 +36,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         }
         catch (Exception error) when (IsFailure(error, cancellationToken))
         {
-            return await FailAsync(jobs, null, tick, error, cancellationToken).ConfigureAwait(false);
+            return await FailAsync(jobs, null, tick, error).ConfigureAwait(false);
         }
     }
 
@@ -84,7 +84,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         }
         catch (Exception error) when (IsFailure(error, cancellationToken))
         {
-            var failed = await FailAsync(due[runs.Count..], scope, tick, error, cancellationToken).ConfigureAwait(false);
+            var failed = await FailAsync(due[runs.Count..], scope, tick, error).ConfigureAwait(false);
             return [.. runs.Select(run => run with { Scope = scope.Name }), .. failed];
         }
 
@@ -95,6 +95,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
     private async Task<IReadOnlyList<ScheduleRun>> RunInsideAsync(
         Scheduler scheduler, ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, bool force, bool isMissed, CancellationToken cancellationToken)
     {
+        using var output = new ScheduleOutput(scope: scope.Name);
         if (isMissed)
         {
             if (await Scheduler.IsStoppedByMaintenanceAsync(queue, job, cancellationToken).ConfigureAwait(false))
@@ -151,10 +152,12 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
     }
 
     private async Task<IReadOnlyList<ScheduleRun>> FailAsync(
-        ScheduledJob[] jobs, ScheduleScope? scope, DateTimeOffset tick, Exception error, CancellationToken cancellationToken)
+        ScheduledJob[] jobs, ScheduleScope? scope, DateTimeOffset tick, Exception error)
     {
         var runtime = queue.ScheduledJobs;
-        await ExceptionReporting.ReportSafelyAsync(queue.Jobs.Services, exceptions, runtime.Logger, "scheduler", error, cancellationToken).ConfigureAwait(false);
+        foreach (var job in jobs)
+            await ScheduleOutput.FailedAsync(job, scope?.Name).ConfigureAwait(false);
+        await ScheduleFailure.ReportAsync(queue, error, exceptions).ConfigureAwait(false);
         foreach (var job in jobs)
             ScheduleLog.ScheduleFailed(runtime.Logger, scope is null ? job.Name : $"{job.Name} ({scope.Name})", tick, error);
         return [.. jobs.Select(job => new ScheduleRun(job.Name, tick, false, Scheduler.FailedReason) { Scope = scope?.Name })];

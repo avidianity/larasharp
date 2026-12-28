@@ -4,6 +4,7 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Http;
 using Larasharp.Tests.Support.Tenancy;
 using System.Text;
@@ -79,6 +80,7 @@ public sealed class TenantCacheRefreshTests
     {
         await app.CreateTenantsAsync("aa").ConfigureAwait(false);
         using var logs = new LogCapture();
+        var reports = new RefreshReports();
         await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, "aa", async scoped =>
         {
             services.GetRequiredService<ILoggerFactory>().AddProvider(logs);
@@ -93,8 +95,17 @@ public sealed class TenantCacheRefreshTests
             await RefreshAsync(scoped, "aa").ConfigureAwait(false);
             Assert.Equal("secret of aa, file of aa, row of aa", await ReportAsync(scoped, "aa", null).ConfigureAwait(false));
             Assert.Single(logs.Errors);
-        })).ConfigureAwait(false);
+            Assert.IsType<TimeoutException>(Assert.Single(reports.Errors));
+        }), reports).ConfigureAwait(false);
     });
+
+    private sealed class RefreshReports : IServiceProviderModule
+    {
+        internal List<Exception> Errors { get; } = [];
+
+        public void Register(IServiceCollection services) => services.AddSingleton<Action<ExceptionConfiguration>>(
+            config => config.Report<Exception>(Errors.Add).Stop());
+    }
 
     private static Task<int> AddRowAsync(IServiceProvider scoped, string code) =>
         scoped.GetRequiredService<IDatabaseConnection>().ExecuteAsync($"insert into items (id, name) values ({"1"}, {$"row of {code}"})", Token);

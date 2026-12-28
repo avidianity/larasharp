@@ -170,7 +170,7 @@ def verify_failures(app, env):
         ("queue:work --once", "boot", "PRIVATE_OUTER", "AppServiceProvider.BootAsync"),
     ):
         error = fail(command, "stderr", phase)
-        require(error.count(secret) == 1 and frame in error and "console.failed" in error,
+        require(error.count(secret) == 1 and frame in error and "exception.reported" in error,
                 f"Expected one logged exception for {command}: {error}")
         def logged_errors():
             logs = (app / "storage/logs").glob("*.log")

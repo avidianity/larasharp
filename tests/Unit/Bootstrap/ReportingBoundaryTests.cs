@@ -1,0 +1,158 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Logging.Contracts;
+using Larasharp.Tests.Support.Bootstrap;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Bootstrap;
+
+public sealed class ReportingBoundaryTests : IDisposable
+{
+    private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("reporting ");
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose() => workspace.Delete(true);
+
+    [Fact]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2025", Justification = "The finally block releases and awaits the operation before disposing the writer.")]
+    public async Task FailureIsVisibleBeforeAStalledDriverAndShutdownIsBounded()
+    {
+        var driver = new StalledDriver();
+        using var error = new StringWriter();
+        var run = RunAsync(services => services.AddKeyedSingleton<ILogDriver>("single", driver), error);
+        try
+        {
+            await driver.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Contains("Scheduled task broken failed.", error.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(4), Token));
+        }
+        finally
+        {
+            driver.Release.TrySetResult();
+            await run.ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task AListenerCannotRecursivelyReportItsFailure()
+    {
+        var calls = 0;
+        using var error = new StringWriter();
+        var exit = await RunAsync(services => services.AddSingleton<ILogListener>(provider =>
+            new RecursiveListener(provider, () => ++calls)), error);
+        Assert.Equal(1, exit);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ADescriptionCannotInjectASecondLine()
+    {
+        using var services = new ServiceCollection().AddSingleton<IFailureDescriber>(new Description()).BuildServiceProvider();
+        using var error = new StringWriter();
+        Assert.Equal(1, await CommandFailure.ReportAsync(new IOException("private"), services, error));
+        Assert.Equal("safe  line ", error.ToString().TrimEnd('\r', '\n'));
+    }
+
+    private sealed class Description : IFailureDescriber
+    {
+        public string Describe(Exception exception) => "safe\r\nline\u001b";
+    }
+
+    [Fact]
+    public async Task StoppingTheHostReportsTheFailureWhileItsServicesAreAlive()
+    {
+        using var error = new StringWriter();
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        var app = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithProviders(() => [new Provider(services => services.AddHostedService(_ => new BrokenStop()))]);
+        var exit = await app.CreateConsole(workspace.FullName).RunAsync(["schedule:run"], TextWriter.Null, error, null, Token);
+        Assert.Equal(1, exit);
+        await AssertReportedAsync(error, "private-stop");
+    }
+
+    private async Task AssertReportedAsync(StringWriter error, string detail)
+    {
+        Assert.DoesNotContain(detail, error.ToString(), StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(workspace.FullName, "storage", "logs"), "*.log"));
+        Assert.Single(await File.ReadAllLinesAsync(path, Token).ConfigureAwait(true), line => line.Contains(detail, StringComparison.Ordinal));
+    }
+
+    private sealed class BrokenStop : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => throw new IOException("private-stop");
+    }
+
+    [Theory]
+    [InlineData(BackgroundServiceExceptionBehavior.Ignore)]
+    [InlineData(BackgroundServiceExceptionBehavior.StopHost)]
+    public async Task BackgroundFailureIsReportedOnce(BackgroundServiceExceptionBehavior behavior)
+    {
+        using var error = new StringWriter();
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        using var service = new BrokenService();
+        var app = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithProviders(() => [new Provider(services =>
+            {
+                services.Configure<HostOptions>(options => options.BackgroundServiceExceptionBehavior = behavior);
+                services.AddHostedService(_ => service);
+            })])
+            .WithRouting(console: schedule => schedule.Call("start", async token =>
+            {
+                service.Start.TrySetResult();
+                await service.ExecuteTask!.ContinueWith(static task => _ = task.Exception, token, TaskContinuationOptions.None, TaskScheduler.Default).ConfigureAwait(false);
+            }));
+        await app.CreateConsole(workspace.FullName).RunAsync(["schedule:run"], TextWriter.Null, error, null, Token);
+        await AssertReportedAsync(error, "private-service");
+    }
+
+    private sealed class BrokenService : BackgroundService
+    {
+        internal TaskCompletionSource Start { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            await Start.Task.WaitAsync(stoppingToken).ConfigureAwait(false);
+            throw new IOException("private-service");
+        }
+    }
+
+    private Task<int> RunAsync(Action<IServiceCollection> configure, TextWriter error)
+    {
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        return ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+            .WithProviders(() => [new Provider(configure)])
+            .WithRouting(console: schedule => schedule.Call("broken", _ => throw new IOException("private")))
+            .CreateConsole(workspace.FullName).RunAsync(["schedule:run"], TextWriter.Null, error, null, Token);
+    }
+
+    private sealed class Provider(Action<IServiceCollection> configure) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => configure(services);
+    }
+
+    private sealed class StalledDriver : ILogDriver
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            return Release.Task;
+        }
+    }
+
+    private sealed class RecursiveListener(IServiceProvider services, Func<int> count) : ILogListener
+    {
+        public async ValueTask OnLoggedAsync(LogEntry entry, CancellationToken cancellationToken = default)
+        {
+            if (count() < 5)
+                await services.GetRequiredService<IApplicationExceptionHandler>()
+                    .ReportAsync(new IOException("listener"), cancellationToken).ConfigureAwait(false);
+        }
+    }
+}

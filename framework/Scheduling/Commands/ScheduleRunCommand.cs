@@ -1,11 +1,10 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Contracts;
 
 namespace Larasharp.Framework.Scheduling.Commands;
 
 [CommandSignature("schedule:run", "Dispatch jobs due this minute.")]
-internal sealed class ScheduleRunCommand(Scheduler scheduler) : ICommand
+internal sealed class ScheduleRunCommand(Scheduler scheduler) : ConsoleCommand
 {
-    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        CommandCheck.SucceedsAsync(ScheduleCommands.RunAsync(scheduler, output, cancellationToken));
+    public override Task<int> ExecuteAsync(ConsoleContext context) =>
+        ScheduleCommands.RunAsync(scheduler, context.Output.Writer, context.Output.ErrorWriter, context.CancellationToken);
 }

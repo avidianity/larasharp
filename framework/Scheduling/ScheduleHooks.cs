@@ -1,11 +1,10 @@
-
 namespace Larasharp.Framework.Scheduling;
 
 /// <summary>Runs the hooks of a scheduled task, and logs a failing hook instead of stopping the others.</summary>
 internal static class ScheduleHooks
 {
     public static async Task RunAsync<THook>(
-        IEnumerable<THook> hooks, Func<THook, Task> run, ILogger logger, string task, DateTimeOffset instant, CancellationToken cancellationToken)
+        IEnumerable<THook> hooks, Func<THook, Task> run, ScheduleFailure failure, CancellationToken cancellationToken)
     {
         foreach (var hook in hooks)
         {
@@ -19,7 +18,7 @@ internal static class ScheduleHooks
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                ScheduleLog.ScheduleFailed(logger, task, instant, error);
+                await failure.ReportAsync(error).ConfigureAwait(false);
             }
         }
     }

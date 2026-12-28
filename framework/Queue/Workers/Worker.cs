@@ -15,6 +15,8 @@ public sealed class Worker
 
     private readonly QueueManager queue;
     private readonly WorkerOptions options;
+    internal TextWriter? CommandError { get; init; }
+    private bool connectionFailed;
     private readonly QueueConnection connection;
     private readonly IReadOnlyList<string> queues;
     private readonly IApplicationExceptionHandler? exceptions;
@@ -67,6 +69,8 @@ public sealed class Worker
         var restart = await ReadRestartSignalAsync(started, cancellationToken).ConfigureAwait(false);
         var processed = 0;
         WorkerStop? stop = cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : null;
+        if (connectionFailed)
+            stop = WorkerStop.ConnectionFailed;
         while (stop is null)
         {
             var step = await StepAsync(cancellationToken).ConfigureAwait(false);
@@ -113,8 +117,11 @@ public sealed class Worker
         return outcome;
     }
 
-    private async Task<RestartBaseline> ReadRestartSignalAsync(DateTimeOffset started, CancellationToken cancellationToken)
+    private async Task<RestartBaseline?> ReadRestartSignalAsync(DateTimeOffset started, CancellationToken cancellationToken)
     {
+        // A single poll cannot start another job after a restart signal.
+        if (CommandError is not null && options.StopWhenEmpty && options.MaxJobs == 1)
+            return null;
         var startedMs = started.ToUnixTimeMilliseconds();
         try
         {
@@ -126,8 +133,7 @@ public sealed class Worker
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
-            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
+            await ReportWorkerErrorAsync(exception).ConfigureAwait(false);
             return new RestartBaseline(false, null, startedMs);
         }
     }
@@ -155,24 +161,25 @@ public sealed class Worker
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
-            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
+            await ReportWorkerErrorAsync(exception).ConfigureAwait(false);
             return new StepOutcome(null, ran, !cancellationToken.IsCancellationRequested);
         }
     }
 
     private async Task<WorkerStop?> StopReasonAsync(
-        StepOutcome step, RestartBaseline restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
+        StepOutcome step, RestartBaseline? restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
     {
+        if (connectionFailed)
+            return WorkerStop.ConnectionFailed;
         if (cancellationToken.IsCancellationRequested || (!step.Errored && step.Job is null))
             return WorkerStop.Cancelled;
         if (step.Job == JobOutcome.TimedOut)
             return WorkerStop.TimedOut;
-        if (await RestartedAsync(restart, cancellationToken).ConfigureAwait(false))
+        if (restart is not null && await RestartedAsync(restart, cancellationToken).ConfigureAwait(false))
             return WorkerStop.Restart;
-        if (cancellationToken.IsCancellationRequested)
-            return WorkerStop.Cancelled;
-        return LimitReason(step, processed, elapsed);
+        if (connectionFailed)
+            return WorkerStop.ConnectionFailed;
+        return cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : LimitReason(step, processed, elapsed);
     }
 
     private async Task<bool> RestartedAsync(RestartBaseline restart, CancellationToken cancellationToken)
@@ -188,14 +195,22 @@ public sealed class Worker
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
-            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
+            await ReportWorkerErrorAsync(exception).ConfigureAwait(false);
             return false;
         }
     }
 
-    private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
-        ExceptionReporting.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
+    private async Task ReportWorkerErrorAsync(Exception exception)
+    {
+        if (CommandError is not null)
+        {
+            connectionFailed = options.StopWhenEmpty || options.MaxJobs > 0;
+            var name = Console.ConsoleText.SingleLine(connection.Name);
+            await CommandError.WriteLineAsync($"Queue connection {name} failed.").ConfigureAwait(false);
+        }
+        JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+        await ExceptionReporting.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, CancellationToken.None).ConfigureAwait(false);
+    }
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored, bool Maintenance = false);
 

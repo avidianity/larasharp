@@ -1,4 +1,5 @@
-using Larasharp.Tests.Support.Http;
+using Larasharp.Framework.Logging;
+using System.Collections.Concurrent;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
 
@@ -12,11 +13,16 @@ public sealed class TenantCallbackTests
     [Fact]
     public async Task SameErrorOfTwoTenantsIsReportedOnceForEach()
     {
-        using var logs = new LogCapture();
+        var reports = new ConcurrentQueue<string>();
         var workspace = await TenancyWorkspace.CreateAsync();
         await using var workspaceLifetime = workspace.ConfigureAwait(true);
         await workspace.CreateTenantsAsync(Codes);
-        var app = await TenancyWebApp.StartAsync(workspace, services => services.AddSingleton<ILoggerProvider>(logs));
+        var app = await TenancyWebApp.StartAsync(workspace, services => services.AddLogListener((entry, _) =>
+        {
+            if (entry.EventName == "exception.reported")
+                reports.Enqueue(entry.Json);
+            return ValueTask.CompletedTask;
+        }));
         await using var appLifetime = app.ConfigureAwait(true);
 
         foreach (var code in Codes)
@@ -25,7 +31,7 @@ public sealed class TenantCallbackTests
             Assert.Equal("500", await app.GetAsync(code + ".example.com", "/failure/same"));
         }
 
-        Assert.Equal(2, logs.Errors.Count(static error => error.Contains("/failure/same", StringComparison.Ordinal)));
+        Assert.Equal(2, reports.Count(static error => error.Contains("/failure/same", StringComparison.Ordinal)));
     }
 
     [Fact]

@@ -11,14 +11,17 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
     internal async Task<int> Serve(ConsoleContext context)
     {
         var urls = context.Arguments.Get("urls");
-        // The command prints startup failures. Keep the health checks visible and avoid the host's duplicate stack trace.
+        // The command prints startup failures. Suppress duplicate diagnostics during startup.
         var started = false;
         var setup = new ApplicationBuilderOptions
         {
             Services = services => services
+                .AddLogging(logging => logging
+                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Diagnostics.HealthChecks", _ => started)
+                    .AddFilter<ConsoleLoggerProvider>(typeof(Foundation.ExceptionHandler).FullName, LogLevel.None))
                 .PostConfigure<LoggerFilterOptions>(options =>
                     options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
-                        "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started)))
+                        "Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None, null)))
                 .PostConfigure<HealthCheckServiceOptions>(options =>
                 {
                     foreach (var check in options.Registrations.Where(check => check.Name is "cache" or "database"))
@@ -34,12 +37,14 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         {
             await app.StartAsync(context.CancellationToken).ConfigureAwait(false);
             started = true;
+            var reports = new BackgroundReports(app.Services, context.Output.ErrorWriter);
             await app.WaitForShutdownAsync(context.CancellationToken).ConfigureAwait(false);
+            await reports.FinishAsync().ConfigureAwait(false);
             return CommandExitCodes.Success;
         }
         catch (Exception error) when (CommandFailure.ShouldHandle(error, context.CancellationToken))
         {
-            throw await CommandFailure.ReportAsync(error, app.Services).ConfigureAwait(false);
+            return await CommandFailure.ReportAsync(error, app.Services, context.Output.ErrorWriter).ConfigureAwait(false);
         }
     }
 
@@ -49,14 +54,11 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         {
             try
             {
-                var result = await check.CheckHealthAsync(context, cancellationToken).ConfigureAwait(false);
-                return result.Exception is DbException error && IsLoginFailure(error)
-                    ? HealthCheckResult.Unhealthy(result.Description)
-                    : result;
+                return await check.CheckHealthAsync(context, cancellationToken).ConfigureAwait(false);
             }
             catch (DbException error) when (IsLoginFailure(error))
             {
-                return HealthCheckResult.Unhealthy("The server refused the login. Check DB_USERNAME and DB_PASSWORD.");
+                return HealthCheckResult.Unhealthy("The server refused the login. Check DB_USERNAME and DB_PASSWORD.", error);
             }
         }
 

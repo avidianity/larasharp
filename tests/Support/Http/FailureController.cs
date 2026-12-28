@@ -12,6 +12,14 @@ internal sealed class FailureController : Larasharp.Framework.Http.Controllers.C
     [HttpGet("/v1/failure")]
     public IActionResult Failure() => throw new InvalidOperationException(Request.Path);
 
+    [HttpGet("/v1/sync-failure")]
+    public async Task<IActionResult> SyncFailure(CancellationToken cancellationToken)
+    {
+        var queue = HttpContext.RequestServices.GetRequiredService<Framework.Queue.QueueManager>();
+        await queue.DispatchAsync(new Queue.FlakyJob { Name = "sync" }, cancellationToken).ConfigureAwait(false);
+        return NoContent();
+    }
+
     [HttpGet("/v1/denied")]
     public async Task<IActionResult> Denied(CancellationToken cancellationToken)
     {

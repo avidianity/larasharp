@@ -34,6 +34,8 @@ internal sealed class McpHttpServer : IAsyncDisposable
 
     public McpLogs Logs { get; }
 
+    public Task<string> ReadLogAsync() => File.ReadAllTextAsync(workspace.PathOf("storage", "logs", "larasharp.log"), Token);
+
     public HttpClient Http { get; }
 
     public CallJournal Journal => app.Services.GetRequiredService<CallJournal>();
@@ -61,7 +63,7 @@ internal sealed class McpHttpServer : IAsyncDisposable
         var workspace = new TempWorkspace("larasharp-mcp-");
         File.Copy(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), ".env.example"), workspace.PathOf(".env.example"));
         EnvironmentFile.Initialize(workspace.Root);
-        File.AppendAllText(workspace.PathOf(".env"), $"\nAPP_URL={PublicUrl}\n");
+        File.AppendAllText(workspace.PathOf(".env"), $"\nAPP_URL={PublicUrl}\nLOG_CHANNEL=single\n");
         return workspace;
     }
 

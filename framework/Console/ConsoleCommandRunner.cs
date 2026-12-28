@@ -45,21 +45,9 @@ public sealed class ConsoleCommandRunner
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var handler = ResolveExceptionHandler(services);
-        (Command Definition, Type Type) entry;
-        Arguments parsed;
-        ICommand instance;
-        try
-        {
-            entry = Resolve(command);
-            parsed = entry.Definition.Parse(arguments);
-            instance = (ICommand)services.GetRequiredService(entry.Type);
-        }
-        catch (Exception exception) when (handler is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-        {
-            await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
-            throw;
-        }
+        var entry = Resolve(command);
+        var parsed = entry.Definition.Parse(arguments);
+        var instance = (ICommand)services.GetRequiredService(entry.Type);
         var context = new ConsoleContext(
             parsed,
             new ConsoleOutput(output, error),
@@ -100,29 +88,20 @@ public sealed class ConsoleCommandRunner
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             await error.WriteLineAsync(exception.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (ResolveExceptionHandler(services) is { } handler)
+                await handler.ReportAsync(exception, CancellationToken.None).ConfigureAwait(false);
             return new CommandResult(CommandExitCodes.Failure, output.ToString(), error.ToString());
         }
     }
 
-    private Task<int> ExecutePreparedAsync(
+    private static Task<int> ExecutePreparedAsync(
         ICommand instance,
         Command definition,
         IReadOnlyList<string> rawArguments,
         ConsoleContext context,
         CancellationToken cancellationToken) =>
-        ObservedCommand.RunAsync([.. context.Services?.GetServices<ICommandObserver>() ?? []], definition.Name, rawArguments, async () =>
-        {
-            try
-            {
-                return await CommandIsolation.ExecuteAsync(instance, definition.Name, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (ResolveExceptionHandler(context.Services) is { } handler
-                && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-            {
-                await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
-                throw;
-            }
-        }, cancellationToken);
+        ObservedCommand.RunAsync([.. context.Services?.GetServices<ICommandObserver>() ?? []], definition.Name, rawArguments,
+            () => CommandIsolation.ExecuteAsync(instance, definition.Name, context, fallbackAtomics: null, cancellationToken), cancellationToken);
 
     private IApplicationExceptionHandler? ResolveExceptionHandler(IServiceProvider? services) =>
         exceptions ?? services?.GetService(typeof(IApplicationExceptionHandler)) as IApplicationExceptionHandler;

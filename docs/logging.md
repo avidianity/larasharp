@@ -20,13 +20,23 @@ Use stable event names containing ASCII letters, digits, dots, underscores and h
 Only attach trusted diagnostic values.
 Never include private payloads or raw credentials.
 
-## Failed console commands
+## Exception reports
 
 A hosted command writes unexpected exceptions and stack traces to the configured log channel before it exits.
-Look for `console.failed` in the application log.
-With `LOG_CHANNEL=daily`, the log is under `storage/logs`.
+When upgrading, change alerts and searches for `console.failed` to `exception.reported`.
+The command prints its safe error before reporting.
+The default log sink waits at most one second, or half the host shutdown timeout if shorter.
+If a driver ignores cancellation, the sink skips further writes until the outstanding write finishes.
+A listener cannot recursively report through the same handler.
+Background cache refreshes and hosted services also report failures through the application exception handler.
+A failed refresh leaves the stale value available until it expires.
+The report includes the full exception in `Context.exception` and respects the [exception reporting rules](errors.md) and channel level.
+Commands, queue workers, scheduled tasks and HTTP requests send full reports to every selected channel that accepts the level.
 With `LOG_CHANNEL=stderr`, the log and the short command error both appear on standard error.
-Exception details can contain secrets, so restrict access to the configured log destination.
+With `LOG_CHANNEL=stdout`, the log goes to standard output and the short command error stays on standard error.
+Commands that reserve standard output, such as `mcp:serve`, redirect console logs to standard error to protect the protocol.
+With `LOG_CHANNEL=daily`, the exception stays in `storage/logs` and the console shows only the safe error.
+Restrict access to all log destinations, including captured container streams, because exception details can contain secrets.
 
 Before a host exists, the console shows exception types and stack frames without the exception messages.
 It creates no fallback log file.

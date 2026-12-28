@@ -75,7 +75,9 @@ public sealed class HostPipelineTests
         check.Healthy = false;
         using var failed = await api.GetPathAsync("/health/ready");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
-        Assert.Equal("unavailable", (await TestApi.ReadAsync(failed))["status"]?.GetValue<string>());
+        var result = await TestApi.ReadAsync(failed);
+        Assert.Equal("unavailable", result["status"]?.GetValue<string>());
+        Assert.DoesNotContain("private-health-detail", result.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

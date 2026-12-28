@@ -68,7 +68,8 @@ public sealed class AboutCommandTests : IDisposable
             ("REDIS_CONNECTION", "localhost,password=abc,CANARY=="));
         using var log = new LogCapture(includeException: true);
         var probe = new StartProbe(services => services.AddLogging(logging => logging.AddProvider(log)));
-        var (_, output) = await RunAsync(probe, "queue:work", "--once", "--sleep=0");
+        var (exit, output) = await RunAsync(probe, "queue:work", "--stop-when-empty", "--sleep=0");
+        Assert.Equal(1, exit);
         var messages = output + string.Join(Environment.NewLine, log.Errors);
         Assert.DoesNotContain("CANARY", messages, StringComparison.Ordinal);
         Assert.Contains("REDIS_CONNECTION", messages, StringComparison.Ordinal);

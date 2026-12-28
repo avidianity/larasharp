@@ -1,11 +1,14 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Contracts;
 
 namespace Larasharp.Framework.Scheduling.Commands;
 
 [CommandSignature("schedule:work", "Run the scheduler until stopped.")]
-internal sealed class ScheduleWorkCommand(Scheduler scheduler) : ICommand
+internal sealed class ScheduleWorkCommand(Scheduler scheduler) : ConsoleCommand
 {
-    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        scheduler.WorkAsync(cancellationToken);
+    public override async Task<int> ExecuteAsync(ConsoleContext context)
+    {
+        using var output = new ScheduleOutput(TextWriter.Synchronized(context.Output.ErrorWriter));
+        await scheduler.WorkAsync(context.CancellationToken).ConfigureAwait(false);
+        return CommandExitCodes.Success;
+    }
 }

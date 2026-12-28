@@ -25,5 +25,6 @@ public sealed class CacheManager(
     private CacheStoreServices StoreServices() => new(
         new IsolationGuard(isolation, "cache store"),
         new ScopedWork(services.GetRequiredService<IServiceScopeFactory>(), isolation),
-        services.GetService<ILogger<CacheStore>>() ?? NullLogger<CacheStore>.Instance);
+        services.GetService<ILogger<CacheStore>>() ?? NullLogger<CacheStore>.Instance,
+        services.GetService<IApplicationExceptionHandler>());
 }

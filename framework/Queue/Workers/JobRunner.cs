@@ -1,4 +1,3 @@
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue.Contracts;
 using System.Diagnostics;
 
@@ -47,7 +46,6 @@ internal sealed class JobRunner
             QueueTelemetry.MarkError(activity, exception);
             onFailureHandled();
             var elapsed = Runtime.Time.GetElapsedTime(started);
-            await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
             await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
             QueueMetrics.Failed(connection.Name, attempt.Queue, attempt.Job, elapsed);
             await completion.NotifyFailedAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
@@ -57,7 +55,7 @@ internal sealed class JobRunner
             }
             catch (Exception secondary) when (secondary is not OutOfMemoryException)
             {
-                JobsLog.WorkerError(Runtime.Logger, connection.Name, secondary);
+                await Runtime.WorkerErrorAsync(connection.Name, secondary).ConfigureAwait(false);
             }
             throw;
         }
@@ -149,7 +147,6 @@ internal sealed class JobRunner
             {
                 QueueTelemetry.MarkError(activity, exception);
                 var elapsed = Runtime.Time.GetElapsedTime(started);
-                await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
                 await completion.NotifyExceptionAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
                 return await RetryOrFailAsync(reserved, connection, job, options, exception, elapsed, cancellationToken)
                     .ConfigureAwait(false);
@@ -190,6 +187,7 @@ internal sealed class JobRunner
         ReservedJob reserved, QueueConnection connection, Job job, WorkerOptions options, Exception exception,
         TimeSpan elapsed, CancellationToken cancellationToken)
     {
+        await Runtime.ReportAsync(connection.Name, exception).ConfigureAwait(false);
         var payload = reserved.Payload;
         if (payload.MaxExceptions is { } maxExceptions && maxExceptions > 0)
         {
@@ -198,10 +196,10 @@ internal sealed class JobRunner
             payload = payload with { Exceptions = (int)Math.Min(count.Value, int.MaxValue) };
             reserved = reserved with { Payload = payload };
             if (count.Value >= maxExceptions)
-                return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
+                return await RecordFailureAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
         }
         if (Exhausted(reserved, options, payload.Attempts))
-            return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
+            return await RecordFailureAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
         var backoff = payload.Backoff?.Select(seconds => TimeSpan.FromSeconds(seconds)).ToList() ?? [.. options.Backoff];
         var delay = backoff.Count == 0 ? TimeSpan.Zero : backoff[Math.Min(payload.Attempts, backoff.Count) - 1];
         return await ReleaseAsync(reserved, connection, delay, exception, elapsed, cancellationToken).ConfigureAwait(false);
@@ -213,11 +211,11 @@ internal sealed class JobRunner
     {
         var payload = reserved.Payload;
         JobsLog.TimedOut(Runtime.Logger, payload.Job, payload.Id);
+        var exception = new TimeoutException($"{payload.Job} has timed out.");
+        await Runtime.ReportAsync(connection.Name, exception).ConfigureAwait(false);
         if (payload.FailOnTimeout || Exhausted(reserved, options, payload.Attempts))
-        {
-            var exception = new TimeoutException($"{payload.Job} has timed out.");
-            await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
-        }
+            await RecordFailureAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
+
         return JobOutcome.TimedOut;
     }
 
@@ -241,7 +239,15 @@ internal sealed class JobRunner
 
     private async Task<JobOutcome> FailAsync(
         ReservedJob reserved, QueueConnection connection, Job? job, Exception exception, TimeSpan elapsed,
-        CancellationToken cancellationToken, bool alreadyReported = false, bool callsHook = true)
+        CancellationToken cancellationToken, bool callsHook = true)
+    {
+        await Runtime.ReportAsync(connection.Name, exception).ConfigureAwait(false);
+        return await RecordFailureAsync(reserved, connection, job, exception, elapsed, cancellationToken, callsHook).ConfigureAwait(false);
+    }
+
+    private async Task<JobOutcome> RecordFailureAsync(
+        ReservedJob reserved, QueueConnection connection, Job? job, Exception exception, TimeSpan elapsed,
+        CancellationToken cancellationToken, bool callsHook = true)
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
@@ -251,8 +257,6 @@ internal sealed class JobRunner
             return JobOutcome.Failed;
         }
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
-        if (!alreadyReported)
-            await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
         QueueMetrics.Failed(connection.Name, payload.Queue, payload.Job, elapsed);
         await completion.NotifyFailedAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
         await completion.FinishFailureAsync(

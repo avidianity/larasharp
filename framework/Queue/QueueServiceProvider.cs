@@ -62,7 +62,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         foreach (var connection in setup.Connections)
             setup.Atomics.RequireReach($"{QueueStoreNeeds.Describe(connection.Name)} requires shared locks", connection.Driver.Reach);
         if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
-            LogMissingFailedJobStore(setup.Logger, setup.Default);
+            LogMissingFailedJobStore(services.GetService<ILogger<QueueServiceProvider>>() ?? setup.Logger, Console.ConsoleText.SingleLine(setup.Default));
         return Task.CompletedTask;
     }
 

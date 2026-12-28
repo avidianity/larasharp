@@ -33,13 +33,12 @@ public sealed class ConsoleExceptionHandlingTests
         Assert.IsType<IOException>(reported[0]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => registry.CallAsync("fail:unhandled", cancellationToken: token));
-        Assert.Equal(2, reported.Count);
-        Assert.IsType<InvalidOperationException>(reported[1]);
+        Assert.Single(reported);
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => registry.CallAsync("fail:cancel", cancellationToken: cancelled.Token));
-        Assert.Equal(2, reported.Count);
+        Assert.Single(reported);
 
         Assert.Throws<ArgumentNullException>(() => registry.UseExceptionHandler(null!));
     }
@@ -55,24 +54,25 @@ public sealed class ConsoleExceptionHandlingTests
         var services = new ServiceCollection();
         services.AddSingleton<IApplicationExceptionHandler>(handler);
         services.AddScoped<FailingCommand>();
-        var runner = new ConsoleCommandRunner([typeof(FailingCommand)]);
+        services.AddScoped(provider => new NestedCommand(provider.GetRequiredService<ConsoleCommandRunner>()));
+        var runner = new ConsoleCommandRunner([typeof(FailingCommand), typeof(NestedCommand)]);
         services.AddSingleton(runner);
         using var provider = services.BuildServiceProvider();
 
         var token = TestContext.Current.CancellationToken;
 
-        var callResult = await runner.CallAsync("app:fail", ["--mode=io"], provider, cancellationToken: token);
+        var callResult = await runner.CallAsync("app:nested", ["--mode=io"], provider, cancellationToken: token);
         Assert.Equal(CommandExitCodes.Failure, callResult.ExitCode);
         Assert.Contains("io-failure", callResult.Error, StringComparison.Ordinal);
         Assert.Single(reported);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new ScheduledCommandRunner().RunAsync("app:fail", ["--mode=boom"], provider, token));
-        Assert.Equal(2, reported.Count);
+        Assert.Single(reported);
 
         var parseFailure = await runner.CallAsync("app:fail", ["--unknown"], provider, cancellationToken: token);
         Assert.Equal(CommandExitCodes.Failure, parseFailure.ExitCode);
-        Assert.Equal(3, reported.Count);
+        Assert.Equal(2, reported.Count);
 
         var explicitReported = new List<Exception>();
         var explicitConfig = new ExceptionConfiguration();
@@ -83,9 +83,19 @@ public sealed class ConsoleExceptionHandlingTests
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.ExecuteAsync("missing:cmd", [], provider, output, error, cancellationToken: token));
+        Assert.Empty(explicitReported);
+        await runner.CallAsync("app:fail", ["--mode=io"], provider, cancellationToken: token);
         Assert.Single(explicitReported);
 
         Assert.Throws<ArgumentNullException>(() => runner.UseExceptionHandler(null!));
+    }
+
+    [CommandSignature("app:nested {--mode=io}", "Calls another command.")]
+    private sealed class NestedCommand(ConsoleCommandRunner runner) : ConsoleCommand
+    {
+        public override Task<int> ExecuteAsync(ConsoleContext context) =>
+            runner.ExecuteAsync("app:fail", context.RawArguments, context.Services!, context.Output.Writer, context.Output.ErrorWriter,
+                cancellationToken: context.CancellationToken);
     }
 
     [CommandSignature("app:fail {--mode=boom}", "Fails in test modes.")]

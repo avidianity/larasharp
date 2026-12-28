@@ -10,7 +10,7 @@ namespace Larasharp.Tests.Unit.Queue;
 public sealed class QueueExceptionHandlingTests
 {
     [Fact]
-    public Task ReportsSyncAndWorkerJobFailuresOncePerAttemptWithoutBreakingSettlement() => Harness.RunAsync(Harness.Memory, async harness =>
+    public Task OnlyWorkersReportHandledJobsAndSyncFailuresPropagate() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var reported = new List<Exception>();
         var config = new ExceptionConfiguration();
@@ -20,7 +20,7 @@ public sealed class QueueExceptionHandlingTests
         var syncQueue = harness.Manager(new SyncQueueDriver());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             syncQueue.DispatchAsync(new FlakyJob { Name = "sync", MaxTries = 1 }, Harness.Token)).ConfigureAwait(true);
-        Assert.Single(reported);
+        Assert.Empty(reported);
 
         var driver = new FakeQueueDriver();
         var queue = harness.Manager(driver);
@@ -28,11 +28,11 @@ public sealed class QueueExceptionHandlingTests
         var worker = new Worker(queue, new WorkerOptions { Tries = 1 });
         var outcome = await worker.RunNextAsync(Harness.Token).ConfigureAwait(true);
         Assert.Equal(JobOutcome.Failed, outcome);
-        Assert.Equal(2, reported.Count);
+        Assert.Single(reported);
 
         await queue.DispatchAsync(new ControlJob { FailItself = true }, Harness.Token).ConfigureAwait(true);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
-        Assert.Equal(3, reported.Count);
+        Assert.Equal(2, reported.Count);
     });
 
     [Fact]

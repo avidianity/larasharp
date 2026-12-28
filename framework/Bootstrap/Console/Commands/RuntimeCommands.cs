@@ -74,7 +74,7 @@ public static class RuntimeCommands
         line.Register(attribute.Signature, description, context => CommandFailure.RunAsync(() => WithStandardStreamsAsync(reserved, () =>
             ConsoleHost.RunAsync(
                 definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
-                attribute, context.CancellationToken, reserved)), context.CancellationToken),
+                attribute, context.CancellationToken, reserved, context.Output.ErrorWriter)), context.CancellationToken),
             options);
     }
 

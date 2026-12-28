@@ -24,7 +24,7 @@ internal sealed class FlexibleValue<T>(
         var work = services?.Work ?? throw new InvalidOperationException("A factory that needs services requires a store from CacheManager.");
         return GetAsync(
             () => work.RunAsync(scoped => ComputeAsync(() => factory(scoped))),
-            () => work.Start(scoped => RefreshAsync(() => factory(scoped)), LogFailure),
+            () => work.StartAsync(scoped => RefreshAsync(() => factory(scoped)), LogFailureAsync),
             onRefresh);
     }
 
@@ -53,7 +53,7 @@ internal sealed class FlexibleValue<T>(
                 // A store without services has no log. It keeps serving the stale value.
             }
         })
-        : services.Work.Start(_ => RefreshAsync(factory), LogFailure);
+        : services.Work.StartAsync(_ => RefreshAsync(factory), LogFailureAsync);
 
     private async Task RefreshAsync(Func<Task<T>> factory)
     {
@@ -80,7 +80,12 @@ internal sealed class FlexibleValue<T>(
 
     private Task<Entry?> ReadAsync() => store.GetAsync<Entry>(key, options);
 
-    private void LogFailure(Exception error) => FlexibleLog.RefreshFailed(services!.Logger, key, error);
+    private async Task LogFailureAsync(Exception error)
+    {
+        FlexibleLog.RefreshFailed(services!.Logger, key);
+        if (services.Exceptions is { } handler)
+            await handler.ReportAsync(error, CancellationToken.None).ConfigureAwait(false);
+    }
 
     private sealed record Entry(long FreshUntil, T Value);
 }

@@ -200,5 +200,5 @@ internal static class QueueRetryCommands
     }
 
     private static Task WriteLineAsync(TextWriter writer, string text, CancellationToken cancellationToken) =>
-        writer.WriteLineAsync(text.AsMemory(), cancellationToken);
+        writer.WriteLineAsync(Console.ConsoleText.SingleLine(text).AsMemory(), cancellationToken);
 }

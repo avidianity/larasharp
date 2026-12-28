@@ -120,15 +120,10 @@ public sealed class CommandRegistry
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            if (exceptions is not null)
-                await exceptions.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
             await error.WriteLineAsync(exception.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (exceptions is not null)
+                await exceptions.ReportAsync(exception, CancellationToken.None).ConfigureAwait(false);
             return CommandExitCodes.Failure;
-        }
-        catch (Exception exception) when (exceptions is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-        {
-            await exceptions.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
-            throw;
         }
     }
 

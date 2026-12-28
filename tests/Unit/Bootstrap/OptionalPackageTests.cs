@@ -21,6 +21,31 @@ public sealed class OptionalPackageTests
             .Replace("CACHE_STORE=array", $"CACHE_STORE={store}", StringComparison.Ordinal);
 
     [Theory]
+    [InlineData("schedule:run")]
+    [InlineData("schedule:test --name=broken")]
+    public async Task ScheduleFailureReportsOnceAndNamesTheTask(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(fixture.PathName, LocalSettings(fixture, "array"), token);
+        var console = Bare.WithRouting(console: schedule =>
+        {
+            schedule.Call("broken", (_, _) => throw new InvalidOperationException("private-task"));
+            schedule.Call("healthy", (_, _) => Task.CompletedTask);
+        }).CreateConsole(fixture.Root);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(1, await console.RunAsync(command.Split(' '), output, error, null, token));
+        Assert.Equal("Scheduled task broken failed.", error.ToString().Trim());
+        Assert.DoesNotContain("private-task", output.ToString(), StringComparison.Ordinal);
+        if (command == "schedule:run")
+            Assert.Contains("Dispatched healthy.", output.ToString(), StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Root, "storage", "logs"), "*.log"));
+        Assert.Contains("private-task", Assert.Single(await File.ReadAllLinesAsync(path, token)), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("AUTH_GUARD", "jwt", "Authentication.Jwt", "about", "queue:work --once")]
     [InlineData("AUTH_GUARD", "oauth", "OAuth", "about", "queue:work --once")]
     [InlineData("QUEUE_CONNECTION", "redis", "Queue.Redis", "queue:work redis --once")]

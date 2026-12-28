@@ -21,7 +21,10 @@ public static partial class ExceptionReporting
             return;
         try
         {
-            await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
+            // A failed reservation can race shutdown. Give the report its own bounded lifetime.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(2));
+            await handler.ReportAsync(exception, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception secondary) when (secondary is not OutOfMemoryException)
         {

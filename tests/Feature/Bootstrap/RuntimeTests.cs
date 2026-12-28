@@ -127,6 +127,11 @@ public sealed class RuntimeTests : IDisposable
         using var failure = await client.GetAsync(new Uri("/v1/failure", UriKind.Relative), token);
         Assert.Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
         Assert.DoesNotContain("exception", await failure.Content.ReadAsStringAsync(token), StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(Root, "storage", "logs"), "*.log"));
+        var reports = await File.ReadAllLinesAsync(path, token);
+        var report = Assert.Single(reports, line => line.Contains("exception.reported", StringComparison.Ordinal));
+        Assert.Contains("FailureController.Failure", report, StringComparison.Ordinal);
+        Assert.Contains("/v1/failure", report, StringComparison.Ordinal);
         using var limited = await client.GetAsync(new Uri("/missing", UriKind.Relative), token);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.True(limited.Headers.Contains("Larasharp-Version"));

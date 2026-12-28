@@ -103,7 +103,10 @@ public sealed class McpProtocolTests
         Assert.DoesNotContain(BrokenTool.Secret, Text(failed), StringComparison.Ordinal);
         Assert.DoesNotContain(BrokenTool.Secret, resource.Message, StringComparison.Ordinal);
         Assert.Equal(McpErrorCode.InternalError, resource.ErrorCode);
-        Assert.Contains(BrokenTool.Secret, server.Logs.Text, StringComparison.Ordinal);
+        var reports = await server.ReadLogAsync();
+        Assert.Contains(BrokenTool.Secret, reports, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", reports, StringComparison.Ordinal);
+        Assert.DoesNotContain(BrokenTool.Secret, server.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("MCP tools/call find-order on server open succeeded", server.Logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE", server.Logs.Text, StringComparison.Ordinal);
     }

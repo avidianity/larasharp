@@ -332,20 +332,20 @@ public sealed class QueueCliCommandsTests
                 forgetCommand.HandleAsync(forgetArgs, forgetOut, Token));
             Assert.Contains("bad-forget-guid", forgetEx.Message, StringComparison.Ordinal);
 
-            // RuntimeCommands preserves the underlying exception as InnerException while keeping generic CLI stderr.
+            // The host reports the original error. The registry must not report a second wrapper.
             var reported = new List<Exception>();
             var exceptionConfig = new ExceptionConfiguration();
             exceptionConfig.Report<Exception>(ex => reported.Add(ex)).Stop();
             var registry = CommandRegistry.Create(root.FullName)
                 .UseExceptionHandler(new ExceptionHandler(exceptionConfig));
-            RuntimeCommands.Register(registry, Application.Configure(), root.FullName);
+            var app = ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
+                .WithExceptions(config => config.Report<Exception>(reported.Add).Stop());
+            RuntimeCommands.Register(registry, app, root.FullName);
             using var wrappedOut = new StringWriter(CultureInfo.InvariantCulture);
             using var wrappedErr = new StringWriter(CultureInfo.InvariantCulture);
             Assert.Equal(1, await registry.RunAsync(["queue:retry", "bad-guid"], wrappedOut, wrappedErr));
             Assert.Equal(RuntimeCommands.Message("failed"), wrappedErr.ToString().Trim());
-            var wrapped = Assert.IsType<InvalidDataException>(Assert.Single(reported));
-            Assert.Equal(RuntimeCommands.Message("failed"), wrapped.Message);
-            var inner = Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+            var inner = Assert.IsType<InvalidOperationException>(Assert.Single(reported));
             Assert.Contains("bad-guid", inner.Message, StringComparison.Ordinal);
         }
         finally

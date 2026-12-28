@@ -18,8 +18,10 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
 
     private readonly SchedulePruner pruner = new(queue);
     private readonly ScheduleLocks locks = new(queue, schedule);
-    private readonly ScheduledTaskStart start = new(queue, schedule);
     private readonly ScopedTasks scoped = new(queue, schedule, exceptions);
+
+    internal string DisplayName(string name) =>
+        schedule.Jobs.FirstOrDefault(job => string.Equals(job.Name, name, StringComparison.Ordinal))?.CommandName ?? name;
 
     /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
     public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
@@ -123,22 +125,17 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     }
 
     private async Task<bool> RunWorkPassAsync(
-        DateTimeOffset now,
-        DateTimeOffset currentMinute,
-        DateTimeOffset minute,
-        long? baseline,
-        CancellationToken cancellationToken)
+        DateTimeOffset now, DateTimeOffset currentMinute, DateTimeOffset minute, long? baseline, CancellationToken cancellationToken)
     {
         try
         {
             var hasSubMinute = HasSubMinuteTasks();
-            if (hasSubMinute && minute == currentMinute)
-            {
-                await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
-                return true;
-            }
-            await RunDueAsync(schedule.Jobs.Where(job => !hasSubMinute || job.RepeatSeconds is null), minute, cancellationToken).ConfigureAwait(false);
-            pruner.Start(cancellationToken);
+            var repeat = hasSubMinute && minute == currentMinute;
+            _ = repeat
+                ? await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false)
+                : await RunDueAsync(schedule.Jobs.Where(job => !hasSubMinute || job.RepeatSeconds is null), minute, cancellationToken).ConfigureAwait(false);
+            if (!repeat)
+                pruner.Start(cancellationToken);
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -156,7 +153,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         var jobs = schedule.Jobs.Where(job => job.OverlapExpiry is not null).DistinctBy(job => (job.Name, job.IsPerScope)).ToArray();
         foreach (var job in jobs)
             await locks.ClearOverlapAsync(job, scoped, cancellationToken).ConfigureAwait(false);
-        return [.. jobs.Select(job => job.Name).Distinct(StringComparer.Ordinal)];
+        return [.. jobs.Select(job => job.CommandName ?? job.Name).Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>A scheduler inside one scope would run the tasks of the whole application there.</summary>
@@ -181,7 +178,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
                 store.RequireReach($"The task '{job.CommandName ?? job.Name}' uses WithoutOverlapping", StoreReach.Machine);
         }
         if (warn)
-            LogMachineLocks(queue.ScheduledJobs.Logger, store.GetType().Name);
+            LogMachineLocks(queue.Jobs.Services?.GetService<ILogger<Scheduler>>() ?? queue.ScheduledJobs.Logger, store.GetType().Name);
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
@@ -235,10 +232,11 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             cancellationToken.ThrowIfCancellationRequested();
             var started = queue.ScheduledJobs.Time.GetTimestamp();
             using var activity = SchedulingTelemetry.StartTask(job.Name, job.DisplayExpression, tick);
+            var failure = new ScheduleFailure(queue, exceptions, job, tick);
             ScheduleRun run;
             try
             {
-                run = await RunOneAsync(job, pass, started, cancellationToken).ConfigureAwait(false);
+                run = await RunOneAsync(job, pass, started, failure, cancellationToken).ConfigureAwait(false);
                 pass.Settle();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -249,11 +247,10 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             {
                 var elapsed = queue.ScheduledJobs.Time.GetElapsedTime(started);
                 SchedulingTelemetry.Failed(activity, job.Name, elapsed, exception);
-                await job.RunOnFailureAsync(queue.Jobs.Services, exception, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(queue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await failure.ReportAsync(exception).ConfigureAwait(false);
+                await job.RunOnFailureAsync(queue.Jobs.Services, exception, failure, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Jobs.Services, failure, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
-                await ExceptionReporting.ReportSafelyAsync(queue.Jobs.Services, exceptions, queue.ScheduledJobs.Logger, "scheduler", exception, cancellationToken).ConfigureAwait(false);
-                ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, job.Name, tick, exception);
                 runs.Add(new ScheduleRun(job.Name, tick, false, FailedReason));
                 if (cancellationToken.IsCancellationRequested)
                     return runs;
@@ -268,7 +265,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             {
                 await ReportSkippedAsync(activity, job, run, cancellationToken).ConfigureAwait(false);
             }
-            runs.Add(run);
+            runs.Add(failure.Failed ? run with { Reason = FailedReason } : run);
         }
         return runs;
     }
@@ -284,7 +281,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     internal static async Task<bool> IsStoppedByMaintenanceAsync(QueueManager queue, ScheduledJob job, CancellationToken cancellationToken) =>
         !job.RunsInMaintenanceMode && await queue.Jobs.Services.IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false);
 
-    private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, SchedulePass pass, long started, CancellationToken cancellationToken)
+    private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, SchedulePass pass, long started, ScheduleFailure failure, CancellationToken cancellationToken)
     {
         var tick = pass.Tick;
         if (pass.Trigger == ScheduleTrigger.Due && await IsStoppedByMaintenanceAsync(queue, job, cancellationToken).ConfigureAwait(false))
@@ -292,6 +289,6 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         if ((pass.Trigger == ScheduleTrigger.Due && !job.IsInWindow(tick))
             || (pass.Trigger != ScheduleTrigger.Manual && !await job.PassesFiltersAsync(queue.Jobs.Services, cancellationToken).ConfigureAwait(false)))
             return new ScheduleRun(job.Name, tick, false, "skipped by filter");
-        return await start.RunAsync(job, pass, started, cancellationToken).ConfigureAwait(false);
+        return await new ScheduledTaskStart(queue, schedule, failure).RunAsync(job, pass, started, cancellationToken).ConfigureAwait(false);
     }
 }

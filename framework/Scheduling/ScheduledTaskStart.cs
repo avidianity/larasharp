@@ -5,7 +5,7 @@ using Larasharp.Framework.Queue.Locks;
 namespace Larasharp.Framework.Scheduling;
 
 /// <summary>Claims a scheduled task, and then runs its callback or dispatches its job.</summary>
-internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
+internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule, ScheduleFailure failure)
 {
     private readonly ScheduleLocks locks = new(queue, schedule);
 
@@ -50,8 +50,8 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
                 releaseServer = false;
                 pass.Settle();
                 await callback(scopedQueue.Jobs.Services, cancellationToken).ConfigureAwait(false);
-                await job.RunOnSuccessAsync(scopedQueue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(scopedQueue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunOnSuccessAsync(scopedQueue.Jobs.Services, failure, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(scopedQueue.Jobs.Services, failure, cancellationToken).ConfigureAwait(false);
             }).ConfigureAwait(false);
             await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.ScheduledJobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             return new ScheduleRun(job.Name, tick, true, "");
@@ -94,8 +94,8 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
             releaseServer = !dispatched;
             if (dispatched)
             {
-                await job.RunOnSuccessAsync(queue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(queue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunOnSuccessAsync(queue.Jobs.Services, failure, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Jobs.Services, failure, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.ScheduledJobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             }
             return new ScheduleRun(job.Name, tick, dispatched, dispatched ? "" : "unique job pending");

@@ -3,7 +3,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Logging;
 using System.Diagnostics;
 using System.Text;
 
@@ -25,35 +24,39 @@ internal static class CommandFailure
         {
             if (IsSafe(error) && error is CommandFailedException or InvalidDataException)
                 throw;
-            throw await ReportAsync(error, null).ConfigureAwait(false);
+            throw IsSafe(error) ? SettingsError.From(error) : new InvalidDataException(StartupDetails(error), error);
         }
     }
 
-    internal static async Task<Exception> ReportAsync(Exception error, IServiceProvider? services)
+    internal static async Task<int> ReportAsync(Exception error, IServiceProvider services, TextWriter? output)
     {
-        if (IsSafe(error))
-            return error is CommandFailedException or InvalidDataException ? error : SettingsError.From(error);
-        if (services is null)
-            return new InvalidDataException(StartupDetails(error), error);
-
-        try
+        var safe = IsSafe(error);
+        var message = safe ? error.Message : Describe(error, services);
+        if (output is not null)
+            await output.WriteLineAsync(message.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+        var cause = safe ? error.InnerException : error;
+        if (cause is not null && error is not CommandFailedException)
         {
-            var scope = services.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
+            try
             {
-                var log = scope.ServiceProvider.GetRequiredService<Log>();
-                await log.WriteAsync(Severity.Error, "console.failed", error,
-                    [new("exception", error.ToString())], CancellationToken.None).ConfigureAwait(false);
+                await services.GetRequiredService<IApplicationExceptionHandler>().ReportAsync(cause, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is not OutOfMemoryException)
+            {
+                // The command has already shown its failure. A custom reporter cannot change its exit code.
             }
         }
-        catch (Exception failure) when (failure is not OutOfMemoryException)
-        {
-            return new CommandFailedException(StartupDetails(error), error);
-        }
+        if (output is null)
+            throw new CommandFailedException(message, error);
+        return CommandExitCodes.Failure;
+    }
+
+    private static string Describe(Exception error, IServiceProvider services)
+    {
         foreach (var describer in services.GetServices<IFailureDescriber>())
             if (describer.Describe(error) is { } message)
-                return new CommandFailedException(message, error);
-        return new InvalidDataException(RuntimeCommands.Message("failed"), error) { Data = { ["larasharp.config.safe"] = true } };
+                return ConsoleText.SingleLine(message);
+        return RuntimeCommands.Message("failed");
     }
 
     private static bool IsSafe(Exception error) => error is CommandFailedException || error.Data["larasharp.config.safe"] is true;

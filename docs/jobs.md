@@ -168,7 +168,12 @@ Use `SqlSession.RunAsync` with the driver of the connection to share the transac
 
 ## Workers
 
-`Worker.RunAsync` is `queue:work`.
+`queue:work` runs the worker loop.
+On a connection failure, the command names the connection on standard error and reports the exception.
+With `--once`, `--stop-when-empty` or a positive `--max-jobs`, it exits with code 1 instead of waiting indefinitely.
+Otherwise it retries until shutdown or the time limit.
+A job that the worker retries or records as failed does not change the exit code.
+Calling `Worker.RunAsync` directly retains its retry behavior.
 `WorkerOptions` carries Laravel's options: connection, queues in priority order, tries, backoff, timeout, sleep, rest, max jobs, max time, stop when empty and force.
 
 - The worker finishes the current job before it honors cancellation, maintenance mode or a restart signal.
@@ -254,8 +259,14 @@ A failed push releases the overlap, one-server and unique locks so another sched
 A `Before` hook that fails or is stopped also releases these locks, so the hook can run again on another server in the same minute.
 Rolling back an ambient transaction releases any overlap lock acquired inside it.
 Run `schedule:clear-cache` to remove stuck overlap locks after a hard worker crash.
+When a task fails, the scheduler reports the exception, names the task on standard error and continues with other due tasks.
+`schedule:run` and `schedule:test` exit with code 1 if any task fails.
+`schedule:work` continues with the next pass.
 Run `schedule:interrupt` to stop running `schedule:work` and sub-minute `schedule:run` loops gracefully.
-The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
+A failure in `Before`, `OnSuccess`, `OnFailure` or `After` also makes `schedule:run` and `schedule:test` exit with code 1.
+A failed hook after dispatch does not undo the dispatch.
+Progress and failure lines omit command arguments.
+Only `schedule:list` shows them.
 Schedules default to UTC and accept IANA or system time zones via `Timezone(...)`, with composable frequencies (`EverySecond` through `EveryThirtySeconds`, `EveryTwoMinutes`..`EveryThirtyMinutes`, `HourlyAt`, `EveryOddHour`..`EverySixHours`, `At`, `TwiceDaily`, `WeeklyOn`, `MonthlyOn`, `TwiceMonthly`, `LastDayOfMonth`, `Quarterly`, `Yearly`, `Weekdays`, `Weekends`, `Sundays`..`Saturdays`, `Days`), time windows (`Between`, `UnlessBetween`), environment guards (`Environments`), and `When`/`Skip` filters evaluated before acquiring locks.
 Attach `Before`, `After`/`Then`, `OnSuccess`, and `OnFailure` hooks on individual entries, or register `IScheduleObserver` to observe starting, finished, skipped, and failed lifecycle events.
 `CronExpression` accepts five standard fields, `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@annually` macros, and `JAN`-`DEC`/`SUN`-`SAT` names.

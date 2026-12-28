@@ -41,6 +41,7 @@ internal sealed class SchedulePruner(QueueManager queue)
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
+            await ScheduleFailure.ReportAsync(queue, error).ConfigureAwait(false);
             ScheduleLog.SchedulePruneFailed(queue.ScheduledJobs.Logger, error);
         }
     }

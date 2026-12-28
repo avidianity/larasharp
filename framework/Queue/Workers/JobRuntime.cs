@@ -109,6 +109,15 @@ internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs, IScheduledJob
         });
     }
 
+    internal Task ReportAsync(string connection, Exception error) =>
+        ExceptionReporting.ReportSafelyAsync(Services, null, Logger, connection, error, CancellationToken.None);
+
+    internal async Task WorkerErrorAsync(string connection, Exception error)
+    {
+        JobsLog.WorkerError(Logger, connection, error);
+        await ReportAsync(connection, error).ConfigureAwait(false);
+    }
+
     public async Task NotifyAsync(
         string connection, Func<IQueueObserver, CancellationToken, Task> notify, CancellationToken cancellationToken)
     {
@@ -123,7 +132,7 @@ internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs, IScheduledJob
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                JobsLog.WorkerError(Logger, connection, error);
+                await WorkerErrorAsync(connection, error).ConfigureAwait(false);
             }
         }
     }

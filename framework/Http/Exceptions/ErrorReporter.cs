@@ -57,20 +57,21 @@ internal sealed partial class ErrorReporter : IDisposable
     {
         if (countStatus)
             ReportStatus(error.Status);
-
-        if (error.Status < 500)
-        {
+        if (ReportRoute(context, error, reported) is not { } route)
             return;
-        }
+        using var scope = contextData is { Count: > 0 } ? logger.BeginScope(contextData) : null;
+        ServerError(logger, level, error.InnerException ?? error, error.Status, error.Code, route, context.TraceIdentifier);
+    }
 
+    /// <summary>Claims this route for one report in the current isolation scope and reporting window.</summary>
+    public string? ReportRoute(HttpContext context, HttpException error, Exception? reported)
+    {
+        if (error.Status < 500)
+            return null;
         var cause = error.InnerException ?? error;
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
         var fingerprint = string.Join('|', error.Status, cause.GetType().FullName, cause.Message, route);
-        if (ShouldReport(IsolationFlow.ReportKey(reported ?? cause, fingerprint)))
-        {
-            using var scope = contextData is { Count: > 0 } ? logger.BeginScope(contextData) : null;
-            ServerError(logger, level, cause, error.Status, error.Code, route, context.TraceIdentifier);
-        }
+        return ShouldReport(IsolationFlow.ReportKey(reported ?? cause, fingerprint)) ? route : null;
     }
 
     public void Dispose() => meter.Dispose();
