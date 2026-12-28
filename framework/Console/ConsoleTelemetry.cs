@@ -13,11 +13,15 @@ public static class ConsoleTelemetry
     private static readonly Meter Metrics = new(SourceName);
 
     /// <summary>Records the duration and outcome of a command.</summary>
-    public static async Task<int> ExecuteAsync(string commandName, Func<Task<int>> run)
+    public static Task<int> ExecuteAsync(string commandName, Func<Task<int>> run) =>
+        ExecuteAsync(commandName, null, run);
+
+    /// <summary>Records a span for a bounded command and completion metrics for every command.</summary>
+    public static async Task<int> ExecuteAsync(string commandName, Arguments? arguments, Func<Task<int>> run)
     {
         ArgumentNullException.ThrowIfNull(run);
         var started = Stopwatch.GetTimestamp();
-        using var activity = commandName is "serve" or "queue:work" or "schedule:work"
+        using var activity = RunsContinuously(commandName, arguments)
             ? null
             : TraceSource.StartActivity($"console.command {commandName}", ActivityKind.Internal);
         activity?.SetTag("console.command", commandName);
@@ -39,6 +43,18 @@ public static class ConsoleTelemetry
             throw;
         }
     }
+
+    private static bool RunsContinuously(string command, Arguments? arguments) => command switch
+    {
+        "serve" or "schedule:work" => true,
+        "queue:work" => arguments is null || !(arguments.Has("once") || arguments.Has("stop-when-empty")
+            || HasLimit(arguments.Get("max-jobs")) || HasLimit(arguments.Get("max-time"))),
+        _ => false,
+    };
+
+    private static bool HasLimit(string? value) =>
+        int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit)
+        && limit > 0;
 
     private static void RecordCompletion(TagList tags, long started, bool failed)
     {

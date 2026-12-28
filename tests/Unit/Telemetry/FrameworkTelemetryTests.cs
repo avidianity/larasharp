@@ -346,6 +346,27 @@ public sealed class FrameworkTelemetryTests
         Assert.True(capture.SumLong("console.commands.executed", "console.command", name) >= 1);
     }
 
+    [Theory]
+    [InlineData("once", "true", true)]
+    [InlineData("stop-when-empty", "true", true)]
+    [InlineData("max-jobs", "2", true)]
+    [InlineData("max-time", "10", true)]
+    [InlineData("max-time", "0", false)]
+    [InlineData("max-jobs", "0", false)]
+    public async Task OnlyBoundedWorkersOpenACommandSpan(string option, string value, bool bounded)
+    {
+        using var capture = new TelemetryCapture(ConsoleTelemetry.SourceName);
+        var arguments = new Arguments();
+        arguments.Add(option, value);
+        var parent = Activity.Current;
+
+        await ConsoleTelemetry.ExecuteAsync("queue:work", arguments, () =>
+        {
+            Assert.Equal(bounded, Activity.Current != parent);
+            return Task.FromResult(CommandExitCodes.Success);
+        });
+    }
+
     [Fact]
     public async Task ConsoleRecordsRegistryAndRunnerExecutionsAndFailures()
     {

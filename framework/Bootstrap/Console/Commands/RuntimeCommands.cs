@@ -98,7 +98,7 @@ public static class RuntimeCommands
     /// <summary>A command of the framework tells no observer and no exception handler: those are for the commands of packages and of the application.</summary>
     private static Task<int> InvokeFrameworkAsync(CommandEntry command, ConsoleContext context) =>
         ConsoleTelemetry.ExecuteAsync(
-            command.Signature.Name,
+            command.Signature.Name, context.Arguments,
             () => CommandIsolation.ExecuteAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, command.Type),
                 command.Signature.Name, context, fallbackAtomics: null, context.CancellationToken));
 
