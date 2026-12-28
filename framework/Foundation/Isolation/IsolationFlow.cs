@@ -25,7 +25,10 @@ public static class IsolationFlow
         return new Restore(frame);
     }
 
-    private sealed record Frame(string? Value, Frame? Previous);
+    private sealed record Frame(string? Value, Frame? Previous)
+    {
+        internal bool Holds(Frame frame) => ReferenceEquals(this, frame) || Previous?.Holds(frame) == true;
+    }
 
     private sealed class Restore(Frame frame) : IDisposable
     {
@@ -38,7 +41,7 @@ public static class IsolationFlow
                 Scope.Value = frame.Previous;
                 disposed = true;
             }
-            else if (!disposed)
+            else if (!disposed || Scope.Value?.Holds(frame) == true)
             {
                 throw new InvalidOperationException("Dispose isolation scopes in reverse order in the flow that entered them.");
             }

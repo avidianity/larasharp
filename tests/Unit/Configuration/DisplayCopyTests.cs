@@ -66,6 +66,15 @@ public sealed class DisplayCopyTests
     }
 
     [Fact]
+    public void ReadingAnExcludedSectionLaterKeepsItHidden()
+    {
+        var copy = Original().ForDisplay(null, "first");
+        copy.Get<Second>();
+        Assert.Null(copy.SectionDisplay("second"));
+        Assert.DoesNotContain("ALT", copy.Display.Keys);
+    }
+
+    [Fact]
     public void EarlierSecretsStayMaskedInTheCopy()
     {
         var store = Original();

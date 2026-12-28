@@ -47,6 +47,21 @@ public sealed class FlowBoundaryTests
     }
 
     [Fact]
+    public async Task ChildDisposalDoesNotHideAWrongOrderInTheParent()
+    {
+        using var outer = IsolationFlow.Enter("A");
+        using var inner = IsolationFlow.Enter("B");
+        await Task.Run(() =>
+        {
+            inner.Dispose();
+            outer.Dispose();
+            outer.Dispose();
+        }, TestContext.Current.CancellationToken);
+        Assert.Throws<InvalidOperationException>(outer.Dispose);
+        Assert.Equal("B", IsolationFlow.Current);
+    }
+
+    [Fact]
     public async Task OutstandingWorkRetainsItsOwnScope()
     {
         using var outer = IsolationFlow.Enter("A");

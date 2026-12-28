@@ -129,8 +129,8 @@ public sealed partial class SettingsStore
             Dictionary<string, string>? combined = null;
             foreach (var (name, entry) in sections)
             {
-                if (!name.Equals(section, StringComparison.OrdinalIgnoreCase)
-                    && !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (!Includes(name) || (!name.Equals(section, StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
@@ -185,7 +185,7 @@ public sealed partial class SettingsStore
         lock (gate)
         {
             if (selectedSections is { Length: > 0 })
-                return [.. sections.Values.Select(static entry => entry.Env.Display)];
+                return [.. sections.Where(pair => Includes(pair.Key)).Select(static pair => pair.Value.Env.Display)];
             var hidden = secretKeys.Keys.ToDictionary(static key => key, static _ => ConfigMasking.Hidden, StringComparer.Ordinal);
             return [.. sections.Values.Select(static entry => entry.Env.Display), hidden];
         }
