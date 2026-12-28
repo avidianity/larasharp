@@ -116,8 +116,8 @@ public sealed class DriverSettingsTests
     }
 
     [Theory]
-    [InlineData("localhost,password=private,unexpected=value")]
-    [InlineData("password=private")]
+    [InlineData("localhost,password=redisCanaryPassword,unexpected=value")]
+    [InlineData("password=redisCanaryPassword")]
     public void MalformedSelectedConnectionNeverRevealsCredentials(string connection)
     {
         using var fixture = new Fixture();
@@ -130,7 +130,7 @@ public sealed class DriverSettingsTests
         var error = Assert.Throws<InvalidDataException>(() =>
             ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken));
         Assert.Contains("REDIS_CONNECTION", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("private", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("redisCanaryPassword", error.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
