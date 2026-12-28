@@ -6,6 +6,10 @@ namespace Larasharp.Framework.Configuration;
 /// <summary>Gives service providers access to the settings of their package.</summary>
 public static class SettingsServices
 {
+    /// <summary>Checks whether the maintenance service asks background processing to pause.</summary>
+    public static ValueTask<bool> IsInMaintenanceAsync(this IServiceProvider? services, CancellationToken cancellationToken) =>
+        services?.GetService<IMaintenanceMode>()?.IsActiveAsync(cancellationToken) ?? ValueTask.FromResult(false);
+
     /// <summary>Tells whether the host has settings. The host that only reads routes for the contract has none.</summary>
     public static bool HasSettings(this IServiceCollection services) => FindStore(services) is not null;
 
@@ -68,7 +72,7 @@ public static class SettingsServices
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
         services.TryAddSingleton(new DriverCatalog(services));
-        if (store.SelectSection is not null || checkFormat is not null)
+        if (store.IsDisplay || checkFormat is not null)
         {
             var settings = store.Get<T>();
             checkFormat?.Invoke(settings);
@@ -84,7 +88,7 @@ public static class SettingsServices
         ArgumentNullException.ThrowIfNull(isSelected);
         if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
-        if (store.SelectSection is not null)
+        if (store.IsDisplay)
             services.AddSingleton(new SettingsReader(provider => { if (isSelected(provider)) _ = store.Get<T>(); }));
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
@@ -102,6 +106,13 @@ public static class SettingsServices
     }
 
     private sealed record SettingsReader(Action<IServiceProvider> Read);
+
+    /// <summary>Returns a formatter that hides unknown driver names and credentials in diagnostics.</summary>
+    public static Func<string, string, string> DriverDisplay(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<DriverCatalog>().MaskDisplay;
+    }
 
     /// <summary>Lists registered driver names without resolving the drivers.</summary>
     public static IReadOnlyList<string> DriverNames<TDriver>(this IServiceProvider services) where TDriver : notnull

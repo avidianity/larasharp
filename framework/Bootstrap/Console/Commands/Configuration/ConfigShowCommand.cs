@@ -18,30 +18,25 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var filter = arguments.Get("key");
-        var options = EnvironmentFile.Load(root, builder =>
+        var store = EnvironmentFile.Load(root);
+        var options = filter?.ToUpperInvariant() switch
         {
-            builder.SelectSection = section => string.IsNullOrWhiteSpace(filter) || MatchesSection(section, filter);
-            if (!string.IsNullOrWhiteSpace(filter) && !SectionPrefixes.ContainsKey(filter))
-                builder.SelectKeys(filter);
-            Definition.ConfigureOptions?.Invoke(builder);
-        });
-        var catalog = FrameworkProviders.ReadSettings(options, Definition);
+            "APP" => store.ForDisplay(null, "app", "encryption"),
+            "AUTH" => store.ForDisplay(null, "auth", "jwt"),
+            "DB" => store.ForDisplay(null, "db", "database"),
+            _ when string.IsNullOrWhiteSpace(filter) => store.ForDisplay(null),
+            _ => store.ForDisplay(SectionPrefixes.ContainsKey(filter) ? null : filter, filter),
+        };
+        Definition.ConfigureOptions?.Invoke(options);
+        var display = FrameworkProviders.ReadSettings(options, Definition);
         var matches = SelectEntries(options, filter);
         if (!string.IsNullOrWhiteSpace(filter) && matches.Count == 0)
             throw new InvalidDataException($"Unknown configuration key or section: {filter}");
 
         await output.WriteLineAsync($"File: {options.FileName}".AsMemory(), cancellationToken).ConfigureAwait(false);
         foreach (var pair in matches)
-            await output.WriteLineAsync($"{pair.Key}={catalog.MaskDisplay(pair.Key, pair.Value)}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync($"{pair.Key}={display(pair.Key, pair.Value)}".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
-
-    private static bool MatchesSection(string section, string filter) =>
-        section.Equals(filter, StringComparison.OrdinalIgnoreCase)
-        || (filter.Equals("app", StringComparison.OrdinalIgnoreCase) && section == "encryption")
-        || section.StartsWith(filter + ".", StringComparison.OrdinalIgnoreCase)
-        || (filter.Equals("db", StringComparison.OrdinalIgnoreCase)
-            && (section.Equals("database", StringComparison.OrdinalIgnoreCase) || section.StartsWith("database.", StringComparison.OrdinalIgnoreCase)))
-        || (filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && section == "jwt");
 
     private static List<KeyValuePair<string, string>> SelectEntries(SettingsStore options, string? filter)
     {

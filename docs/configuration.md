@@ -55,7 +55,11 @@ public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<Cou
 - The provider of the package calls `services.AddSettings<CourierSettings>()`, which makes the record available for injection.
   A host without `ConfigurationServiceProvider` registers its `SettingsStore` instance first with `services.AddSingleton(store)`.
   In this host, finish changes before the container resolves the first settings record.
+  Use one instance from `Larasharp.Framework.Configuration` throughout the host.
   A factory is refused, because a provider reads its settings before the container exists.
+  After building the provider, call `ConfigurationServiceProvider.CheckSettings(provider)` if the host skips provider boot.
+  Use `store.ForDisplay` only for diagnostic copies such as `config:show`.
+  Register the original store for normal startup checks.
 - `Read` only parses, and never demands a value.
   An installed package that the application does not use must not stop the start, and the application can still supply the value in code.
   `Env` reports a text that it cannot parse with the name of the variable, such as `MAIL_PORT must be a whole number.`

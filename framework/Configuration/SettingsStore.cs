@@ -13,13 +13,22 @@ public sealed partial class SettingsStore
     private bool frozen;
     private IReadOnlyDictionary<string, string>? selectedKeys;
 
-    /// <summary>Only config:show selects sections. A normal host reads every registered section.</summary>
-    public Func<string, bool>? SelectSection { get; set; }
+    private string[]? selectedSections;
+    internal bool IsDisplay => selectedSections is not null;
 
-    /// <summary>A key prefix can differ from the name of its section. Let readers see only that family of variables.</summary>
-    public void SelectKeys(string filter)
+    /// <summary>Creates a diagnostic copy restricted to a key prefix and the named sections and their children.</summary>
+    public SettingsStore ForDisplay(string? keyPrefix, params string[] sections)
     {
-        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(sections);
+        var copy = Copy();
+        copy.selectedSections = [.. sections];
+        if (!string.IsNullOrWhiteSpace(keyPrefix))
+            copy.SelectKeys(keyPrefix);
+        return copy;
+    }
+
+    private void SelectKeys(string filter)
+    {
         var separator = filter.IndexOf('_', StringComparison.Ordinal);
         if (separator < 0 && filter.Any(char.IsLower))
             return;
@@ -29,7 +38,11 @@ public sealed partial class SettingsStore
                 .ToDictionary(StringComparer.Ordinal);
     }
 
-    internal bool Includes(string section) => selectedKeys is not null || SelectSection?.Invoke(section) != false;
+    internal bool Includes(string section) => selectedKeys is not null || MatchesSection(section);
+
+    private bool MatchesSection(string section) => selectedSections is not { Length: > 0 }
+        || selectedSections.Any(name => section.Equals(name, StringComparison.OrdinalIgnoreCase)
+            || section.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Creates a store that reads only these variables. A package uses it to test its settings without a host.</summary>
     public SettingsStore(IReadOnlyDictionary<string, string> variables, string? basePath = null)
@@ -85,7 +98,13 @@ public sealed partial class SettingsStore
     /// <summary>Copies the values, so that a change to the copy does not reach this store.</summary>
     internal SettingsStore Copy()
     {
-        var copy = new SettingsStore(raw, BasePath) { FileName = FileName, LocalDefaults = LocalDefaults };
+        var copy = new SettingsStore(raw, BasePath)
+        {
+            FileName = FileName,
+            LocalDefaults = LocalDefaults,
+            selectedSections = selectedSections,
+            selectedKeys = selectedKeys,
+        };
         foreach (var key in secretKeys.Keys)
             copy.secretKeys[key] = 0;
         lock (gate)
@@ -176,7 +195,7 @@ public sealed partial class SettingsStore
                 ? found
                 : throw new InvalidOperationException($"The settings section '{T.Section}' belongs to {found.Value.GetType().FullName}, so {typeof(T).FullName} needs another name.");
         }
-        var env = new Env(selectedKeys is not null && SelectSection?.Invoke(T.Section) == false ? selectedKeys : raw, secretKeys);
+        var env = new Env(selectedKeys is not null && !MatchesSection(T.Section) ? selectedKeys : raw, secretKeys);
         var entry = new Entry(T.Read(env), env);
         sections[T.Section] = entry;
         return entry;

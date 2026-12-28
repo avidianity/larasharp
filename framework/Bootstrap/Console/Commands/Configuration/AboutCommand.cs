@@ -62,8 +62,8 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         var database = databaseOptions.IsConfigured(host.Services)
             ? databaseOptions.ResolveDriverName(host.Services) ?? "unconfigured"
             : "unconfigured";
-        var catalog = host.Services.GetRequiredService<DriverCatalog>();
-        var drivers = Drivers(options, guard, database, catalog, telemetry);
+        var display = host.Services.DriverDisplay();
+        var drivers = Drivers(options, guard, database, display, telemetry);
         if (!readsState)
             return (Unknown, drivers);
         if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
@@ -88,7 +88,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
         }
 
-        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{services.GetRequiredService<DriverCatalog>().MaskDisplay("CACHE_STORE", store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{services.DriverDisplay()("CACHE_STORE", store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return Unknown;
     }
 
@@ -136,18 +136,18 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("maintenance", maintenance),
     ];
 
-    private static KeyValuePair<string, string>[] Drivers(SettingsStore options, string guard, string database, DriverCatalog catalog, string telemetry) =>
+    private static KeyValuePair<string, string>[] Drivers(SettingsStore options, string guard, string database, Func<string, string, string> display, string telemetry) =>
     [
-        new("database", database == "unconfigured" ? database : catalog.MaskDisplay("DB_CONNECTION", database)),
-        new("cache", catalog.MaskDisplay("CACHE_STORE", options.Get<CacheOptions>().Store)),
-        new("queue", catalog.MaskDisplay("QUEUE_CONNECTION", options.Get<QueueOptions>().Connection)),
-        new("filesystem", catalog.MaskDisplay("FILESYSTEM_DISK", options.Get<StorageOptions>().Disk)),
-        new("mail", catalog.MaskDisplay("MAIL_MAILER", options.Get<MailSettings>().Mailer)),
-        new("notifications", catalog.MaskDisplay("NOTIFICATION_TRANSPORT", options.Get<NotificationSettings>().Transport)),
-        new("broadcasting", catalog.MaskDisplay("BROADCAST_CONNECTION", options.Get<BroadcastOptions>().Default)),
-        new("auth", catalog.MaskDisplay("AUTH_GUARD", guard)),
-        new("logging", catalog.MaskDisplay("LOG_CHANNEL", options.Get<LogOptions>().Channel)),
-        new("maintenance", catalog.MaskDisplay("MAINTENANCE_DRIVER", options.Get<AppOptions>().MaintenanceDriver)),
+        new("database", database == "unconfigured" ? database : display("DB_CONNECTION", database)),
+        new("cache", display("CACHE_STORE", options.Get<CacheOptions>().Store)),
+        new("queue", display("QUEUE_CONNECTION", options.Get<QueueOptions>().Connection)),
+        new("filesystem", display("FILESYSTEM_DISK", options.Get<StorageOptions>().Disk)),
+        new("mail", display("MAIL_MAILER", options.Get<MailSettings>().Mailer)),
+        new("notifications", display("NOTIFICATION_TRANSPORT", options.Get<NotificationSettings>().Transport)),
+        new("broadcasting", display("BROADCAST_CONNECTION", options.Get<BroadcastOptions>().Default)),
+        new("auth", display("AUTH_GUARD", guard)),
+        new("logging", display("LOG_CHANNEL", options.Get<LogOptions>().Channel)),
+        new("maintenance", display("MAINTENANCE_DRIVER", options.Get<AppOptions>().MaintenanceDriver)),
         new("telemetry", telemetry),
     ];
 

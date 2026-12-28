@@ -14,11 +14,11 @@ public sealed class SettingsServicesAndMaskingTests
         Assert.False(empty.IncludesSettings<DatabaseOptions>());
 
         var filtered = new ServiceCollection();
-        filtered.AddSingleton(new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal)) { SelectSection = static s => s == "cache" });
+        filtered.AddSingleton(new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal)).ForDisplay(null, "cache"));
         Assert.False(filtered.IncludesSettings<DatabaseOptions>());
 
         var included = new ServiceCollection();
-        included.AddSingleton(new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal)) { SelectSection = static s => s == "database" });
+        included.AddSingleton(new SettingsStore(new Dictionary<string, string>(StringComparer.Ordinal)).ForDisplay(null, "database"));
         Assert.True(included.IncludesSettings<DatabaseOptions>());
     }
 

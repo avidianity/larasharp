@@ -1,10 +1,10 @@
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>Lists keyed drivers registered in the container so errors and <c>config:show</c> never leak unknown values.</summary>
-public sealed class DriverCatalog(IServiceCollection services)
+internal sealed class DriverCatalog(IServiceCollection services)
 {
     /// <summary>Lists registered driver names for the service.</summary>
-    public string[] NamesOf(Type serviceType) =>
+    internal string[] NamesOf(Type serviceType) =>
         [.. RegisteredNames(serviceType).Where(DriverName.IsValid).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     private IEnumerable<string> RegisteredNames(Type serviceType)
@@ -30,7 +30,7 @@ public sealed class DriverCatalog(IServiceCollection services)
         DriverPackages.IsDriverSetting(key) ? ConfigMasking.Hidden : value;
 
     /// <summary>Hides unknown driver names and credentials for display.</summary>
-    public string MaskDisplay(string key, string value)
+    internal string MaskDisplay(string key, string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         var driverSetting = services

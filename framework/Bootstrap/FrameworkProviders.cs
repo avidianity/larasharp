@@ -95,13 +95,13 @@ public static class FrameworkProviders
     ];
 
     /// <summary>Lets every provider read its settings without building a host, because only the providers know their sections.</summary>
-    internal static DriverCatalog ReadSettings(SettingsStore options, ApplicationDefinition definition)
+    internal static Func<string, string, string> ReadSettings(SettingsStore options, ApplicationDefinition definition)
     {
         var services = new ServiceCollection();
         Register(services, options, definition, []);
         using var provider = services.BuildServiceProvider();
         provider.ReadSelectedSettings();
-        return provider.GetRequiredService<DriverCatalog>();
+        return provider.DriverDisplay();
     }
 
     public static Task BindAsync(IServiceProvider provider, Func<Task> action) =>
