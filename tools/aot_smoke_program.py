@@ -182,15 +182,20 @@ try
     Assert(application.Settings.Get<MailSettings>().Mailer == "array" && application.Settings.Get<CookieDefaultsOptions>().Path == "/smoke" && application.Settings.Get<RateLimitOptions>().PerMinute == 120 && !application.Settings.Get<HashingOptions>().Verify && application.Settings.Get<BcryptOptions>().Rounds == 10 && application.Settings.Get<ArgonOptions>().Time == 2, "Settings failed");
     var packages = Packages.All().Select(static provider => provider.GetType()).ToList();
     Assert(packages.Contains(typeof(OAuthServiceProvider)) && packages.IndexOf(typeof(TenancyServiceProvider)) < packages.IndexOf(typeof(CellsTenancyServiceProvider)), "Package list failed");
-    var tenancyServices = new ServiceCollection();
-    tenancyServices.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(application)
-        .AddSingleton<IHostEnvironment>(new SmokeEnvironment { ContentRootPath = tenancyRoot })
-        .AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
-    new ContextServiceProvider().Register(tenancyServices);
-    new SqliteDatabaseServiceProvider().Register(tenancyServices);
-    new DatabaseServiceProvider().Register(tenancyServices);
-    new TenancyServiceProvider().Register(tenancyServices);
-    await using var tenancyProvider = tenancyServices.BuildServiceProvider();
+    ServiceCollection TenancyServices(ApplicationOptions options)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(options)
+            .AddSingleton<IHostEnvironment>(new SmokeEnvironment { ContentRootPath = tenancyRoot })
+            .AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
+        new ContextServiceProvider().Register(services);
+        new SqliteDatabaseServiceProvider().Register(services);
+        new DatabaseServiceProvider().Register(services);
+        new TenancyServiceProvider().Register(services);
+        return services;
+    }
+
+    await using var tenancyProvider = TenancyServices(application).BuildServiceProvider();
     var central = tenancyProvider.GetRequiredService<IDatabaseManager>().CentralConnection();
     using var tables = new StreamReader(typeof(TenancyServiceProvider).Assembly
         .GetManifestResourceStream("Larasharp.Framework.Tenancy.Sql.sqlite.migrations.1_create_tenancy_tables.sql")!);
@@ -207,12 +212,8 @@ try
     });
     Assert(used == "tenant:acme" && tenancy.Current is null, "Tenancy failed");
 
-    var cellServices = new ServiceCollection();
-    ICollection<ServiceDescriptor> cellDescriptors = cellServices;
-    foreach (var service in tenancyServices.Where(static service => service.ServiceType != typeof(ApplicationOptions)))
-        cellDescriptors.Add(service);
-    cellServices.AddSingleton(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }))
-        .AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
+    var cellServices = TenancyServices(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }));
+    cellServices.AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
     Assert(await CellControl.RunAsync(["list"]) == 0, "Control tool failed");
     var cells = new CellsTenancyServiceProvider();
     cells.Register(cellServices);

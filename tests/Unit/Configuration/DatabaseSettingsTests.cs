@@ -211,7 +211,7 @@ public sealed class DatabaseSettingsTests
         var connections = new Larasharp.Framework.Tenancy.Databases.TenantConnections(manager, new Larasharp.Framework.Tenancy.TenancyOptions());
         var tenant = new Larasharp.Framework.Tenancy.Tenant(Guid.NewGuid(), "acme", "Acme", "UTC", Larasharp.Framework.Tenancy.TenantStatus.Active, "acme_db");
         var tenantOptions = Assert.IsType<SqliteConnectionOptions>(connections.Settings(tenant));
-        Assert.EndsWith(Path.Combine("code", "tenants", "acme_db.sqlite"), tenantOptions.Database, StringComparison.Ordinal);
+        Assert.EndsWith(Path.Combine("code", "tenants", "acme_db.sqlite"), Path.GetFullPath(tenantOptions.Database), StringComparison.Ordinal);
     }
 
     internal static Dictionary<string, string> BaseEnv(params (string Key, string Value)[] overrides)
