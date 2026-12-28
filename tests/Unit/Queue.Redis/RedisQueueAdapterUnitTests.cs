@@ -109,7 +109,7 @@ public sealed class RedisQueueAdapterUnitTests
             ("migrate.lua", "'LIMIT', 0, 100"),
             ("migrate.lua", "zrangebyscore"),
             ("pop.lua", "lpop"),
-            ("pop.lua", "\"attempts\":"),
+            ("pop.lua", "zadd"),
             ("release.lua", "zrem"),
             ("size.lua", "llen"),
         ];
@@ -144,7 +144,7 @@ public sealed class RedisQueueAdapterUnitTests
             MaxTries = 5,
             CreatedAt = now,
         };
-        var raw = PayloadJson.Write(payload);
+        var raw = "1:" + PayloadJson.Write(payload);
 
         await driver.PushAsync(payload, TimeSpan.Zero, Token);
         await driver.PushAsync(payload, TimeSpan.FromSeconds(30), Token);
@@ -159,7 +159,7 @@ public sealed class RedisQueueAdapterUnitTests
         Assert.NotNull(popped);
         Assert.Equal(payload.Id, popped.Payload.Id);
         Assert.Equal("SendInvoice", popped.Payload.Job);
-        Assert.Equal(2, popped.Payload.Attempts);
+        Assert.Equal(3, popped.Payload.Attempts);
         Assert.Equal(raw, popped.Raw);
         Assert.Equal(["svc:queues:{high}", "svc:queues:{default}"], stub.MigratedReadyKeys);
 

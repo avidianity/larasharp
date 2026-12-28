@@ -19,6 +19,19 @@
    Check startup, migrations, authentication and queue processing before reopening traffic.
    To roll back, stop all new processes before restoring compatible data and restarting old binaries.
 
+## Queue workers and tests
+
+Redis workers accept existing ready, delayed and reserved jobs with compatible payloads.
+They keep the stored attempt count and prefix each reservation with a counter outside the JSON.
+Expired reservations count toward the next attempt.
+Stop old workers before starting new ones because old workers cannot read prefixed entries.
+Drain those entries with new workers before rolling back, or restore the backup.
+
+Register queue services before calling `QueueFake.Register(services)`.
+The fake wraps installed connections and rejects unknown names.
+Pass an inner driver to `new QueueFake(registry, driver)` when using `Only` or `Except` outside dependency injection.
+Forwarding without a driver now throws `InvalidOperationException`.
+
 ## Packages
 
 In `Directory.Packages.props`, replace the old `PackageVersion` entries and pin every Larasharp package, including `Larasharp.Testing`, to the same target release.
@@ -562,6 +575,9 @@ Implement `IIsolationScope.Capture()` for background work.
   Use `MemoryAtomicStore` from Foundation for local work.
 - Implement `IQueueBackend.FindConnection` and report `IQueueDriver.Reach`.
   Keep factories free of connections and atomic store resolution.
+  Move default connection checks to `IQueueDriver.ValidateDefault()` so fully faked tests need no server.
+  Set `IQueueDriver.NeedsFailedJobStore` to `false` for inline or discard drivers.
+  Other drivers default to `true`, so startup warns when the default driver lacks failed-job storage.
   Accept `TimeSpan` delays on push and release.
   Implement `PostponeAsync` to restore the attempt count.
   Bound pop and push operations internally because shutdown can pass `CancellationToken.None`.

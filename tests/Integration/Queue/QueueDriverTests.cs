@@ -16,6 +16,32 @@ public sealed class QueueDriverTests
 
     private static CancellationToken Token => Harness.Token;
 
+    [Fact]
+    public Task RedisCountsReservationsWithoutEditingNestedPayloads() => Harness.QueueAsync(Harness.Redis, async (harness, queue) =>
+    {
+        var driver = queue.Connection(null).Driver;
+        var child = new JobPayload { Id = Guid.NewGuid(), Job = "child", Data = "{}", Attempts = 9 };
+        var raw = $$"""{"chain":[{{PayloadJson.Write(child)}}],"attempts":3,"id":"{{Guid.NewGuid()}}","job":"parent","data":"{}"}""";
+        await harness.RedisDatabase!.ListRightPushAsync($"{harness.Schema}:queues:{{default}}", raw).ConfigureAwait(true);
+        var lifetime = TimeSpan.FromSeconds(2);
+        var first = await ReserveAsync(4).ConfigureAwait(true);
+        await driver.PostponeAsync(first, TimeSpan.Zero, Token).ConfigureAwait(true);
+        var second = await ReserveAsync(4).ConfigureAwait(true);
+        await driver.ReleaseAsync(second, TimeSpan.Zero, Token).ConfigureAwait(true);
+        await ReserveAsync(5).ConfigureAwait(true);
+        harness.Time.Advance(lifetime);
+        await ReserveAsync(6).ConfigureAwait(true);
+
+        async Task<Framework.Queue.Contracts.ReservedJob> ReserveAsync(int attempts)
+        {
+            var job = await driver.PopAsync(["default"], lifetime, Token).ConfigureAwait(true);
+            Assert.NotNull(job);
+            Assert.Equal(attempts, job.Payload.Attempts);
+            Assert.Equal(9, Assert.Single(job.Payload.Chain).Attempts);
+            return job;
+        }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -1,6 +1,7 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using StackExchange.Redis;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Queue.Drivers;
@@ -30,6 +31,9 @@ public sealed class RedisQueueDriver : IQueueDriver
 
     /// <inheritdoc />
     public StoreReach Reach => StoreReach.Everywhere;
+
+    /// <inheritdoc />
+    public void ValidateDefault() => _ = database();
 
     /// <inheritdoc />
     public bool JoinsTransactions => false;
@@ -114,11 +118,16 @@ public sealed class RedisQueueDriver : IQueueDriver
 
     private static JobPayload ParsePayload(string raw, string queue, DateTimeOffset now)
     {
+        var separator = raw.IndexOf(':', StringComparison.Ordinal);
+        var reservations = 0;
+        if (separator > 0 && int.TryParse(raw.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out reservations))
+            raw = raw[(separator + 1)..];
         try
         {
-            return PayloadJson.Read(raw);
+            var payload = PayloadJson.Read(raw);
+            return payload with { Attempts = checked(payload.Attempts + reservations) };
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or OverflowException)
         {
             return new JobPayload
             {

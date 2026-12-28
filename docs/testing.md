@@ -107,7 +107,9 @@ var http = new FakeHttpClient()
 
 ### QueueFake
 
-`QueueFake` replaces queue connections and batch storage in DI.
+`QueueFake` wraps registered queue connections and replaces batch storage in DI.
+Jobs excluded from recording go to the configured driver.
+A standalone fake needs an inner driver to forward jobs.
 Use `Only(params Type[])` and `Except(params Type[])` for selective faking, `AvailableAt(Guid)` to inspect delayed dispatches, and `AssertPushed`, `AssertPushedOn`, `AssertPushedTimes`, `AssertNotPushed`, `AssertNothingPushed`, `AssertPushedWithChain`, `AssertPushedWithoutChain`, and `AssertBatched` for assertions.
 
 ### MailFake

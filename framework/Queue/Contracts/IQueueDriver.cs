@@ -12,6 +12,12 @@ public interface IQueueDriver
     /// </remarks>
     StoreReach Reach { get; }
 
+    /// <summary>Gets whether workers need a store to retain failed jobs from this driver.</summary>
+    bool NeedsFailedJobStore => true;
+
+    /// <summary>Checks the default driver at boot after the application has decorated its connections.</summary>
+    void ValidateDefault() { }
+
     /// <summary>Gets a value indicating whether a push joins the ambient transaction.</summary>
     bool JoinsTransactions { get; }
 

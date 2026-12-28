@@ -48,6 +48,7 @@ public sealed class WorkerTests
         Assert.Equal([Released, Failed], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
         Assert.Equal(["f:1", "f:2", "failed:f:f broke"], harness.Journal.Entries);
         var failed = Assert.Single(await queue.Failed.ListAsync(null, Token).ConfigureAwait(true));
+        Assert.Equal(2, failed.Payload.Attempts);
         Assert.Contains("f broke", failed.Exception, StringComparison.Ordinal);
         using var output = new StringWriter();
         using var error = new StringWriter();

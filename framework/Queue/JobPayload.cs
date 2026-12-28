@@ -1,17 +1,14 @@
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Queue.Locks;
-using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// The stored form of a job, like Laravel's queue payload.
-/// <see cref="Attempts"/> stays the first property because the Redis pop script increments the first match.
 /// </summary>
 public sealed record JobPayload
 {
     /// <summary>Gets the attempts made so far, counted when a worker reserves the job.</summary>
-    [JsonPropertyOrder(-10)]
     public int Attempts { get; init; }
 
     /// <summary>Gets the unique payload ID, kept across retries.</summary>

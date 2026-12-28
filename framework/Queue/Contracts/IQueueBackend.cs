@@ -12,6 +12,7 @@ public interface IQueueBackend
     (string Name, StoreReach Reach)? FindConnection(IServiceProvider services);
 
     /// <summary>Creates a queue connection when its backing dependency is registered.</summary>
+    /// <remarks>Defer network access until <see cref="IQueueDriver.ValidateDefault"/> or first use so tests can wrap the driver.</remarks>
     QueueConnection? CreateConnection(IServiceProvider services) => null;
 
     /// <summary>Creates a failed job store when its backing dependency is registered.</summary>

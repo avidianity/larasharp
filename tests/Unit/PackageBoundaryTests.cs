@@ -16,12 +16,12 @@ public sealed class PackageBoundaryTests
         Assert.DoesNotContain("sensitive", new RedisConnectionOptions("main", "host,password=sensitive").ToString(), StringComparison.Ordinal);
 
     [Fact]
-    public void AttemptsAlwaysLeadThePayload()
+    public void AttemptsRoundTripWithFixedSerializerSettings()
     {
         Assert.Throws<InvalidOperationException>(() => PayloadJson.Options.PropertyNamingPolicy = null);
         var payload = new JobPayload { Id = Guid.Empty, Job = "job", Data = "{}", Attempts = 2 };
         var json = PayloadJson.Write(payload);
-        Assert.StartsWith("{\"attempts\":2,", json, StringComparison.Ordinal);
+        Assert.Contains("\"attempts\":2", json, StringComparison.Ordinal);
         Assert.Equal(2, PayloadJson.Read(json).Attempts);
     }
 

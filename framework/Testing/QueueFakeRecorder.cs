@@ -125,18 +125,9 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         var defaultConnection = QueueServiceProvider.DefaultConnection(provider);
         bindTime(resolvedTime);
 
-        var connections = provider.GetServices<QueueConnection>()
+        var connections = QueueServiceProvider.ResolveConnections(provider, provider.GetServices<IQueueBackend>())
             .Select(connection => connection with { Driver = new Named(this, connection.Name, connection.Driver, provider) })
             .ToList();
-        var names = connections.Select(connection => connection.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var builtIn in new[] { "sync", "null", "database", "redis", defaultConnection })
-        {
-            if (names.Add(builtIn))
-            {
-                IQueueDriver? fallback = builtIn == "sync" ? new SyncQueueDriver() : null;
-                connections.Add(new QueueConnection(builtIn, new Named(this, builtIn, fallback, provider)));
-            }
-        }
 
         return new QueueSetup
         {
@@ -198,7 +189,9 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
     {
         if (target is SyncQueueDriver && rootProvider is not null)
             return RunSyncAsync(rootProvider, connection, payload, cancellationToken);
-        return target is null ? Task.CompletedTask : target.PushAsync(payload, delay, cancellationToken);
+        if (target is null)
+            throw new InvalidOperationException($"QueueFake cannot forward '{payload.Job}' without an inner queue driver.");
+        return target.PushAsync(payload, delay, cancellationToken);
     }
 
     private static async Task RunSyncAsync(
@@ -223,7 +216,7 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
 
     internal sealed record PushRecord(string? Connection, JobPayload Payload, DateTimeOffset AvailableAt, DateTimeOffset PushedAt);
 
-    private sealed class Named(QueueFakeRecorder recorder, string connection, IQueueDriver? inner, IServiceProvider rootProvider) : NullQueueDriver
+    private sealed class Named(QueueFakeRecorder recorder, string connection, IQueueDriver inner, IServiceProvider rootProvider) : NullQueueDriver
     {
         public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
             recorder.RecordPushAsync(connection, inner, rootProvider, payload, delay, cancellationToken);

@@ -10,6 +10,8 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Testing;
 using Larasharp.Framework.Validation.Contracts;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Queue;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
 
@@ -264,10 +266,13 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         }
     }
 
-    [Fact]
-    public async Task SqliteWithRedisQueueLogsStartupWarningAndQueueFailedReportsNoStore()
+    [Theory]
+    [InlineData("redis", false)]
+    [InlineData("redis", true)]
+    [InlineData("sync", false)]
+    public async Task QueueWarnsOnlyForDriversThatNeedFailedStorage(string name, bool discard)
     {
-        var env = With(With(BaseSqliteEnv(), "QUEUE_CONNECTION", "redis"), "REDIS_CONNECTION", "localhost:6379");
+        var env = With(BaseSqliteEnv(), "QUEUE_CONNECTION", name);
         var options = SettingsStore.FromEnvironment(env);
         var logs = new List<string>();
         var services = new ServiceCollection();
@@ -275,15 +280,16 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(new JobRegistry());
         services.AddSingleton<ILogger<QueueManager>>(new WarningCaptureLogger(logs.Add));
-        services.AddSingleton(new QueueConnection("redis", new NullQueueDriver()));
         var providerModule = new QueueServiceProvider();
         providerModule.Register(services);
 
+        services.RemoveAll<QueueConnection>();
+        services.AddSingleton(new QueueConnection(name, discard ? new NullQueueDriver() : new FakeQueueDriver()));
         var provider = services.BuildServiceProvider();
         await using var lifetime = provider.ConfigureAwait(false);
         await providerModule.BootAsync(provider, Token);
 
-        Assert.Contains(logs, message => message.Contains("No failed-job store is configured", StringComparison.Ordinal));
+        Assert.Equal(!discard, logs.Exists(message => message.Contains("No failed-job store is configured", StringComparison.Ordinal)));
 
         var queue = provider.GetRequiredService<QueueManager>();
         using var output = new StringWriter();

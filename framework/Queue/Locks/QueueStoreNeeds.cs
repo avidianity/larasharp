@@ -12,7 +12,7 @@ internal sealed class QueueStoreNeeds : IAtomicStoreNeeds
         foreach (var connection in services.GetServices<QueueConnection>())
             yield return Need(connection.Name, connection.Driver.Reach);
 
-        // Creating the connection of a backend can already connect, so the backend answers without it.
+        // Choose locks from metadata without constructing drivers.
         foreach (var backend in services.GetServices<IQueueBackend>())
         {
             if (backend.FindConnection(services) is var (name, reach))

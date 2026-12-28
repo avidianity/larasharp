@@ -20,9 +20,37 @@ public sealed class QueueFakeTests
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task SelectiveFakeWrapsBackendConnection()
+    {
+        var services = JobProviderTests.Services();
+        var driver = new RecordingDriver();
+        services.AddSingleton<IQueueBackend>(new Backend(driver));
+        var fake = QueueFake.Register(services).Except(typeof(RecordJob));
+        await using var root = services.BuildServiceProvider();
+        var queue = root.GetRequiredService<QueueManager>();
+        Assert.Throws<ArgumentException>(() => queue.Connection("redis"));
+        Assert.Throws<ArgumentException>(() => queue.Connection("database"));
+        var options = new DispatchOptions { Connection = "custom" };
+        await queue.DispatchAsync(new ControlJob(), options, Token);
+        fake.AssertPushedOn<ControlJob>("priority");
+        await queue.DispatchAsync(new RecordJob { Name = "forward" }, options, Token);
+        Assert.Equal("priority", Assert.Single(driver.Pushed).Queue);
+        fake.AssertPushedCount(1);
+    }
+
+    private sealed class Backend(RecordingDriver driver) : IQueueBackend
+    {
+        public (string Name, StoreReach Reach)? FindConnection(IServiceProvider services) => ("custom", driver.Reach);
+
+        public QueueConnection CreateConnection(IServiceProvider services) => new("custom", driver) { Queue = "priority" };
+    }
+
+    [Fact]
     public async Task QueueFakeRegisterReplacesConnectionsPreservesOptionsAndSupportsAssertions()
     {
         var services = JobProviderTests.Services("redis");
+        services.AddSingleton<StackExchange.Redis.ConnectionMultiplexer>(_ => throw new IOException("Unexpected Redis connection."));
+        services.AddSingleton(new QueueConnection("database", new RecordingDriver()));
         var clock = new Clock();
         clock.Freeze(Now);
         services.AddSingleton<TimeProvider>(clock);
@@ -143,6 +171,7 @@ public sealed class QueueFakeTests
         clock.Freeze(Now);
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
+        new QueueServiceProvider().Register(services);
         services.AddSingleton(_ => JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly));
         var fake = QueueFake.Register(services);
 
@@ -252,6 +281,7 @@ public sealed class QueueFakeTests
 
         // Register with explicit registry and without TimeProvider falls back to TimeProvider.System.
         var minimal = new ServiceCollection();
+        new QueueServiceProvider().Register(minimal);
         minimal.AddSingleton(registry);
         var minimalFake = QueueFake.Register(minimal, registry);
         await using var minimalRoot = minimal.BuildServiceProvider(validateScopes: true);
@@ -458,7 +488,6 @@ public sealed class QueueFakeTests
         onlyFake.AssertNotPushed<RecordJob>();
         Assert.Single(inner.Pushed);
 
-        // Only() without inner driver ignores non-faked jobs cleanly.
         var isolatedFake = new QueueFake(registry).Only(typeof(ControlJob));
         var isolatedQueue = new QueueManager(new QueueSetup
         {
@@ -467,7 +496,9 @@ public sealed class QueueFakeTests
             Registry = registry,
             Atomics = new MemoryAtomicStore(TimeProvider.System),
         });
-        await isolatedQueue.DispatchAsync(new RecordJob { Name = "ignored" }, Token);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            isolatedQueue.DispatchAsync(new RecordJob { Name = "forward" }, Token));
+        Assert.Contains("driver", error.Message, StringComparison.Ordinal);
         isolatedFake.AssertNothingPushed();
 
         Assert.Throws<ArgumentException>(() => isolatedFake.Only());
@@ -529,6 +560,7 @@ public sealed class QueueFakeTests
     private static ServiceProvider BuildFrozenFake(string connection)
     {
         var services = JobProviderTests.Services(connection);
+        services.AddSingleton<StackExchange.Redis.ConnectionMultiplexer>(_ => throw new IOException("Unexpected Redis connection."));
         var clock = new Clock();
         clock.Freeze(Now);
         services.AddSingleton<TimeProvider>(clock);

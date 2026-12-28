@@ -10,6 +10,9 @@ public class NullQueueDriver : IQueueDriver
     public StoreReach Reach => StoreReach.Process;
 
     /// <inheritdoc />
+    public virtual bool NeedsFailedJobStore => false;
+
+    /// <inheritdoc />
     public bool JoinsTransactions => false;
 
     /// <inheritdoc />

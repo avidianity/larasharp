@@ -61,7 +61,9 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
             throw SettingsError.UnregisteredDriver(QueueOptions.Setting, setup.Default, registered: [.. names.Order(StringComparer.Ordinal)]);
         foreach (var connection in setup.Connections)
             setup.Atomics.RequireReach($"{QueueStoreNeeds.Describe(connection.Name)} requires shared locks", connection.Driver.Reach);
-        if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
+        var driver = setup.Connections.Single(connection => connection.Name == setup.Default).Driver;
+        driver.ValidateDefault();
+        if (setup.Failed is NullFailedJobStore && driver.NeedsFailedJobStore)
             LogMissingFailedJobStore(services.GetService<ILogger<QueueServiceProvider>>() ?? setup.Logger, Console.ConsoleText.SingleLine(setup.Default));
         return Task.CompletedTask;
     }
@@ -75,20 +77,25 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
     public static string DefaultConnection(IServiceProvider provider) =>
         provider.FindSettings<QueueOptions>()?.Connection ?? "sync";
 
-    private static QueueSetup CreateQueueSetup(IServiceProvider provider)
+    internal static IReadOnlyList<QueueConnection> ResolveConnections(IServiceProvider provider, IEnumerable<IQueueBackend> backends)
     {
-        var options = provider.RequireStore();
-        var time = provider.GetRequiredService<TimeProvider>();
-        var backends = provider.GetServices<IQueueBackend>().ToArray();
         var connections = provider.GetServices<QueueConnection>().ToList();
         foreach (var backend in backends)
         {
             if (backend.CreateConnection(provider) is { } connection)
                 connections.Add(connection);
         }
+        return connections;
+    }
+
+    private static QueueSetup CreateQueueSetup(IServiceProvider provider)
+    {
+        var options = provider.RequireStore();
+        var time = provider.GetRequiredService<TimeProvider>();
+        var backends = provider.GetServices<IQueueBackend>().ToArray();
         return new QueueSetup
         {
-            Connections = connections,
+            Connections = ResolveConnections(provider, backends),
             Default = DefaultConnection(provider),
             Registry = provider.GetRequiredService<JobRegistry>(),
             Time = time,
