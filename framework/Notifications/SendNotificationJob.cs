@@ -1,5 +1,7 @@
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Support;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Notifications;
@@ -19,8 +21,8 @@ public sealed class SendNotificationJob : Job
     /// <summary>Gets the notification as JSON.</summary>
     public required string Data { get; init; }
 
-    /// <summary>Gets the stable identifier used when persisting to the database channel across retries.</summary>
-    public Guid NotificationId { get; init; } = Guid.CreateVersion7();
+    /// <summary>Gets the stable identifier used when persisting to the database channel across retries, or null for older payloads.</summary>
+    public Guid? NotificationId { get; init; }
 
     [JsonIgnore]
     internal Notification? Instance { get; init; }
@@ -78,7 +80,8 @@ public sealed class SendNotificationJob : Job
     {
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
         var middlewares = notification.Middleware(Recipient, Channel);
-        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken, NotificationId);
+        var id = NotificationId ?? DeriveNotificationId(context.Payload.Id, Recipient.Id, Channel);
+        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken, id);
         if (middlewares.Count == 0)
             return Invoke();
 
@@ -90,6 +93,15 @@ public sealed class SendNotificationJob : Job
             pipeline = () => current.HandleAsync(context, downstream);
         }
         return pipeline();
+    }
+
+    private static Guid DeriveNotificationId(Guid payloadId, string recipientId, string channel)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(Encoding.UTF8.GetBytes($"{payloadId:D}\0{recipientId}\0{channel}"), hash);
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x50);
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash[..16], bigEndian: true);
     }
 
     /// <inheritdoc />

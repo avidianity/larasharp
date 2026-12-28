@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using System.Globalization;
@@ -47,17 +48,34 @@ internal static class MigrationPublisher
             .FirstOrDefault(file => file.AsSpan(file.IndexOf('_', StringComparison.Ordinal) + 1).SequenceEqual($"{name}.sql"))
         : null;
 
-    private static string FolderOf(PackageSql files) => $"{files.MigrationFolder}/{files.Driver}";
+    private static string FolderOf(PackageSql files, string root)
+    {
+        var raw = files.MigrationFolder?.Trim() ?? "";
+        var parts = raw.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Where(static segment => segment != ".").ToArray();
+        if (parts.Length == 0 || Path.IsPathRooted(raw) || raw[0] is '/' or '\\' || parts.Contains("..", StringComparer.Ordinal))
+            throw SettingsError.Of("MigrationFolder", "must be a relative folder inside the application.");
+        var folder = $"{string.Join('/', parts)}/{files.Driver}";
+        var fullRoot = Path.GetFullPath(root);
+        var fullTarget = Path.GetFullPath(Path.Combine(fullRoot, folder));
+        var rootPrefix = fullRoot[^1] == Path.DirectorySeparatorChar ? fullRoot : fullRoot + Path.DirectorySeparatorChar;
+        if (!fullTarget.StartsWith(rootPrefix, StringComparison.Ordinal))
+            throw SettingsError.Of("MigrationFolder", "must be a relative folder inside the application.");
+        return folder;
+    }
 
-    private static PublishedMigration? FindExisting(PackageSql files, string name, string root) =>
-        Find(Path.Combine(root, FolderOf(files)), name) is { } file
-            ? new(FolderOf(files), file, IsNew: false, files.NextStep)
+    private static PublishedMigration? FindExisting(PackageSql files, string name, string root)
+    {
+        var folder = FolderOf(files, root);
+        return Find(Path.Combine(root, folder), name) is { } file
+            ? new(folder, file, IsNew: false, files.NextStep)
             : null;
+    }
 
     private static PublishedMigration Publish(PackageSql files, string name, string source, string root, DateTimeOffset now)
     {
         MigrationFile.ValidateName(name);
-        var folder = FolderOf(files);
+        var folder = FolderOf(files, root);
         var path = Path.Combine(root, folder);
         var text = files.Read(source);
         try

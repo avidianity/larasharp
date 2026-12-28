@@ -45,8 +45,25 @@ public sealed record DatabaseNotificationSettings : ISettings<DatabaseNotificati
             throw SettingsError.Of(MigrationFolderKey, "must be a relative folder inside the application.");
     }
 
-    internal static string Normalize(string? folder) =>
-        string.IsNullOrWhiteSpace(folder) ? "" : folder.Trim().Replace('\\', '/').Trim('/');
+    internal static string Normalize(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+            return "";
+        var text = folder.Trim().Replace('\\', '/');
+        List<string> parts = [];
+        var start = 0;
+        while (start <= text.Length)
+        {
+            var offset = text.AsSpan(start).IndexOf('/');
+            var segment = offset < 0 ? text[start..] : text.Substring(start, offset);
+            if (segment.Length > 0 && segment != ".")
+                parts.Add(segment);
+            if (offset < 0)
+                break;
+            start += offset + 1;
+        }
+        return string.Join('/', parts);
+    }
 
     private static bool HasParentSegment(string folder) =>
         folder == ".."

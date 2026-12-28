@@ -33,17 +33,17 @@ public sealed class DatabaseNotificationAdapterUnitTests
         Assert.Equal("database/tenant/migrations", tenant.NormalizedMigrationFolder);
         Assert.False(tenant.IsCentralTable);
 
+        // Point 6: ./database/migrations and database/./migrations normalize to the central folder.
+        Assert.True((new DatabaseNotificationSettings { MigrationFolder = "./database/migrations" }).IsCentralTable);
+        Assert.True((new DatabaseNotificationSettings { MigrationFolder = "database/./migrations/" }).IsCentralTable);
+        Assert.Equal("database/migrations", (new DatabaseNotificationSettings { MigrationFolder = "./database//migrations" }).NormalizedMigrationFolder);
+
         await using var empty = new ServiceCollection().BuildServiceProvider();
         tenant.Check(empty);
         Assert.Throws<ArgumentNullException>(() => tenant.Check(null!));
 
-        foreach (var invalid in new[] { null!, "", "   ", "/abs/path", "../escape", "database/../escape" })
+        foreach (var invalid in new[] { null!, "", "   ", ".", "./", "/abs/path", "../escape", "database/../escape" })
             Assert.Throws<InvalidDataException>(() => (new DatabaseNotificationSettings { MigrationFolder = invalid }).Check(empty));
-
-        var blankFolder = new ServiceCollection();
-        new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "   ").Register(blankFolder);
-        await using (var blankProvider = blankFolder.BuildServiceProvider())
-            Assert.All(blankProvider.GetServices<PackageSql>(), static sql => Assert.Equal("database/migrations", sql.MigrationFolder));
 
         var services = new ServiceCollection();
         new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
@@ -11,15 +12,21 @@ namespace Larasharp.Framework.Notifications.Drivers;
 /// </summary>
 public sealed class DatabaseNotificationStore : INotificationStore, ISingleServerOnly
 {
+    private const string TenantSetupMessage =
+        "The table notifications is missing in the tenant database. " +
+        "Set NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations, then run 'larasharp migrations:publish' and 'larasharp tenant:migrate'.";
+
     private readonly PackageSqlFiles files;
     private readonly IDatabaseManager databases;
+    private readonly DatabaseNotificationSettings settings;
 
-    public DatabaseNotificationStore(PackageSqlFiles files, IDatabaseManager databases)
+    public DatabaseNotificationStore(PackageSqlFiles files, IDatabaseManager databases, DatabaseNotificationSettings? settings = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(databases);
         this.files = files;
         this.databases = databases;
+        this.settings = settings ?? new DatabaseNotificationSettings();
     }
 
     /// <summary>Gets who can reach the database backing this store.</summary>
@@ -44,7 +51,7 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         ArgumentException.ThrowIfNullOrWhiteSpace(notification.Type);
         ArgumentNullException.ThrowIfNull(notification.Data);
         cancellationToken.ThrowIfCancellationRequested();
-        return Sql().ExecuteAsync(
+        return RunAsync(sql => sql.ExecuteAsync(
             "save",
             cancellationToken,
             ("id", notification.Id),
@@ -52,7 +59,7 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
             ("type", notification.Type),
             ("data", notification.Data),
             ("created_at", notification.CreatedAt),
-            ("read_at", notification.ReadAt));
+            ("read_at", notification.ReadAt)));
     }
 
     /// <inheritdoc />
@@ -61,7 +68,7 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
         var query = unreadOnly ? "list_unread" : "list_all";
-        return await Sql().ListAsync(query, Read, cancellationToken, ("recipient_id", recipientId)).ConfigureAwait(false);
+        return await RunAsync(sql => sql.ListAsync(query, Read, cancellationToken, ("recipient_id", recipientId))).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -69,12 +76,12 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
-        return await Sql().ExecuteAsync(
+        return await RunAsync(sql => sql.ExecuteAsync(
             "mark_read",
             cancellationToken,
             ("id", id),
             ("recipient_id", recipientId),
-            ("read_at", readAt)).ConfigureAwait(false) > 0;
+            ("read_at", readAt))).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
@@ -82,11 +89,11 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
-        return await Sql().ExecuteAsync(
+        return await RunAsync(sql => sql.ExecuteAsync(
             "mark_unread",
             cancellationToken,
             ("id", id),
-            ("recipient_id", recipientId)).ConfigureAwait(false) > 0;
+            ("recipient_id", recipientId))).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
@@ -94,11 +101,11 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
-        return Sql().ExecuteAsync(
+        return RunAsync(sql => sql.ExecuteAsync(
             "mark_all_read",
             cancellationToken,
             ("recipient_id", recipientId),
-            ("read_at", readAt));
+            ("read_at", readAt)));
     }
 
     /// <inheritdoc />
@@ -106,11 +113,11 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
         cancellationToken.ThrowIfCancellationRequested();
-        return await Sql().ExecuteAsync(
+        return await RunAsync(sql => sql.ExecuteAsync(
             "delete",
             cancellationToken,
             ("id", id),
-            ("recipient_id", recipientId)).ConfigureAwait(false) > 0;
+            ("recipient_id", recipientId))).ConfigureAwait(false) > 0;
     }
 
     internal async Task<string?> CheckSchemaAsync(CancellationToken cancellationToken)
@@ -121,7 +128,25 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
         return rows.FirstOrDefault(static value => value is not null);
     }
 
-    private EmbeddedSql Sql() => files.On(DatabaseNotificationServiceProvider.Package, databases.Connection());
+    private async Task<T> RunAsync<T>(Func<EmbeddedSql, Task<T>> work)
+    {
+        var connection = databases.Connection();
+        var sql = files.On(DatabaseNotificationServiceProvider.Package, connection);
+        try
+        {
+            return await work(sql).ConfigureAwait(false);
+        }
+        catch (CommandFailedException error) when (IsUnconfiguredTenantMissingTable(connection, error))
+        {
+            throw new CommandFailedException(TenantSetupMessage, error.InnerException ?? error);
+        }
+    }
+
+    private bool IsUnconfiguredTenantMissingTable(IDatabaseConnection connection, CommandFailedException error) =>
+        settings.IsCentralTable
+        && !ReferenceEquals(connection, databases.CentralConnection())
+        && error.InnerException is DbException dbError
+        && connection.Driver.IsMissingTable(dbError);
 
     private static StoredNotification Read(DbDataReader reader) => new(
         reader.GetGuid(0),

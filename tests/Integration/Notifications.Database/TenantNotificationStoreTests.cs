@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
@@ -84,6 +85,7 @@ public sealed class TenantNotificationStoreTests
                     Recipient = User,
                     Notification = JobRegistry.NameOf(typeof(TenantDbNotice)),
                     Data = JobRegistry.Serialize(new TenantDbNotice { Body = "repeated-aa" }),
+                    NotificationId = Guid.CreateVersion7(),
                 };
                 var queue = services.GetRequiredService<QueueManager>();
                 await queue.DispatchAsync(repeatedJob, new DispatchOptions(), Token).ConfigureAwait(true);
@@ -100,7 +102,7 @@ public sealed class TenantNotificationStoreTests
             await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
             {
                 var store = services.GetRequiredService<INotificationStore>();
-                Assert.True(await store.MarkAsReadAsync(repeatedJob!.NotificationId, "user-1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true));
+                Assert.True(await store.MarkAsReadAsync(repeatedJob!.NotificationId!.Value, "user-1", app.Clock.GetUtcNow(), Token).ConfigureAwait(true));
                 await services.GetRequiredService<QueueManager>().DispatchAsync(repeatedJob!, new DispatchOptions(), Token).ConfigureAwait(true);
             }).ConfigureAwait(true);
 
@@ -121,6 +123,49 @@ public sealed class TenantNotificationStoreTests
                 Assert.Equal("queued-bb", item.Data);
             }).ConfigureAwait(true);
         }, new TenantDatabaseNotificationModule());
+
+    [DatabaseTheory, EveryDatabase]
+    public Task MissingTenantTableWithDefaultFolderNamesSettingAndCommandsAndFollowingThemFixesSave(string driver) =>
+        TenancyDrivers.RunAsync(driver, async app =>
+        {
+            await app.CreateTenantsAsync("aa").ConfigureAwait(true);
+            // Step 1: central table exists (default folder), tenant table does not -> save in tenant fails with actionable error.
+            await app.UseAsync(async services =>
+            {
+                await NotificationStoreContractTests.ApplyMigrationAsync(services.GetRequiredService<IDatabaseManager>().CentralConnection(), driver).ConfigureAwait(true);
+                Larasharp.Framework.Console.CommandFailedException? error = null;
+                await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
+                {
+                    error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
+                        tenant.GetRequiredService<INotificationStore>().SaveAsync(
+                            new StoredNotification(Guid.CreateVersion7(), "user-1", "notice", "hello", DateTimeOffset.UtcNow), Token)).ConfigureAwait(true);
+                }).ConfigureAwait(true);
+                Assert.NotNull(error);
+                Assert.Contains("NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations", error.Message, StringComparison.Ordinal);
+                Assert.Contains("migrations:publish", error.Message, StringComparison.Ordinal);
+                Assert.Contains("tenant:migrate", error.Message, StringComparison.Ordinal);
+            }, new DatabaseNotificationServiceProvider()).ConfigureAwait(true);
+
+            // Step 2: follow the error literally -> set NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations, publish, migrate tenant, save works.
+            await app.UseAsync(async services =>
+            {
+                var files = services.GetRequiredService<PackageSqlFiles>();
+                var published = await files.PublishAsync(app.Root, Token, DatabaseNotificationServiceProvider.Package).ConfigureAwait(true);
+                Assert.Equal($"database/tenant/migrations/{driver}", Assert.Single(published).Folder);
+
+                await TenancyWorkspace.InTenantAsync(services, "aa", async tenant =>
+                {
+                    var runner = new Larasharp.Framework.Database.Migrations.MigrationRunner(
+                        tenant.GetRequiredService<IDatabaseConnection>(), Path.Combine(app.Root, "database/tenant"));
+                    _ = await runner.MigrateAsync(new MigrationOptions { RequireHistoryTriggers = false }, Token).ConfigureAwait(true);
+                    var store = tenant.GetRequiredService<INotificationStore>();
+                    var id = Guid.CreateVersion7();
+                    await store.SaveAsync(new StoredNotification(id, "user-1", "notice", "after-fix", DateTimeOffset.UtcNow), Token).ConfigureAwait(true);
+                    var saved = Assert.Single(await store.ListAsync("user-1", unreadOnly: true, Token).ConfigureAwait(true));
+                    Assert.Equal("after-fix", saved.Data);
+                }).ConfigureAwait(true);
+            }, new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations")).ConfigureAwait(true);
+        });
 
     private static void ConfigureTenantNotifications(IServiceCollection services) =>
         new DatabaseNotificationServiceProvider(options => options.MigrationFolder = "database/tenant/migrations").Register(services);

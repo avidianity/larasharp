@@ -73,12 +73,30 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
         {
             if (!dialects.Any(static files => files.IsRequired))
                 continue;
-            var queries = Find(dialects.Key, driver).ListQueries().ToHashSet(StringComparer.Ordinal);
-            var missing = dialects.SelectMany(static files => files.ListQueries()).Distinct(StringComparer.Ordinal)
-                .Where(name => !queries.Contains(name)).Order(StringComparer.Ordinal).ToArray();
-            if (missing.Length > 0)
-                throw SettingsError.Of(dialects.Key, $"has incomplete SQL for the database driver '{driver}'. Missing: {string.Join(", ", missing)}.");
+            CheckDialects(dialects.Key, dialects, driver);
         }
+    }
+
+    /// <summary>
+    /// Fails when <paramref name="package"/> has no files for the central database driver, or fewer queries than it has for another driver.
+    /// It opens no connection.
+    /// </summary>
+    public void Check(string package)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(package);
+        var dialects = all.Where(files => files.Package == package).ToArray();
+        if (dialects.Length == 0)
+            throw PackageSql.NotRegistered(package);
+        CheckDialects(package, dialects, databases.CentralOptions.Driver);
+    }
+
+    private void CheckDialects(string package, IEnumerable<PackageSql> dialects, string driver)
+    {
+        var queries = Find(package, driver).ListQueries().ToHashSet(StringComparer.Ordinal);
+        var missing = dialects.SelectMany(static files => files.ListQueries()).Distinct(StringComparer.Ordinal)
+            .Where(name => !queries.Contains(name)).Order(StringComparer.Ordinal).ToArray();
+        if (missing.Length > 0)
+            throw SettingsError.Of(package, $"has incomplete SQL for the database driver '{driver}'. Missing: {string.Join(", ", missing)}.");
     }
 
     /// <summary>
