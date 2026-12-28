@@ -27,14 +27,18 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
             }),
     ];
 
+    /// <summary>Tells whether queues work on a database driver. A driver of another author can come without the SQL of this package.</summary>
+    internal static bool HasDialect(IServiceProvider services, string? driver) =>
+        Files.Concat(services.GetServices<PackageSql>()).Any(files => files.Package == Package && files.Driver == driver);
+
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddKeyedSingleton(Connection, this);
         services.AddDriverDependency<QueueOptions, DatabaseOptions>(Connection, static options => options.Connection);
-        services.AddSettingsWhen<DatabaseQueueOptions>(static provider =>
-            provider.GetService<DatabaseOptions>()?.IsConfigured(provider)
-                ?? provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDatabaseManager)));
+        services.AddSettingsWhen<DatabaseQueueOptions>(static provider => provider.GetService<DatabaseOptions>() is { } database
+            ? database.IsConfigured(provider) && HasDialect(provider, database.ResolveDriverName(provider))
+            : provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDatabaseManager)));
         foreach (var files in Files)
             services.AddSingleton(provider => files with
             {

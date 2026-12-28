@@ -89,6 +89,17 @@ public sealed class DriverSettingsTests
         ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task QueueSettingsCountOnlyForADatabaseWithTheSqlOfTheQueue()
+    {
+        await DatabaseSettingsTests.StartAsync(Options("acme"), includePackages: true, includeAcme: true);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(Options("sqlite"), includePackages: true));
+        Assert.StartsWith("DB_QUEUE_RETRY_AFTER", error.Message, StringComparison.Ordinal);
+
+        static ApplicationOptions Options(string driver) => ApplicationOptions.FromEnvironment(DatabaseSettingsTests.BaseEnv(
+            ("DB_CONNECTION", driver), ("DB_DATABASE", ":memory:"), ("ACME_FILE", ":memory:"), ("DB_QUEUE_RETRY_AFTER", "0")));
+    }
+
     [Theory]
     [InlineData("localhost,password=private,unexpected=value")]
     [InlineData("password=private")]
