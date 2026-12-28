@@ -72,7 +72,8 @@ The generated list creates package providers directly.
 The host also scans the application assembly for providers, commands and seeders.
 For Native AOT, the generator preserves constructors of application providers, commands, seeders, jobs, listeners, events, notifications, broadcast channels, policies, controllers and validators.
 This includes internal classes and private nested classes.
-Declare these classes in application source outside generic and file-local types.
+Declare these classes in the source of the application itself, outside generic and file-local types.
+A native build does not keep such classes of a referenced class library, unless that library preserves their constructors.
 Discovery cannot construct open generic types.
 The generator cannot inspect types emitted by other source generators or preserve arbitrary application payloads for JSON serialization.
 Register JSON metadata separately for those payloads.

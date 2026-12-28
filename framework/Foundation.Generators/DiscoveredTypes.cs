@@ -28,7 +28,7 @@ internal static class DiscoveredTypes
         if (events.Count > 0)
             dependencies.UnionWith(candidates.Where(type => Hierarchy(type).Any(events.Contains) || type.AllInterfaces.Any(events.Contains)));
 
-        return string.Join("\n", dependencies.Select(type => Argument(type, compilation)).OrderBy(static name => name, StringComparer.Ordinal));
+        return string.Join("\n", dependencies.Select(Argument).OrderBy(static name => name, StringComparer.Ordinal));
     }
 
     private static IEnumerable<INamedTypeSymbol> Classes(INamespaceOrTypeSymbol parent)
@@ -80,13 +80,11 @@ internal static class DiscoveredTypes
             "Larasharp.Framework.Http.Controllers.Controller")
         || type.AllInterfaces.Any(static contract => Contracts.Contains(ContractName(contract)));
 
-    private static string Argument(INamedTypeSymbol type, Compilation compilation)
+    /// <summary>Names the type as text, because generated code cannot refer to private or obsolete types.</summary>
+    private static string Argument(INamedTypeSymbol type)
     {
-        if (compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
-            return "typeof(" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")";
-
-        // The linker accepts documentation names without the T: prefix for private nested types.
+        // The linker accepts documentation names without the T: prefix.
         var name = type.GetDocumentationCommentId()!.Substring(2);
-        return SymbolDisplay.FormatLiteral(name, true) + ", " + SymbolDisplay.FormatLiteral(compilation.Assembly.Name, true);
+        return SymbolDisplay.FormatLiteral(name, true) + ", " + SymbolDisplay.FormatLiteral(type.ContainingAssembly.Name, true);
     }
 }

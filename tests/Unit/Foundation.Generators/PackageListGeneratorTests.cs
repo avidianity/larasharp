@@ -79,11 +79,27 @@ public sealed class PackageListGeneratorTests
             """;
         var generated = Assert.Single(Run(source).Sources);
         foreach (var name in new[] { "Local", "Child" })
-            Assert.Contains($"typeof(global::Shop.{name})", generated, StringComparison.Ordinal);
+            Assert.Contains($"\"Shop.{name}\", ", generated, StringComparison.Ordinal);
         foreach (var name in new[] { "Base", "Generic" })
             Assert.DoesNotContain($"Shop.{name}", generated, StringComparison.Ordinal);
         Assert.Contains("Shop.Other.Hidden", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("typeof(global::Shop.Other)", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Shop.Other\"", generated, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[System.Obsolete]")]
+    [InlineData("[System.Obsolete(\"Drain old jobs only\", true)]")]
+    public void ObsoleteTypesDoNotBreakTheBuild(string attribute)
+    {
+        var source = Marked + $$"""
+            {{attribute}}
+            internal sealed class Legacy : Larasharp.Framework.Database.Contracts.ISeeder
+            {
+                public System.Threading.Tasks.Task SeedAsync(Larasharp.Framework.Database.Contracts.IDatabaseConnection connection,
+                    System.Threading.CancellationToken token) => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """;
+        Assert.Contains("\"Shop.Legacy\", ", Assert.Single(Run(source, FirstParty).Sources), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -119,7 +135,7 @@ public sealed class PackageListGeneratorTests
             """;
         var generated = Assert.Single(Run(source, FirstParty).Sources);
         foreach (var name in new[] { "Derived", "Listener", "Seed", "Handler", "Job", "Notice", "Policy" })
-            Assert.Contains($"typeof(global::Shop.{name})", generated, StringComparison.Ordinal);
+            Assert.Contains($"\"Shop.{name}\", ", generated, StringComparison.Ordinal);
     }
 
     [Fact]
