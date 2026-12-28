@@ -14,6 +14,11 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<RedisOptions>();
+        services.AddSettingsWhen<RedisQueueOptions>(RedisQueueBackend.HasRedis);
+        services.AddDriverDependency<QueueOptions, RedisOptions>("redis", static options => options.Connection,
+            static provider => provider.GetRequiredService<RedisOptions>().RequireConnection(),
+            RedisServiceProvider.AddHealthCheck);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQueueBackend, RedisQueueBackend>());
 
         // The locks of a Redis queue belong next to its jobs. For any other queue, a store that joins the push is better.
@@ -22,7 +27,7 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
     }
 
     private static bool IsDefault(IServiceProvider services) =>
-        string.Equals(services.GetService<ApplicationOptions>()?.Queue.Connection, "redis", StringComparison.Ordinal);
+        string.Equals(services.FindSettings<QueueOptions>()?.Connection, "redis", StringComparison.Ordinal);
 
     private static StoreReach? FindReach(IServiceProvider services) =>
         RedisQueueBackend.HasRedis(services) ? StoreReach.Everywhere : null;

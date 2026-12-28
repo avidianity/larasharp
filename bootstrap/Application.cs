@@ -19,14 +19,14 @@ internal static class Application
             {
                 AppConfig.Configure(config, env);
                 AuthConfig.Configure(config.Settings);
-                CacheConfig.Configure(config, env);
+                CacheConfig.Configure(config.Settings);
                 CookiesConfig.Configure(config.Settings);
                 DatabaseConfig.Configure(config.Settings);
                 FilesystemsConfig.Configure(config.Settings);
                 HttpConfig.Configure(config.Settings);
                 LoggingConfig.Configure(config.Settings);
                 MailConfig.Configure(config.Settings);
-                QueueConfig.Configure(config, env);
+                QueueConfig.Configure(config.Settings);
                 ServicesConfig.Configure(config, env);
             })
             .WithOpenApi(OpenApiConfig.Document)

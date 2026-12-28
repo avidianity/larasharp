@@ -11,6 +11,7 @@ namespace Larasharp.Framework.Configuration;
 [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches typed configuration repository getter names.")]
 public sealed class ConfigRepository : IConfigRepository
 {
+    private readonly ApplicationOptions? source;
     private readonly ConcurrentDictionary<string, object?> entries = new(StringComparer.OrdinalIgnoreCase);
 
     public ConfigRepository()
@@ -20,6 +21,7 @@ public sealed class ConfigRepository : IConfigRepository
     public ConfigRepository(ApplicationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        source = options;
         foreach (var (key, value) in options.Raw)
         {
             if (!string.IsNullOrWhiteSpace(value))
@@ -175,11 +177,12 @@ public sealed class ConfigRepository : IConfigRepository
     public IReadOnlyDictionary<string, string> Masked()
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var display = source?.Display;
         foreach (var (key, value) in entries)
         {
             if (value is null)
                 continue;
-            result[key] = FormatDisplay(key, value);
+            result[key] = display?.GetValueOrDefault(key) == ConfigMasking.Hidden ? ConfigMasking.Hidden : FormatDisplay(key, value);
         }
         return result;
     }
@@ -198,9 +201,9 @@ public sealed class ConfigRepository : IConfigRepository
 
     private static string FormatDisplay(string key, object value)
     {
-        if (value is Secret || ConfigMasking.IsSensitiveKey(key))
+        if (value is Secret)
             return ConfigMasking.Hidden;
-        return ConfigMasking.MaskUrl(value switch
+        return ConfigMasking.Mask(key, value switch
         {
             bool flag => flag ? "true" : "false",
             IReadOnlyList<string> list => string.Join(',', list),

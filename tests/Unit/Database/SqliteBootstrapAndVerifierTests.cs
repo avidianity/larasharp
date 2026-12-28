@@ -58,10 +58,10 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")).Settings.Get<SqliteSettings>().ToConnectionOptions());
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")).Settings.Get<SqliteSettings>().ToConnectionOptions());
 
-        Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Cache.Store);
+        Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Settings.Get<CacheOptions>().Store);
 
         var configured = ApplicationOptions.FromEnvironment(With(env, "QUEUE_CONNECTION", "database"));
-        Assert.Equal("database", configured.Queue.Connection);
+        Assert.Equal("database", configured.Settings.Get<QueueOptions>().Connection);
     }
 
     [Fact]

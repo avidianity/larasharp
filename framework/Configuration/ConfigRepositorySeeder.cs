@@ -19,10 +19,6 @@ internal static class ConfigRepositorySeeder
             ("app.url", options.App.Url?.AbsoluteUri),
             ("app.cipher", options.Encryption.Cipher),
             ("app.key", options.Encryption.Key),
-            ("cache.store", options.Cache.Store),
-            ("queue.connection", options.Queue.Connection),
-            ("cache.default", options.Cache.Store),
-            ("queue.default", options.Queue.Connection),
         ]);
 
         foreach (var (key, value) in options.Services)

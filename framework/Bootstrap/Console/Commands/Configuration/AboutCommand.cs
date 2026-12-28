@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Broadcasting;
@@ -64,7 +65,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             return (Unknown, guard, database);
         if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
             return (StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false)), guard, database);
-        return (await ReadSharedStateAsync(host.Services, options.Cache.Store, error, cancellationToken).ConfigureAwait(false), guard, database);
+        return (await ReadSharedStateAsync(host.Services, options.Settings.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), guard, database);
     }
 
     /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
@@ -139,8 +140,8 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options, string guard, string database) =>
     [
         new("database", database),
-        new("cache", DriverLabel(options.Cache.Store)),
-        new("queue", DriverLabel(options.Queue.Connection)),
+        new("cache", DriverLabel(options.Settings.Get<CacheOptions>().Store)),
+        new("queue", DriverLabel(options.Settings.Get<QueueOptions>().Connection)),
         new("filesystem", options.Settings.Get<StorageOptions>().Disk),
         new("mail", options.Settings.Get<MailSettings>().Mailer),
         new("notifications", options.Settings.Get<NotificationSettings>().Transport),

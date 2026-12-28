@@ -6,7 +6,6 @@ internal static class ConfigMasking
 
     private static readonly string[] ExactSensitiveKeys =
     [
-        "REDIS_CONNECTION",
         "MAIL_PASSWORD", "SENDGRID_API_KEY", "APP_KEY", "APP_PREVIOUS_KEYS",
         "app.previous_keys",
     ];
@@ -47,7 +46,7 @@ internal static class ConfigMasking
     {
         if (!value.Contains('=', StringComparison.Ordinal))
             return false;
-        foreach (var part in value.Split(';'))
+        foreach (var part in value.Split(';', ','))
         {
             var equals = part.IndexOf('=', StringComparison.Ordinal);
             if (equals <= 0)
@@ -60,7 +59,8 @@ internal static class ConfigMasking
     }
 
     internal static string Mask(string key, string value) =>
-        IsSensitiveKey(key) ? Hidden : MaskUrl(value);
+        IsSensitiveKey(key) || (key.EndsWith("connection", StringComparison.OrdinalIgnoreCase) && value.Contains('=', StringComparison.Ordinal))
+            ? Hidden : MaskUrl(value);
 
     internal static string MaskUrl(string value) =>
         HasSensitiveUrlParts(value) || HasConnectionCredentials(value) ? Hidden : value;

@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
@@ -26,19 +25,19 @@ public sealed class RedisQueueAdapterUnitTests
 
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nQUEUE_CONNECTION=sync\n", Token);
-        var appOptions = ApplicationOptions.Load(fixture.PathName);
+        var appOptions = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>
+        {
+            ["REDIS_QUEUE"] = "notifications",
+            ["REDIS_QUEUE_RETRY_AFTER"] = "75",
+            ["REDIS_QUEUE_AFTER_COMMIT"] = "true",
+        });
+        appOptions.Settings.Change<RedisQueueOptions>((options, _) => options with { Defaults = options.Defaults with { Queue = "priority" } });
 
         var multiplexerRequested = 0;
         var withLazyRedis = new ServiceCollection()
             .AddSingleton(appOptions)
             .AddSingleton<TimeProvider>(new Clock())
-            .AddSingleton<IConfigRepository>(new ConfigRepository(new Dictionary<string, object?>
-            {
-                ["REDIS_QUEUE"] = "notifications",
-                ["REDIS_QUEUE_RETRY_AFTER"] = 75,
-                ["REDIS_QUEUE_AFTER_COMMIT"] = true,
-                ["queue.connections.redis.queue"] = "priority",
-            }))
+            .AddSingleton(appOptions.Settings.Get<RedisQueueOptions>())
             .AddSingleton<ConnectionMultiplexer>(_ =>
             {
                 multiplexerRequested++;
@@ -74,10 +73,7 @@ public sealed class RedisQueueAdapterUnitTests
         var invalidConfig = new ServiceCollection();
         invalidConfig.AddSingleton(appOptions);
         invalidConfig.AddSingleton<TimeProvider>(new Clock());
-        invalidConfig.AddSingleton<IConfigRepository>(new ConfigRepository(new Dictionary<string, object?>
-        {
-            ["REDIS_QUEUE_RETRY_AFTER"] = 0,
-        }));
+        invalidConfig.AddSingleton(new RedisQueueOptions(new(RetryAfter: 0)));
         invalidConfig.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("Unused"));
         await using var invalidProvider = invalidConfig.BuildServiceProvider();
         Assert.Throws<InvalidDataException>(() => new RedisQueueBackend().CreateConnection(invalidProvider));

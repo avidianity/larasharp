@@ -39,7 +39,7 @@ public sealed class IsolationDriverMatrixTests
         using var disposable = backend as IDisposable;
         var config = await NamedAsync(fixture, harness.Schema).ConfigureAwait(true);
         var services = new ServiceCollection()
-            .AddKeyedSingleton(config.Cache.Store, backend)
+            .AddKeyedSingleton(config.Settings.Get<CacheOptions>().Store, backend)
             .BuildServiceProvider();
         await using (services.ConfigureAwait(true))
         {

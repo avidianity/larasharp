@@ -79,7 +79,7 @@ public sealed class BootstrapServiceProvider(
         services.TryAddSingleton<HttpCacheShutdown>();
         services.AddHostedService(provider => provider.GetRequiredService<HttpCacheShutdown>());
         var prefix = HttpCacheKeys.Prefix(options.App);
-        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Cache.Store);
+        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Settings.Get<CacheOptions>().Store);
         services.TryAddSingleton<IThrottleStore>(provider =>
         {
             var driver = Driver(provider);

@@ -9,8 +9,6 @@ framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pushe
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | postgresql

@@ -18,7 +18,7 @@ public sealed class CacheManager(
     public CacheStore Store(string? name = null)
     {
         var scope = IsolationKey.Scope(options.App.KeyScope, isolation.Current);
-        return new(services.GetRequiredKeyedService<ICacheDriver>(name ?? options.Cache.Store), scope, clock.Now, clock, StoreServices());
+        return new(services.GetRequiredKeyedService<ICacheDriver>(name ?? options.Settings.Get<CacheOptions>().Store), scope, clock.Now, clock, StoreServices());
     }
 
     private CacheStoreServices StoreServices() => new(

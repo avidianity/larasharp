@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
@@ -30,8 +31,10 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddKeyedSingleton(Connection, this);
-        services.AddSingleton(new DatabaseRequirement(static provider =>
-            provider.GetKeyedService<DatabaseQueueServiceProvider>(QueueServiceProvider.DefaultConnection(provider)) is not null));
+        services.AddDriverDependency<QueueOptions, DatabaseOptions>(Connection, static options => options.Connection);
+        services.AddSettingsWhen<DatabaseQueueOptions>(static provider =>
+            provider.GetService<DatabaseOptions>()?.IsConfigured(provider)
+                ?? provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDatabaseManager)));
         foreach (var files in Files)
             services.AddSingleton(provider => files with
             {

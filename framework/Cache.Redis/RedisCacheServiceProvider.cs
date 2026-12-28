@@ -1,3 +1,5 @@
+using Larasharp.Framework.Redis;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
@@ -25,6 +27,10 @@ public sealed class RedisCacheServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<RedisOptions>();
+        services.AddDriverDependency<CacheOptions, RedisOptions>("redis", static options => options.Store,
+            static provider => provider.GetRequiredService<RedisOptions>().RequireConnection(),
+            RedisServiceProvider.AddHealthCheck);
         services.TryAddKeyedSingleton<ICacheDriver>("redis", (provider, _) =>
         {
             var registered = provider.GetRequiredService<IServiceProviderIsService>();

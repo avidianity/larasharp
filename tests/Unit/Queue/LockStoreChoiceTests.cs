@@ -57,8 +57,6 @@ public sealed class LockStoreChoiceTests : IDisposable
         try
         {
             app = ApplicationDefinition.Create(typeof(Application).Assembly).CreateWeb([], root: workspace.FullName);
-            await new ConfigurationServiceProvider(app.Services.GetRequiredService<ApplicationOptions>())
-                .BootAsync(app.Services, TestContext.Current.CancellationToken).ConfigureAwait(true);
         }
         catch (InvalidDataException)
         {
@@ -66,7 +64,17 @@ public sealed class LockStoreChoiceTests : IDisposable
         }
 
         await using (app.ConfigureAwait(true))
+        {
+            try
+            {
+                ConfigurationServiceProvider.CheckSettings(app.Services, TestContext.Current.CancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                return "refused";
+            }
             return await NameAsync(app.Services.GetRequiredService<IAtomicStore>()).ConfigureAwait(true);
+        }
     }
 
     private static async Task<string> NameAsync(IAtomicStore store)

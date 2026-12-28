@@ -1,4 +1,3 @@
-using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using dotenv.net;
 
@@ -13,10 +12,6 @@ public sealed class ApplicationOptions
         FileName = fileName;
         App = values.ReadApp();
         Encryption = values.ReadEncryption();
-        Queue = new(values.Get("QUEUE_CONNECTION"));
-        Cache = new(values.Get("CACHE_STORE"));
-        if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
-            RedisConnection = new(values.Get("REDIS_CONNECTION"));
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Vars = new Env(Raw);
@@ -31,9 +26,6 @@ public sealed class ApplicationOptions
         FileName = source.FileName;
         App = builder.App with { Instance = source.App.Instance };
         Encryption = builder.Encryption;
-        Queue = builder.Queue;
-        Cache = builder.Cache;
-        RedisConnection = builder.RedisConnection;
         Raw = source.Raw;
         display = source.display;
         Vars = builder.Vars;
@@ -63,11 +55,8 @@ public sealed class ApplicationOptions
     }
 
     public string FileName { get; }
-    public Secret? RedisConnection { get; }
     public AppOptions App { get; }
     public EncryptionOptions Encryption { get; }
-    public QueueOptions Queue { get; }
-    public CacheOptions Cache { get; }
 
     /// <summary>The settings that packages own.</summary>
     public SettingsStore Settings { get; }

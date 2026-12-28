@@ -16,7 +16,7 @@ internal sealed class DatabaseQueueBackend : IQueueBackend
 
     public QueueConnection? CreateConnection(IServiceProvider services) =>
         Reach(services) is not null
-            ? QueueConnection.FromServices(DatabaseQueueServiceProvider.Connection, CreateDriver(services), services, "DB")
+            ? (services.FindSettings<DatabaseQueueOptions>()?.Defaults ?? new QueueDefaults()).Create(DatabaseQueueServiceProvider.Connection, CreateDriver(services), "DB")
             : null;
 
     public IFailedJobStore? CreateFailedStore(IServiceProvider services) =>

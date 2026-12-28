@@ -1,3 +1,4 @@
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Configuration;
 using Larasharp.Tests.Support.Core;
@@ -95,7 +96,7 @@ public sealed class BroadcastOptionsTests
         var redisBroadcast = redisOptions.Settings.Get<BroadcastOptions>();
         var redisSettings = redisOptions.Settings.Get<RedisBroadcastOptions>();
         Assert.Equal("redis", redisBroadcast.Default);
-        Assert.NotNull(redisOptions.RedisConnection);
+        Assert.NotNull(redisOptions.Settings.Get<RedisOptions>().Connection);
         Assert.Equal("broadcast", redisSettings.Connection);
         Assert.Equal("app:", redisSettings.Prefix);
     }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache.Contracts;
@@ -32,7 +33,7 @@ internal static class MultiServerValidator
 
         List<Issue> issues = [];
         CheckStorage(services, options, issues);
-        CheckCacheAndDatabase(services, options, issues);
+        CheckCacheAndDatabase(services, issues);
         CheckHttp(services, issues);
         CheckQueue(services, issues);
         CheckMessaging(services, issues);
@@ -67,9 +68,9 @@ internal static class MultiServerValidator
         CheckInstance(issues, "MAINTENANCE_DRIVER", services.GetService<IMaintenanceMode>());
     }
 
-    private static void CheckCacheAndDatabase(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    private static void CheckCacheAndDatabase(IServiceProvider services, List<Issue> issues)
     {
-        CheckInstance(issues, "CACHE_STORE", services.GetKeyedService<ICacheDriver>(options.Cache.Store));
+        CheckInstance(issues, "CACHE_STORE", services.GetKeyedService<ICacheDriver>(services.RequireSettings<CacheOptions>().Store));
         var database = services.GetService<DatabaseOptions>();
         if (database is not null && database.IsConfigured(services) && database.ResolveDriverName(services) is { } driver)
             CheckInstance(issues, "DB_CONNECTION", services.GetKeyedService<IDatabaseDriver>(driver));

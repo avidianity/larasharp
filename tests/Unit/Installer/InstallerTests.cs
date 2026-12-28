@@ -1,3 +1,6 @@
+using Larasharp.Framework.Redis;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Cache;
 using System.Security;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption;
@@ -122,6 +125,9 @@ public sealed class InstallerTests : IDisposable
         var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
         Assert.NotNull(loadedSmtp.Encryption.Key);
         Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Encryption.Key.Reveal()).Length);
+        Assert.Equal("redis", loadedSmtp.Settings.Get<CacheOptions>().Store);
+        Assert.Equal("redis", loadedSmtp.Settings.Get<QueueOptions>().Connection);
+        Assert.Equal("localhost:6379", loadedSmtp.Settings.Get<RedisOptions>().Connection?.Reveal());
         Assert.Equal("localhost", loadedSmtp.Settings.Get<MailSettings>().Smtp.Host);
         Assert.Equal(587, loadedSmtp.Settings.Get<MailSettings>().Smtp.Port);
 

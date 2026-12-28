@@ -7,7 +7,10 @@
 Set `REDIS_CONNECTION` in `.env` (for example `localhost:6379`) to register Redis services automatically through `RedisServiceProvider`.
 The provider registers a shared `ConnectionMultiplexer` and `IConnectionMultiplexer`, `IRedisManager`, a scoped default `IRedisConnection`, and a scoped key-prefixed `IDatabase` using the prefix `application:<APP_NAME>:<APP_ENV>:`.
 Both `IRedisConnection` and `IDatabase` default to database index `-1`, honoring any `defaultDatabase` specified in `REDIS_CONNECTION`.
-When `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis`, it also registers a `redis` health check that reports `Unhealthy` when `PingAsync` fails.
+The Redis cache and queue drivers require `RedisOptions.Connection` when selected.
+Startup checks the selected connection string for a server address and valid options without logging its contents.
+They register one shared `redis` health check that reports `Unhealthy` when `PingAsync` fails.
+Configuring the server alone adds no health check.
 
 Use `IRedisManager` to manage multiple named connections with independent database indices and key prefixes:
 

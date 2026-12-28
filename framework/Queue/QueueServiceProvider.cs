@@ -36,6 +36,8 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<QueueOptions>();
+        services.AddDriverSetting<QueueConnection>(QueueOptions.Setting, static connection => connection.Name);
         services.AddTelemetrySource(QueueTelemetry.SourceName);
         services.AddSingleton(new QueueConnection("sync", new SyncQueueDriver()));
         services.AddSingleton(new QueueConnection("null", new NullQueueDriver()));
@@ -54,7 +56,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         if (names.Count != setup.Connections.Count)
             throw new InvalidOperationException("Queue connection names must be unique.");
         if (!names.Contains(setup.Default))
-            throw SettingsError.UnregisteredDriver("QUEUE_CONNECTION", setup.Default, registered: [.. names.Order(StringComparer.Ordinal)]);
+            throw SettingsError.UnregisteredDriver(QueueOptions.Setting, setup.Default, registered: [.. names.Order(StringComparer.Ordinal)]);
         foreach (var connection in setup.Connections)
             setup.Atomics.RequireReach($"{QueueStoreNeeds.Describe(connection.Name)} requires shared locks", connection.Driver.Reach);
         if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
@@ -68,7 +70,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
     private static partial void LogMissingFailedJobStore(ILogger logger, string connection);
 
     internal static string DefaultConnection(IServiceProvider provider) =>
-        provider.GetService<ApplicationOptions>()?.Queue.Connection ?? "sync";
+        provider.FindSettings<QueueOptions>()?.Connection ?? "sync";
 
     private static QueueSetup CreateQueueSetup(IServiceProvider provider)
     {
@@ -84,7 +86,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         return new QueueSetup
         {
             Connections = connections,
-            Default = options.Queue.Connection,
+            Default = DefaultConnection(provider),
             Registry = provider.GetRequiredService<JobRegistry>(),
             Time = time,
             Atomics = provider.GetRequiredService<IAtomicStore>(),

@@ -18,10 +18,10 @@ internal sealed class RedisQueueBackend : IQueueBackend
         var options = services.GetRequiredService<ApplicationOptions>();
         var prefix = options.App.KeyScope + ":queues:";
         var time = services.GetRequiredService<TimeProvider>();
-        var driver = string.Equals(options.Queue.Connection, "redis", StringComparison.Ordinal)
+        var driver = string.Equals(services.RequireSettings<QueueOptions>().Connection, "redis", StringComparison.Ordinal)
             ? new RedisQueueDriver(services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix)
             : new RedisQueueDriver(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix);
-        return QueueConnection.FromServices("redis", driver, services, "REDIS");
+        return services.RequireSettings<RedisQueueOptions>().Defaults.Create("redis", driver, "REDIS");
     }
 
     internal static bool HasRedis(IServiceProvider services) =>

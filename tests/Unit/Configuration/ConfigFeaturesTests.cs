@@ -21,6 +21,32 @@ namespace Larasharp.Tests.Unit.Configuration;
 public sealed class ConfigFeaturesTests
 {
     [Fact]
+    public async Task ConfigShowMasksConnectionsInDriverNamesAndRedisSettings()
+    {
+        var temp = RuntimeProcess.CreateWorkspace("driver settings ");
+        try
+        {
+            EnvironmentFile.Initialize(temp.FullName);
+            const string pasted = "localhost:6379,password=private,ssl=true";
+            await File.AppendAllTextAsync(Path.Combine(temp.FullName, ".env"),
+                $"\nCACHE_STORE={pasted}\nQUEUE_CONNECTION={pasted}\nREDIS_CONNECTION={pasted}\n", TestContext.Current.CancellationToken);
+            var registry = CommandRegistry.Create(temp.FullName);
+            RuntimeCommands.Register(registry, Application.Configure(), temp.FullName);
+            foreach (var (section, key) in new[] { ("cache", "CACHE_STORE"), ("queue", "QUEUE_CONNECTION"), ("redis", "REDIS_CONNECTION") })
+            {
+                var (exit, text) = await RunCliAsync(registry, ["config:show", section]);
+                Assert.Equal(0, exit);
+                Assert.Contains($"{key}=***", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("private", text, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Fact]
     public void CustomLogLevelKeysPreserveMixedCaseAndRejectInvalidOrCollidingKeys()
     {
         using var fixture = new Fixture();

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -90,7 +91,7 @@ internal sealed class CellStartup(
     {
         if (database.ResolveDriverName(services) != CellsSql.Driver)
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
-        if (options.Queue.Connection != "database")
+        if (options.Settings.Get<QueueOptions>().Connection != "database")
             throw new TenancyException("Cells keep their jobs in the central database. Set QUEUE_CONNECTION=database.");
         if (!options.App.MultiServer)
             throw new TenancyException("The processes of a cell can run on several machines. Set APP_MULTI_SERVER=true, so the start checks that they share their state.");

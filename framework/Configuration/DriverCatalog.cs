@@ -9,6 +9,7 @@ internal sealed class DriverCatalog(IServiceCollection services)
                 && descriptor.ServiceType == serviceType
                 && descriptor.ServiceKey is string)
             .Select(static descriptor => (string)descriptor.ServiceKey!)
+            .Where(DriverName.IsValid)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
 
@@ -27,9 +28,11 @@ internal sealed class DriverCatalog(IServiceCollection services)
         if (driverSetting is null)
             return value;
         return DriverPackages.Find(driverSetting.Name, value) is not null || IsRegistered(driverSetting.DriverType, value)
+            || (driverSetting.InstanceName is { } name && services.Any(entry => !entry.IsKeyedService
+                && entry.ServiceType == driverSetting.DriverType && entry.ImplementationInstance is { } instance && name(instance) == value))
             ? value
             : ConfigMasking.Hidden;
     }
 
-    internal sealed record Setting(string Name, Type DriverType);
+    internal sealed record Setting(string Name, Type DriverType, Func<object, string>? InstanceName);
 }

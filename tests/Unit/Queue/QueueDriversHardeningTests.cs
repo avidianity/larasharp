@@ -99,22 +99,15 @@ public sealed class QueueDriversHardeningTests
     }
 
     [Fact]
-    public async Task QueueBackendsReadConnectionOptionsFromConfigRepositoryAndValidate()
+    public async Task QueueBackendsReadConnectionOptionsFromPackageSettingsAndValidate()
     {
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);
-        var config = new ConfigRepository(new Dictionary<string, object?>
-        {
-            ["DB_QUEUE"] = "emails",
-            ["DB_QUEUE_RETRY_AFTER"] = 180,
-            ["DB_QUEUE_AFTER_COMMIT"] = true,
-            ["queue.connections.redis.queue"] = "fast",
-            ["queue.connections.redis.retry_after"] = 45,
-            ["queue.connections.redis.after_commit"] = true,
-        });
+        var options = EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync\nDB_QUEUE=emails\nDB_QUEUE_RETRY_AFTER=180\nDB_QUEUE_AFTER_COMMIT=true");
+        var config = options.Settings;
+        config.Change<RedisQueueOptions>((_, _) => new(new("fast", 45, true)));
         var services = new ServiceCollection();
-        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
-        services.AddSingleton<IConfigRepository>(config);
+        services.AddSingleton(options);
         services.AddSingleton<TimeProvider>(new Clock());
         central.AddTo(services);
         services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("unused"));
@@ -132,11 +125,10 @@ public sealed class QueueDriversHardeningTests
         Assert.Equal(TimeSpan.FromSeconds(45), redisConnection.RetryAfter);
         Assert.True(redisConnection.AfterCommit);
 
-        config.Set("queue.connections.database.queue", "   ");
+        config.Change<DatabaseQueueOptions>((_, _) => new(new("   ")));
         Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
 
-        config.Set("queue.connections.database.queue", "valid");
-        config.Set("queue.connections.database.retry_after", 0);
+        config.Change<DatabaseQueueOptions>((_, _) => new(new("valid", 0)));
         Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
 
         // Falls back to defaults when IConfigRepository has no queue keys or is absent.

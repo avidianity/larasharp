@@ -1,4 +1,7 @@
 using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Http;
@@ -15,6 +18,18 @@ namespace Larasharp.Tests.Unit.Configuration;
 public sealed class ApplicationOptionsBuilderTests
 {
     [Fact]
+    public void DriverSettingsMaskPastedConnectionStrings()
+    {
+        using var fixture = new Fixture();
+        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>
+        {
+            ["CACHE_STORE"] = "localhost:6379,password=private,ssl=true",
+        });
+        _ = options.Settings.Get<CacheOptions>();
+        Assert.Equal("***", options.Display["CACHE_STORE"]);
+    }
+
+    [Fact]
     public void ConfigureAppliesTypedOverridesAndSeedsMaskedServicesInRepository()
     {
         using var fixture = new Fixture();
@@ -30,15 +45,15 @@ public sealed class ApplicationOptionsBuilderTests
 
             config.App = config.App with { Timezone = "Asia/Manila", Locale = "en-PH" };
             config.Settings.Change<AuthOptions>((_, _) => new("jwt"));
-            config.Cache = new CacheOptions("array");
-            config.Queue = new QueueOptions("sync");
+            config.Settings.Change<CacheOptions>((_, _) => new("array"));
+            config.Settings.Change<QueueOptions>((_, _) => new("sync"));
             config.Settings.Change<StorageOptions>((storage, _) => storage with { Disk = "local" });
             config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
             config.Settings.Change<LogOptions>((log, _) => log with { Channel = "single", DailyDays = 7 });
             config.Settings.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
             config.Settings.Change<TelemetryOptions>((_, _) => new TelemetryOptions(true, new Uri("http://localhost:4318")));
             config.Settings.Change<NotificationSettings>((_, _) => new NotificationSettings("array"));
-            config.RedisConnection = null;
+            config.Settings.Change<RedisOptions>((_, _) => new(null));
             config.Settings.Change<AzureStorageOptions>((_, _) => new(null, "uploads"));
             config.SetService("stripe.public", "pk_test_123");
             config.SetService("stripe.secret", new Secret("sk_test_secret"));
@@ -183,6 +198,10 @@ public sealed class ApplicationOptionsBuilderTests
 
         // Built-in nested keys are also seeded automatically.
         Assert.Equal("local", customized.Settings.Get<StorageOptions>().Disk);
+        Assert.False(repo.Has("cache.default"));
+        Assert.False(repo.Has("cache.store"));
+        Assert.False(repo.Has("queue.default"));
+        Assert.False(repo.Has("queue.connection"));
         Assert.False(repo.Has("filesystems.default"));
         Assert.False(repo.Has("filesystem.disk"));
         Assert.False(repo.Has("database.default"));

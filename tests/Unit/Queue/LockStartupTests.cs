@@ -2,6 +2,7 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Queue;
@@ -61,8 +62,19 @@ public sealed class LockStartupTests
     public void MissingServerNamesTheSetting(string setting, string value, string missing)
     {
         using var fixture = new Fixture();
-        var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName,
-            new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = value, [missing] = "", ["DB_CONNECTION"] = "pgsql" }));
+        var options = ApplicationOptions.Load(fixture.PathName,
+            new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = value, [missing] = "", ["DB_CONNECTION"] = "pgsql" });
+        var services = new ServiceCollection();
+        new ConfigurationServiceProvider(options).Register(services);
+        new RedisServiceProvider(options).Register(services);
+        new RedisCacheServiceProvider().Register(services);
+        new RedisQueueServiceProvider().Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
+        new DatabaseQueueServiceProvider().Register(services);
+        new CacheServiceProvider().Register(services);
+        new QueueServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        var error = Assert.Throws<InvalidDataException>(() => ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken));
         Assert.Contains(missing, error.Message, StringComparison.Ordinal);
     }
 

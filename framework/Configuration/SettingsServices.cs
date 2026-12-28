@@ -88,7 +88,7 @@ public static class SettingsServices
     private sealed record SettingsReader(Action<IServiceProvider> Read);
 
     /// <summary>Marks an environment setting as selecting a keyed <typeparamref name="TDriver"/> so <c>config:show</c> hides unknown values.</summary>
-    public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting)
+    public static IServiceCollection AddDriverSetting<TDriver>(this IServiceCollection services, string setting, Func<TDriver, string>? instanceName = null)
         where TDriver : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -101,10 +101,44 @@ public static class SettingsServices
             && descriptor.ImplementationInstance is DriverCatalog.Setting registered
             && registered.Name.Equals(setting, StringComparison.OrdinalIgnoreCase)))
         {
-            services.AddSingleton(new DriverCatalog.Setting(setting, typeof(TDriver)));
+            services.AddSingleton(new DriverCatalog.Setting(setting, typeof(TDriver),
+                instanceName is null ? null : instance => instanceName((TDriver)instance)));
         }
         return services;
     }
+
+    /// <summary>Declares the settings required by a driver. The owner can check the requirement even before the driver boots.</summary>
+    public static void AddDriverDependency<T, TRequired>(this IServiceCollection services, string name, Func<T, string> select,
+        Action<IServiceProvider>? require = null, Action<IServiceCollection>? addHealthCheck = null)
+        where T : class, ISettings<T>
+        where TRequired : class, ISettings<TRequired>
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(select);
+        services.AddSingleton(new DriverDependency(typeof(T), name, typeof(TRequired),
+            provider => provider.FindSettings<T>() is { } settings && select(settings) == name, require));
+        if (addHealthCheck is not null && services.HasSettings() && select(services.Settings<T>()) == name)
+            addHealthCheck(services);
+    }
+
+    /// <summary>Tells whether any selected driver requires these settings.</summary>
+    public static bool RequiresSettings<T>(this IServiceProvider services)
+        where T : class, ISettings<T> =>
+        services.GetServices<DriverDependency>().Any(item => item.Required == typeof(T) && item.Selected(services));
+
+    /// <summary>Checks driver dependencies before resolving the driver.</summary>
+    public static void CheckDriverDependencies<T>(this IServiceProvider services, string name)
+        where T : class, ISettings<T>
+    {
+        foreach (var item in services.GetServices<DriverDependency>())
+        {
+            if (item.Owner == typeof(T) && item.Name == name)
+                item.Check?.Invoke(services);
+        }
+    }
+
+    private sealed record DriverDependency(Type Owner, string Name, Type Required,
+        Func<IServiceProvider, bool> Selected, Action<IServiceProvider>? Check);
 
     /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a known package driver name.</summary>
     public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name, string? subject = null)

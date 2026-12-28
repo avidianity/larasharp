@@ -63,7 +63,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         ArgumentNullException.ThrowIfNull(services);
         var app = services.GetService<AppOptions>() ?? services.GetService<ApplicationOptions>()?.App;
         return string.Equals(app?.Environment, "production", StringComparison.Ordinal)
-            || services.GetServices<DatabaseRequirement>().Any(requirement => requirement.IsRequired(services));
+            || services.RequiresSettings<DatabaseOptions>();
     }
 
     /// <summary>Verifies that the selected driver is installed and configured when required.</summary>

@@ -20,6 +20,23 @@ The host creates a fresh dependency injection scope for each job.
 The host scans its assembly for jobs, notifications and listeners.
 Register scheduled jobs in `routes/ConsoleRoutes.cs` during application boot.
 
+## Queue settings
+
+Set `QUEUE_CONNECTION` or change `QueueOptions.Connection` before startup.
+The database queue reads `DB_QUEUE`, `DB_QUEUE_RETRY_AFTER` and `DB_QUEUE_AFTER_COMMIT`.
+The Redis queue reads `REDIS_QUEUE`, `REDIS_QUEUE_RETRY_AFTER` and `REDIS_QUEUE_AFTER_COMMIT`.
+Both default to queue `default`, a reservation of 90 seconds and immediate dispatch.
+Use a positive whole number of seconds and `true` or `false` for dispatch after commit.
+Queue drivers no longer read `queue.connections.*` repository overrides.
+Change `DatabaseQueueOptions.Defaults` or `RedisQueueOptions.Defaults` through `config.Settings.Change` before startup.
+
+```csharp
+config.Settings.Change<DatabaseQueueOptions>((options, _) => options with
+{
+    Defaults = options.Defaults with { Queue = "emails", RetryAfter = 180, AfterCommit = true },
+});
+```
+
 ## Connections and drivers
 
 `QueueManager` is the `Queue` service.

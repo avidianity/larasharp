@@ -1,4 +1,3 @@
-using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -14,9 +13,6 @@ public sealed class ApplicationOptionsBuilder
         Settings = source.Settings.Copy();
         App = source.App;
         Encryption = source.Encryption;
-        Queue = source.Queue;
-        Cache = source.Cache;
-        RedisConnection = source.RedisConnection;
         services = new Dictionary<string, object?>(source.Services, StringComparer.OrdinalIgnoreCase);
         custom = new Dictionary<string, object?>(source.Custom, StringComparer.OrdinalIgnoreCase);
     }
@@ -28,9 +24,6 @@ public sealed class ApplicationOptionsBuilder
 
     public AppOptions App { get; set; }
     public EncryptionOptions Encryption { get; set; }
-    public QueueOptions Queue { get; set; }
-    public CacheOptions Cache { get; set; }
-    public Secret? RedisConnection { get; set; }
 
     internal IReadOnlyDictionary<string, object?> Services => services;
     internal IReadOnlyDictionary<string, object?> Custom => custom;

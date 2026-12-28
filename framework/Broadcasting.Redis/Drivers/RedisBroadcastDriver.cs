@@ -12,7 +12,7 @@ namespace Larasharp.Framework.Broadcasting.Drivers;
 /// <summary>Publishes broadcast events to Redis pub/sub channels.</summary>
 public sealed class RedisBroadcastDriver : IBroadcastDriver
 {
-    private readonly IRedisConnection redis;
+    private readonly Lazy<IRedisConnection> redis;
     private readonly string prefix;
     private readonly IIsolationScope isolation;
     private readonly Secret? encryptionMasterKey;
@@ -22,7 +22,15 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(prefix);
-        this.redis = redis;
+        this.redis = new Lazy<IRedisConnection>(redis);
+        this.prefix = prefix;
+        isolation = isolationScope ?? NullIsolationScope.Instance;
+        this.encryptionMasterKey = encryptionMasterKey;
+    }
+
+    internal RedisBroadcastDriver(Func<IRedisConnection> resolve, string prefix, IIsolationScope? isolationScope, Secret? encryptionMasterKey)
+    {
+        redis = new Lazy<IRedisConnection>(resolve, LazyThreadSafetyMode.PublicationOnly);
         this.prefix = prefix;
         isolation = isolationScope ?? NullIsolationScope.Instance;
         this.encryptionMasterKey = encryptionMasterKey;
@@ -42,7 +50,7 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
             foreach (var channel in delivery.Channels)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await redis.PublishAsync(prefix + IsolationKey.Scope(channel, scope), json).ConfigureAwait(false);
+                await redis.Value.PublishAsync(prefix + IsolationKey.Scope(channel, scope), json).ConfigureAwait(false);
             }
         }
     }

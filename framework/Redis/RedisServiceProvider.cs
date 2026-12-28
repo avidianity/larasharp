@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Redis.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 using StackExchange.Redis.KeyspaceIsolation;
@@ -22,14 +23,16 @@ public sealed class RedisServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(RedisTelemetry.ActivitySourceName);
-        if (options.RedisConnection is not { } connection)
+        services.TryAddSingleton(options.Settings);
+        services.AddSettings<RedisOptions>();
+        if (services.Settings<RedisOptions>().Connection is not { IsEmpty: false } connection)
             return;
         var connectionString = connection.Reveal();
         services.AddAtomicStore(new AtomicStoreCandidate(4, _ => StoreReach.Everywhere, provider =>
             new RedisScriptStore(() => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
                 provider.GetRequiredService<TimeProvider>(), $"{options.App.Name}:{options.App.Environment}")));
         var prefix = $"application:{options.App.Name}:{options.App.Environment}:";
-        services.AddSingleton(_ => ConnectionMultiplexer.Connect(connectionString));
+        services.AddSingleton(_ => RedisOptions.Connect(connectionString));
         services.AddSingleton<IConnectionMultiplexer>(provider => provider.GetRequiredService<ConnectionMultiplexer>());
         services.AddSingleton(provider => new RedisManager(
             new RedisConnectionOptions("default", connectionString, KeyPrefix: prefix),
@@ -37,8 +40,16 @@ public sealed class RedisServiceProvider : IServiceProviderModule
         services.AddSingleton<IRedisManager>(provider => provider.GetRequiredService<RedisManager>());
         services.AddScoped<IRedisConnection>(provider => provider.GetRequiredService<IRedisManager>().Connection());
         services.AddScoped(provider => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase().WithKeyPrefix(prefix));
-        if (options.Cache.Store == "redis" || options.Queue.Connection == "redis")
-            services.AddHealthChecks().AddCheck<RedisHealthCheck>("redis", timeout: TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>Registers one check even when several drivers use this server.</summary>
+    public static void AddHealthCheck(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.Any(static entry => entry.ServiceType == typeof(RedisHealthCheck)))
+            return;
+        services.AddTransient<RedisHealthCheck>();
+        services.AddHealthChecks().AddCheck<RedisHealthCheck>("redis", timeout: TimeSpan.FromSeconds(5));
     }
 
     internal sealed class RedisHealthCheck(IRedisManager manager) : IHealthCheck

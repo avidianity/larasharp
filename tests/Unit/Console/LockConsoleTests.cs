@@ -62,7 +62,8 @@ public sealed class LockConsoleTests : IDisposable
             $"{setting} names a driver that no installed package registers. Registered: {registered}.").ConfigureAwait(true);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        Assert.Equal(0, await definition.CreateConsole(workspace.FullName).RunAsync(["about"], output, error));
+        Assert.Equal(1, await definition.CreateConsole(workspace.FullName).RunAsync(["about"], output, error));
+        Assert.Equal($"{setting} names a driver that no installed package registers. Registered: {registered}.", error.ToString().Trim());
         Assert.DoesNotContain("private", output.ToString() + error, StringComparison.Ordinal);
     }
 

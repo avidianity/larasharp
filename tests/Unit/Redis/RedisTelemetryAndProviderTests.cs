@@ -96,7 +96,7 @@ public sealed class RedisTelemetryAndProviderTests
         var emptyServices = new ServiceCollection();
         providerWithoutRedis.Register(emptyServices);
         // An application can open its own connection, so the package offers its telemetry without the setting.
-        Assert.Equal(new TelemetrySource("Larasharp.Redis"), Assert.Single(emptyServices).ImplementationInstance);
+        Assert.Equal(new TelemetrySource("Larasharp.Redis"), Assert.Single(emptyServices, entry => entry.ServiceType == typeof(TelemetrySource)).ImplementationInstance);
 
         var env = (await File.ReadAllTextAsync(fixture.PathName, Token).ConfigureAwait(true))
             .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=localhost:6379", StringComparison.Ordinal)
@@ -136,7 +136,7 @@ public sealed class RedisTelemetryAndProviderTests
             }
         }
 
-        // Queue=redis also registers health check, while array+sync omits it
+        // A configured server stays available regardless of the selected queue and cache.
         var queueRedisEnv = env
             .Replace("CACHE_STORE=redis", "CACHE_STORE=array", StringComparison.Ordinal)
             .Replace("QUEUE_CONNECTION=sync", "QUEUE_CONNECTION=redis", StringComparison.Ordinal);

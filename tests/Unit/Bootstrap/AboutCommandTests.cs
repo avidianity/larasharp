@@ -1,11 +1,13 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Tests.Support.Bootstrap;
+using Larasharp.Tests.Support.Http;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 
@@ -17,6 +19,28 @@ public sealed class AboutCommandTests : IDisposable
     private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("about ");
 
     public void Dispose() => workspace.Delete(true);
+
+    [Fact]
+    public async Task BroadcastSelectionDoesNotConnectDuringAbout()
+    {
+        WriteEnv(("BROADCAST_CONNECTION", "redis"), ("REDIS_CONNECTION", "127.0.0.1:1,connectTimeout=100,connectRetry=1"));
+        var (exit, output) = await RunAsync(new StartProbe(static _ => { }), "about");
+        Assert.Equal(0, exit);
+        Assert.Contains("redis", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WorkerDoesNotLogAPasswordFragmentFromTheLockStore()
+    {
+        WriteEnv(("CACHE_STORE", "array"), ("QUEUE_CONNECTION", "sync"), ("DB_PASSWORD", ""),
+            ("REDIS_CONNECTION", "localhost,password=abc,CANARY=="));
+        using var log = new LogCapture(includeException: true);
+        var probe = new StartProbe(services => services.AddLogging(logging => logging.AddProvider(log)));
+        var (_, output) = await RunAsync(probe, "queue:work", "--once", "--sleep=0");
+        var messages = output + string.Join(Environment.NewLine, log.Errors);
+        Assert.DoesNotContain("CANARY", messages, StringComparison.Ordinal);
+        Assert.Contains("REDIS_CONNECTION", messages, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(true, "maintenance: down")]
@@ -75,7 +99,11 @@ public sealed class AboutCommandTests : IDisposable
     public async Task LoginInTheNameOfADriverStaysHidden()
     {
         WriteEnv(("APP_NAME", "https://app.test/?sig=hunter2"), ("CACHE_STORE", "redis://:hunter2@cache.test"), ("MAIL_MAILER", "smtp://user:hunter2@mail.test"));
-        var probe = new StartProbe(static services => services.AddSingleton<IMailTransport>(new ArrayMailTransport()));
+        var probe = new StartProbe(static services =>
+        {
+            services.AddSingleton<IMailTransport>(new ArrayMailTransport());
+            services.AddKeyedSingleton<ICacheDriver, NullCache>("redis://:hunter2@cache.test");
+        });
 
         foreach (var command in new string[][] { ["about"], ["about", "--json"], ["config:show"] })
         {

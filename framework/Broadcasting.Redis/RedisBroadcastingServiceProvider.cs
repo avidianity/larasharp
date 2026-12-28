@@ -2,6 +2,7 @@ using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -13,14 +14,19 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<RedisOptions>();
         services.AddSettings<RedisBroadcastOptions>();
+        services.AddDriverDependency<BroadcastOptions, RedisOptions>("redis", static options => options.Default,
+            static provider => provider.GetRequiredService<RedisBroadcastOptions>().Check(provider));
 
         services.TryAddKeyedSingleton<IBroadcastDriver>("redis", static (provider, _) =>
         {
+            var registered = provider.GetRequiredService<IServiceProviderIsService>();
+            if (!registered.IsService(typeof(IRedisManager)) && !registered.IsService(typeof(IRedisConnection)))
+                throw new InvalidOperationException("The Redis broadcast driver needs a Redis connection.");
             var redisOptions = provider.GetService<RedisBroadcastOptions>();
-            var connection = ResolveConnection(provider, redisOptions?.Connection);
             return new RedisBroadcastDriver(
-                connection,
+                () => ResolveConnection(provider, redisOptions?.Connection),
                 Prefix(provider, redisOptions),
                 provider.GetService<IIsolationScope>(),
                 provider.GetService<BroadcastOptions>()?.EncryptionMasterKey);

@@ -28,7 +28,7 @@ public sealed class CacheTests
     public async Task NamedDatabaseStoreWorksWithArrayDefault()
     {
         using var fixture = new Fixture();
-        Assert.Equal("array", fixture.Config.Cache.Store);
+        Assert.Equal("array", fixture.Config.Settings.Get<CacheOptions>().Store);
         var services = new ServiceCollection();
         services.AddSingleton(fixture.Config);
         services.AddSingleton(fixture.Clock);
@@ -206,7 +206,10 @@ public sealed class CacheTests
         File.WriteAllText(fixture.PathName, settings);
         var services = new ServiceCollection();
         services.AddLogging();
-        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        var options = ApplicationOptions.Load(fixture.PathName);
+        new ConfigurationServiceProvider(options).Register(services);
+        new RedisServiceProvider(options).Register(services);
+        new RedisCacheServiceProvider().Register(services);
         return services.BuildServiceProvider();
     }
 

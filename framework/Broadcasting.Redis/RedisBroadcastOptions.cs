@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
 
 namespace Larasharp.Framework.Broadcasting;
@@ -23,11 +24,15 @@ public sealed record RedisBroadcastOptions(string Connection = "default", string
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<BroadcastOptions>()?.Default == "redis"
-            && services.GetService<IRedisConnection>() is null
-            && services.GetService<IRedisManager>() is null)
+        if (services.GetService<BroadcastOptions>()?.Default != "redis")
+            return;
+        if (services.GetService<RedisOptions>() is { Connection.IsEmpty: false } options)
         {
-            throw SettingsError.Missing("REDIS_CONNECTION");
+            options.RequireConnection();
+            return;
         }
+        var registered = services.GetRequiredService<IServiceProviderIsService>();
+        if (!registered.IsService(typeof(IRedisConnection)) && !registered.IsService(typeof(IRedisManager)))
+            throw SettingsError.Missing("REDIS_CONNECTION");
     }
 }

@@ -14,5 +14,3 @@ framework/Bootstrap/BootstrapServiceProvider.cs | RedisQueueServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | SqliteDatabaseServiceProvider
 framework/Bootstrap/Console/Commands/RuntimeCommands.cs | RedisException
 framework/Bootstrap/FrameworkProviders.cs | RedisServiceProvider
-framework/Configuration/ApplicationOptions.cs | RedisConnection
-framework/Configuration/ApplicationOptionsBuilder.cs | RedisConnection

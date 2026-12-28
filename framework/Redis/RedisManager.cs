@@ -21,7 +21,7 @@ public sealed class RedisManager : IRedisManager
         ArgumentNullException.ThrowIfNull(defaultOptions);
         defaultOptions.Validate();
         defaultName = defaultOptions.Name;
-        openMultiplexer = connector ?? (cs => ConnectionMultiplexer.Connect(cs));
+        openMultiplexer = connector ?? RedisOptions.Connect;
         var initial = sharedDefaultMultiplexer is null
             ? new Entry(defaultOptions)
             : new Entry(defaultOptions)

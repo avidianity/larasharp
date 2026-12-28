@@ -5,9 +5,7 @@
 
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions
 framework/Configuration/ApplicationOptionsBuilder.cs | ApplicationOptionsBuilder
-framework/Configuration/CacheOptions.cs | CacheOptions
 framework/Configuration/ConfigRepositorySeeder.cs | ConfigRepositorySeeder
 framework/Configuration/EncryptionEnvironmentReader.cs | EncryptionEnvironmentReader
 framework/Configuration/EncryptionOptions.cs | EncryptionOptions
 framework/Configuration/EnvironmentValues.cs | EnvironmentValues
-framework/Configuration/QueueOptions.cs | QueueOptions

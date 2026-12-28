@@ -11,8 +11,6 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         ["app"] = ["APP_"],
         ["database"] = ["DB_"],
         ["db"] = ["DB_"],
-        ["cache"] = ["CACHE_", "REDIS_"],
-        ["queue"] = ["QUEUE_"],
         ["log"] = ["LOG_"],
         ["auth"] = ["AUTH_", "JWT_"],
     };

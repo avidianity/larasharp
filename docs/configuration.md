@@ -82,7 +82,7 @@ An application changes the settings in a file under `config/`, before the provid
 config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
-Database, Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, Tenancy, Http, and Hashing use package settings.
+Cache, Queue, Redis, Database, Filesystem, Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, Tenancy, Http, and Hashing use package settings.
 Inject `DatabaseOptions`, `PostgresSettings`, `SqliteSettings`, `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, `TenancyOptions`, `CookieDefaultsOptions`, `RateLimitOptions`, `HashingOptions`, `BcryptOptions`, or `ArgonOptions` to read the settings of an installed package.
 Inject `StorageOptions` from `Larasharp.Framework.Filesystem` for the disk, shared directory flag, file URL and signing key.
 Use `config.Settings.Change<StorageOptions>` to override these settings before startup.
@@ -90,6 +90,14 @@ Use `AzureStorageOptions` for the connection and container when you install `Lar
 Only the selected Azure disk requires both values.
 Run `config:show filesystem` for both sections or `config:show filesystem.azure` for Azure alone.
 The repository keeps the original environment keys and no longer adds `filesystem.*`, `filesystems.*` or `services.azure.storage_container` aliases.
+
+Read `CacheOptions.Store`, `QueueOptions.Connection` and `RedisOptions.Connection` from their respective packages.
+These replace `ApplicationOptions.Cache`, `ApplicationOptions.Queue`, `ApplicationOptions.RedisConnection` and their builder properties.
+Pass `config.Settings` to `CacheConfig.Configure` and `QueueConfig.Configure`.
+Use `config.Settings.Change<CacheOptions>((cache, _) => cache with { Store = "array" })` to select a store in code.
+The repository no longer seeds `cache.*` or `queue.*` aliases.
+Run `config:show redis` to inspect the masked connection.
+
 Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
 Run `config:show auth` to see the guard and JWT settings together.
 A section filter skips other package settings.
@@ -131,4 +139,4 @@ Both drivers apply to HTTP requests, `schedule:run` and `schedule:work` (unless 
 ## Diagnostics
 
 - `about [--only=environment,drivers] [--json]` prints application metadata, active drivers, and maintenance state.
-- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `broadcasting`, `rate_limits`) or key prefix.
+- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `redis`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `broadcasting`, `rate_limits`) or key prefix.

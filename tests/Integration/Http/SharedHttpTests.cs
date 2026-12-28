@@ -185,7 +185,7 @@ public sealed partial class SharedHttpTests
     });
 
     private static ICacheDriver Driver(WebApplication app) =>
-        app.Services.GetRequiredKeyedService<ICacheDriver>(app.Service<ApplicationOptions>().Cache.Store);
+        app.Services.GetRequiredKeyedService<ICacheDriver>(app.Service<ApplicationOptions>().Settings.Get<CacheOptions>().Store);
 
     private static string Prefix(WebApplication app) => HttpCacheKeys.Prefix(app.Service<ApplicationOptions>().App);
 

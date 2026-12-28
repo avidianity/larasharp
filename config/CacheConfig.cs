@@ -1,25 +1,13 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Cache;
 
 namespace Larasharp.App.Config;
 
 internal static class CacheConfig
 {
-    internal static void Configure(ApplicationOptionsBuilder config, Env env)
-    {
-        config.Cache = new CacheOptions(
-            Store: env.String("CACHE_STORE", config.Cache.Store));
-
-        config.RedisConnection = env.OptionalSecret("REDIS_CONNECTION", config.RedisConnection);
-
-        config.Section("cache", new()
+    internal static void Configure(SettingsStore settings) =>
+        settings.Change<CacheOptions>((cache, env) => cache with
         {
-            ["default"] = config.Cache.Store,
-            ["stores"] = new ConfigMap
-            {
-                ["array"] = new ConfigMap { ["driver"] = "array" },
-                ["database"] = new ConfigMap { ["driver"] = "database", ["table"] = "framework.cache" },
-                ["redis"] = new ConfigMap { ["driver"] = "redis", ["connection"] = config.RedisConnection },
-            },
+            Store = env.String("CACHE_STORE", cache.Store),
         });
-    }
 }

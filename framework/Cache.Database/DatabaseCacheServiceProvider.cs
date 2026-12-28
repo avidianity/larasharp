@@ -17,9 +17,7 @@ public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddKeyedSingleton(DriverKey, this);
-        services.AddSingleton(new DatabaseRequirement(static provider =>
-            provider.GetKeyedService<DatabaseCacheServiceProvider>(provider.GetService<ApplicationOptions>()?.Cache.Store ?? "") is not null));
+        services.AddDriverDependency<CacheOptions, DatabaseOptions>(DriverKey, static options => options.Store);
         // An application on another database may have this package and use another store, so it starts without the files.
         foreach (var files in PackageSql.FindAll(Package, typeof(DatabaseCacheServiceProvider).Assembly, "Larasharp.Framework.Cache.Sql"))
             services.AddSingleton(files with { IsRequired = false });

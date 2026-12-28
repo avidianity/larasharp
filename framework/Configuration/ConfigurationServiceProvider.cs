@@ -16,8 +16,6 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         services.AddSingleton(options.App);
-        services.AddSingleton(options.Queue);
-        services.AddSingleton(options.Cache);
         if (string.Equals(options.App.MaintenanceDriver, "file", StringComparison.Ordinal))
         {
             services.TryAddSingleton<IMaintenanceMode>(provider =>
@@ -27,11 +25,17 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        CheckSettings(services, cancellationToken);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Checks the final registrations, including in hosts without a provider boot phase.</summary>
+    public static void CheckSettings(IServiceProvider services, CancellationToken cancellationToken = default)
+    {
         foreach (var check in services.GetServices<SettingsCheck>())
         {
             cancellationToken.ThrowIfCancellationRequested();
             check.Run(services);
         }
-        return Task.CompletedTask;
     }
 }

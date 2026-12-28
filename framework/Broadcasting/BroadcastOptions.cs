@@ -49,6 +49,7 @@ public sealed record BroadcastOptions(string Default) : ISettings<BroadcastOptio
             throw SettingsError.Of("BROADCAST_CONNECTION", "must be a valid driver name.");
         CheckWebSocket(services);
         CheckEncryptionMasterKey();
+        services.CheckDriverDependencies<BroadcastOptions>(Default);
 
         // The factory of this package checks the driver name. A driver of the application needs no name.
         _ = services.GetService<IBroadcastDriver>();

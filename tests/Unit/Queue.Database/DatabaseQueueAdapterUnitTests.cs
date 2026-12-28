@@ -1,5 +1,4 @@
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
@@ -68,40 +67,33 @@ public sealed class DatabaseQueueAdapterUnitTests
     }
 
     [Fact]
-    public async Task BackendReadsConnectionOptionsFromConfigPrimaryKeysEnvFallbacksAndRejectsInvalidValues()
+    public async Task BackendReadsConnectionOptionsFromSettingsAndOverridesAndRejectsInvalidValues()
     {
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);
 
-        var envConnection = await CreateConnectionWithConfigAsync(central, new Dictionary<string, object?>
+        var settings = new SettingsStore(new Dictionary<string, string>
         {
             ["DB_QUEUE"] = "emails",
-            ["DB_QUEUE_RETRY_AFTER"] = 45,
-            ["DB_QUEUE_AFTER_COMMIT"] = true,
+            ["DB_QUEUE_RETRY_AFTER"] = "45",
+            ["DB_QUEUE_AFTER_COMMIT"] = "true",
         });
+        var envConnection = await CreateConnectionWithConfigAsync(central, settings);
         Assert.Equal("emails", envConnection.Queue);
         Assert.Equal(TimeSpan.FromSeconds(45), envConnection.RetryAfter);
         Assert.True(envConnection.AfterCommit);
 
-        var primaryConnection = await CreateConnectionWithConfigAsync(central, new Dictionary<string, object?>
-        {
-            ["DB_QUEUE"] = "emails",
-            ["DB_QUEUE_RETRY_AFTER"] = 45,
-            ["DB_QUEUE_AFTER_COMMIT"] = true,
-            ["queue.connections.database.queue"] = "critical",
-            ["queue.connections.database.retry_after"] = 180,
-            ["queue.connections.database.after_commit"] = false,
-        });
+        settings.Change<DatabaseQueueOptions>((_, _) => new(new("critical", 180)));
+        var primaryConnection = await CreateConnectionWithConfigAsync(central, settings);
         Assert.Equal("critical", primaryConnection.Queue);
         Assert.Equal(TimeSpan.FromSeconds(180), primaryConnection.RetryAfter);
         Assert.False(primaryConnection.AfterCommit);
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["DB_QUEUE"] = "   " }));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["DB_QUEUE_RETRY_AFTER"] = 0 }));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["queue.connections.database.retry_after"] = -10 }));
+        foreach (var invalid in new QueueDefaults[] { new("   "), new("valid", 0), new("valid", -10) })
+        {
+            settings.Change<DatabaseQueueOptions>((_, _) => new(invalid));
+            await Assert.ThrowsAsync<InvalidDataException>(() => CreateConnectionWithConfigAsync(central, settings));
+        }
     }
 
     [Fact]
@@ -176,12 +168,12 @@ public sealed class DatabaseQueueAdapterUnitTests
 
     private static async Task<QueueConnection> CreateConnectionWithConfigAsync(
         CentralPostgres central,
-        Dictionary<string, object?> configValues)
+        SettingsStore settings)
     {
         var services = new ServiceCollection();
         central.AddTo(services);
         services.AddSingleton<TimeProvider>(new Clock());
-        services.AddSingleton<IConfigRepository>(new ConfigRepository(configValues));
+        services.AddSingleton(settings.Get<DatabaseQueueOptions>());
         var provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
         {

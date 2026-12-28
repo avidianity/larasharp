@@ -3,14 +3,5 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | CACHE_STORE
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | QUEUE_CONNECTION
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION #2
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.store
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.connection
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.default

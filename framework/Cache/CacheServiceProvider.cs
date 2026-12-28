@@ -21,6 +21,8 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<CacheOptions>();
+        services.AddDriverSetting<ICacheDriver>("CACHE_STORE");
         services.AddTelemetrySource(CacheTelemetry.SourceName);
         services.TryAddKeyedSingleton<ICacheDriver>("array", (provider, _) =>
             new ArrayCache(
@@ -52,16 +54,15 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (services.GetService<ApplicationOptions>() is { } options)
-            services.CheckDriver<ICacheDriver>("CACHE_STORE", options.Cache.Store);
+        services.GetService<CacheOptions>()?.Check(services);
         return Task.CompletedTask;
     }
 
     private static StoreReach? ConfiguredReach(IServiceProvider provider)
     {
-        if (provider.GetService<ApplicationOptions>() is not { } options)
+        if (provider.FindSettings<CacheOptions>() is not { } options)
             return null;
-        var driver = provider.GetKeyedService<ICacheDriver>(options.Cache.Store);
+        var driver = provider.GetKeyedService<ICacheDriver>(options.Store);
         return driver is ArrayCache or NullCache ? null : driver?.Reach;
     }
 
@@ -72,5 +73,5 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     }
 
     private static ICacheDriver DefaultDriver(IServiceProvider services) =>
-        services.GetRequiredKeyedService<ICacheDriver>(services.GetRequiredService<ApplicationOptions>().Cache.Store);
+        services.GetRequiredKeyedService<ICacheDriver>(services.RequireSettings<CacheOptions>().Store);
 }
