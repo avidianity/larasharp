@@ -22,11 +22,15 @@ Never include private payloads or raw credentials.
 
 ## Failed console commands
 
-A hosted command writes its exception and stack trace to the configured `daily` or `single` channels before it exits.
-Look for `console.failed` under `storage/logs`.
-These details can contain secrets, so restrict access to the files.
-The console shows only a safe message.
-Failures before the host exists can be inspected with a debugger or a trace listener.
+A hosted command writes unexpected exceptions and stack traces to the configured log channel before it exits.
+Look for `console.failed` in the application log.
+With `LOG_CHANNEL=daily`, the log is under `storage/logs`.
+With `LOG_CHANNEL=stderr`, the log and the short command error both appear on standard error.
+Exception details can contain secrets, so restrict access to the configured log destination.
+
+Before a host exists, the console shows exception types and stack frames without the exception messages.
+It creates no fallback log file.
+Errors marked safe for display show only their message.
 
 ## Built-in channels
 

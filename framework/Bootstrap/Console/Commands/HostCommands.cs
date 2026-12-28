@@ -11,35 +11,35 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
     internal async Task<int> Serve(ConsoleContext context)
     {
         var urls = context.Arguments.Get("urls");
+        // The command prints startup failures. Keep the health checks visible and avoid the host's duplicate stack trace.
+        var started = false;
+        var setup = new ApplicationBuilderOptions
+        {
+            Services = services => services
+                .PostConfigure<LoggerFilterOptions>(options =>
+                    options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
+                        "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started)))
+                .PostConfigure<HealthCheckServiceOptions>(options =>
+                {
+                    foreach (var check in options.Registrations.Where(check => check.Name is "cache" or "database"))
+                    {
+                        var create = check.Factory;
+                        check.Factory = provider => started ? create(provider) : new StartupCheck(create(provider));
+                    }
+                }),
+        };
+        var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
+        await using var lifetime = app.ConfigureAwait(false);
         try
         {
-            // The command prints startup failures. Keep the health checks visible and avoid the host's duplicate stack trace.
-            var started = false;
-            var setup = new ApplicationBuilderOptions
-            {
-                Services = services => services
-                    .PostConfigure<LoggerFilterOptions>(options =>
-                        options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
-                            "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started)))
-                    .PostConfigure<HealthCheckServiceOptions>(options =>
-                    {
-                        foreach (var check in options.Registrations.Where(check => check.Name is "cache" or "database"))
-                        {
-                            var create = check.Factory;
-                            check.Factory = provider => started ? create(provider) : new StartupCheck(create(provider));
-                        }
-                    }),
-            };
-            var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
-            await using var lifetime = app.ConfigureAwait(false);
             await app.StartAsync(context.CancellationToken).ConfigureAwait(false);
             started = true;
             await app.WaitForShutdownAsync(context.CancellationToken).ConfigureAwait(false);
             return CommandExitCodes.Success;
         }
-        catch (Exception error) when (error is FormatException or InvalidOperationException)
+        catch (Exception error) when (CommandFailure.ShouldHandle(error, context.CancellationToken))
         {
-            throw RuntimeCommands.StartupFailure(error);
+            throw await CommandFailure.ReportAsync(error, app.Services).ConfigureAwait(false);
         }
     }
 

@@ -19,7 +19,8 @@ public sealed class ConsoleKernel
             line.Register("contract:generate {file?}", CommandRegistry.Message(ContractCommand.Generate), handlers.Generate);
         line.Register("contract:check {--snapshot=} {--released=}", CommandRegistry.Message(ContractCommand.Check), handlers.Check);
         line.Register("route:list {--method=} {--path=} {--json}", CommandRegistry.Message("route:list"), handlers.RouteList);
-        line.Register("serve {--urls=}", CommandRegistry.Message("serve"), handlers.Serve);
+        line.Register("serve {--urls=}", CommandRegistry.Message("serve"), context =>
+            CommandFailure.RunAsync(() => handlers.Serve(context), context.CancellationToken));
     }
 
     public Task<int> RunAsync(string[] args, TextWriter output, TextWriter error) =>

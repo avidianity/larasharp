@@ -153,7 +153,10 @@ public sealed class CommandFlagTests : IDisposable
         var (exitCode, error) = await RunAsync(command, new RefusingProvider());
 
         Assert.Equal(1, exitCode);
-        Assert.Equal($"The provider {typeof(RefusingProvider).FullName} failed in Register with System.NotSupportedException.", error.Trim());
+        Assert.Contains(typeof(RefusingProvider).FullName!, error, StringComparison.Ordinal);
+        Assert.Contains("System.NotSupportedException", error, StringComparison.Ordinal);
+        Assert.Contains("CommandFlagTests.cs:line", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("password=secret", error, StringComparison.Ordinal);
     }
 
     private async Task<(int ExitCode, string Error)> RunAsync(string command, params IServiceProviderModule[] providers)

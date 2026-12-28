@@ -1,8 +1,6 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Database.Commands;
-using System.Diagnostics;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
@@ -45,7 +43,7 @@ public static class RuntimeCommands
                 return;
             var command = (RuntimeCommand)Activator.CreateInstance(entry.Type, root)!;
             command.Definition = definition;
-            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
+            line.Register(attribute.Signature, description, context => CommandFailure.RunAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
                 await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
@@ -66,7 +64,7 @@ public static class RuntimeCommands
         if (command.Type == typeof(MigrationsPublishCommand))
         {
             line.Register(attribute.Signature, description, context =>
-                RunWithExitCodeAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context), context.CancellationToken));
+                CommandFailure.RunAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context), context.CancellationToken));
             return;
         }
         var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
@@ -74,7 +72,7 @@ public static class RuntimeCommands
             RecordsOwnTelemetry = true,
         };
         var reserved = command.Type.IsAssignableTo(typeof(IStandardStreamCommand));
-        line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(reserved, () =>
+        line.Register(attribute.Signature, description, context => CommandFailure.RunAsync(() => WithStandardStreamsAsync(reserved, () =>
             ConsoleHost.RunAsync(
                 definition, root, (services, token) => invoke(command, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
                 attribute, context.CancellationToken, reserved)), context.CancellationToken),
@@ -108,27 +106,4 @@ public static class RuntimeCommands
     private static Task<int> InvokeDiscoveredAsync(CommandEntry command, ConsoleContext context) =>
         context.Services!.GetRequiredService<ConsoleCommandRunner>()
             .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(command.Type), context, context.CancellationToken);
-
-    internal static InvalidDataException StartupFailure(Exception error) =>
-        error.Data["larasharp.config.safe"] is true
-            ? Framework.Configuration.SettingsError.From(error)
-            : new InvalidDataException(Message("failed"), error);
-
-    private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await run().ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is not OutOfMemoryException
-            && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-        {
-            Trace.TraceError("Console command failed: {0}", error);
-            if (error is CommandFailedException || (error is InvalidDataException && error.Data["larasharp.config.safe"] is true))
-                throw;
-            if (ProviderRegistry.FindFailedProvider(error) is { } provider)
-                throw new CommandFailedException($"The provider {provider} failed in Register with {error.GetType().FullName}.", error);
-            throw StartupFailure(error);
-        }
-    }
 }

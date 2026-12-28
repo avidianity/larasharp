@@ -147,6 +147,8 @@ public sealed class OptionalPackageTests
         Assert.Equal(1, exit);
         Assert.Contains("Runtime command failed.", output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("private-token", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("System.Net.Http.HttpRequestException", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("OptionalPackageTests.cs:line", output.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

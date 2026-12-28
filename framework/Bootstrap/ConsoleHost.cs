@@ -2,8 +2,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Logging;
 using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Console;
@@ -85,51 +83,13 @@ public static class ConsoleHost
         }
         catch (Exception error) when (command is not null && error is not OutOfMemoryException)
         {
-            await LogFailureAsync(host.Services, error).ConfigureAwait(false);
-            if (Describe(host.Services, error) is { } message)
-                throw new CommandFailedException(message, error);
-            throw;
+            throw await CommandFailure.ReportAsync(error, host.Services).ConfigureAwait(false);
         }
         finally
         {
             if (started)
                 await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
         }
-    }
-
-    private static async Task LogFailureAsync(IServiceProvider services, Exception error)
-    {
-        try
-        {
-            var options = services.GetRequiredService<LogOptions>();
-            if (Severity.Error > options.LevelFor(options.Channel))
-                return;
-            IEnumerable<string> channels = options.Channel == "stack" ? options.Stack : [options.Channel];
-            var files = channels.Where(static channel => channel is "daily" or "single").ToArray();
-            if (files.Length == 0)
-                return;
-            var scope = services.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                var log = scope.ServiceProvider.GetRequiredService<Log>().Stack(files);
-                await log.WriteAsync(Severity.Error, "console.failed", error,
-                    [new("exception", error.ToString())], CancellationToken.None).ConfigureAwait(false);
-            }
-        }
-        catch (Exception failure) when (failure is not OutOfMemoryException)
-        {
-            System.Diagnostics.Trace.TraceError("Could not log the command failure: {0}", failure);
-        }
-    }
-
-    private static string? Describe(IServiceProvider services, Exception error)
-    {
-        if (error is OperationCanceledException or OutOfMemoryException or CommandFailedException)
-            return null;
-        foreach (var describer in services.GetServices<IFailureDescriber>())
-            if (describer.Describe(error) is { } message)
-                return message;
-        return null;
     }
 
     internal static IHost Build(

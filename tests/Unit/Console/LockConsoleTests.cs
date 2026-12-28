@@ -83,10 +83,35 @@ public sealed class LockConsoleTests : IDisposable
         RefusesAsync(Create().WithRouting(console: schedule => schedule.Command("reports:send", "--password=private").OnOneServer()),
             ["schedule:run"], $"The task 'reports:send' uses OnOneServer, but the lock store reaches only this process. {Repair}");
 
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("schedule:run")]
+    [InlineData("queue:work")]
+    public async Task UnmarkedStartupFailuresStayPrivate(string command)
+    {
+        var definition = Create().WithConfig(static _ =>
+            throw new InvalidDataException("password=private", new IOException("private")));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await definition.CreateConsole(workspace.FullName).RunAsync([command], TextWriter.Null, error);
+        Assert.Equal(1, exit);
+        var text = error.ToString();
+        Assert.StartsWith(RuntimeCommands.Message("failed"), text, StringComparison.Ordinal);
+        Assert.Contains("System.IO.InvalidDataException", text, StringComparison.Ordinal);
+        Assert.Contains("System.IO.IOException", text, StringComparison.Ordinal);
+        Assert.Contains("LockConsoleTests.cs:line", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", text, StringComparison.Ordinal);
+    }
+
     [Fact]
-    public Task UnmarkedStartupFailuresStayPrivate() =>
-        RefusesAsync(Create().WithRouting(api: _ => throw new InvalidOperationException("password=private")),
-            ["serve", "--urls=http://127.0.0.1:0"], RuntimeCommands.Message("failed"));
+    public async Task RouteSetupFailureKeepsItsMessagePrivate()
+    {
+        var definition = Create().WithRouting(api: _ => throw new InvalidOperationException("password=private"));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await definition.CreateConsole(workspace.FullName).RunAsync(["serve", "--urls=http://127.0.0.1:0"], TextWriter.Null, error);
+        Assert.Equal(1, exit);
+        Assert.StartsWith(RuntimeCommands.Message("failed"), error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("password=private", error.ToString(), StringComparison.Ordinal);
+    }
 
     [Fact]
     public Task UnmarkedFailuresStayPrivate() => RefusesAsync(Create(), ["reports:send"], RuntimeCommands.Message("failed"));

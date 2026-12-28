@@ -20,7 +20,7 @@ It also answers questions about its database, such as `ExistsAsync` for the vali
 `ListTables`, `DefaultSchema`, `ReadAsText` and `ColumnProblem` serve only the checks of the testing package, so a first version can leave them out.
 A driver that can open other databases beside the central one also implements `IDatabaseServer`.
 Implement `DescribeFailure` too, so that a failed migration shows the reason.
-Without it, the console shows only `Runtime command failed. Check configuration, permissions and service availability. Check the application log if available.`
+Without it, the command reports `Runtime command failed. Check configuration, permissions and service availability. Check the application log if available.`
 Its text must not contain file paths or connection details.
 A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 

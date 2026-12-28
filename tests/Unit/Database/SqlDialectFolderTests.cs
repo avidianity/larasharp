@@ -195,7 +195,8 @@ public sealed class SqlDialectFolderTests
             ws.WriteOwnerOnly(".env", "DB_CONNECTION=mysql\n");
             var (exit, _, error) = await RunMakeMigrationAsync(ws.Root, "bad_driver");
             Assert.Equal(1, exit);
-            Assert.Contains("mysql", error, StringComparison.Ordinal);
+            Assert.DoesNotContain("mysql", error, StringComparison.Ordinal);
+            Assert.Contains("Registered: pgsql, sqlite.", error, StringComparison.Ordinal);
             Assert.False(Directory.Exists(Path.Combine(ws.Root, "database", "migrations", "mysql")));
         }
 

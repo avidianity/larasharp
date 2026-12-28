@@ -96,7 +96,11 @@ public sealed class RuntimeBoundaryTests : IDisposable
             using var writer = new FailingWriter(failure);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
             Assert.Equal(1, await kernel.RunAsync(["about"], writer, error));
-            Assert.Equal(RuntimeCommands.Message("failed"), error.ToString().Trim());
+            var text = error.ToString();
+            Assert.StartsWith(RuntimeCommands.Message("failed"), text, StringComparison.Ordinal);
+            Assert.Contains(failure.GetType().FullName!, text, StringComparison.Ordinal);
+            Assert.Contains("FailingWriter.WriteLineAsync", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(failure.Message, text, StringComparison.Ordinal);
         }
     }
 
