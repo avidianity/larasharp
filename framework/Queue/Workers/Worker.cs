@@ -16,7 +16,7 @@ public sealed class Worker
     private readonly QueueManager queue;
     private readonly WorkerOptions options;
     internal TextWriter? CommandError { get; init; }
-    private bool connectionFailed;
+    internal bool ConnectionFailed { get; private set; }
     private readonly QueueConnection connection;
     private readonly IReadOnlyList<string> queues;
     private readonly IApplicationExceptionHandler? exceptions;
@@ -69,8 +69,8 @@ public sealed class Worker
         var restart = await ReadRestartSignalAsync(started, cancellationToken).ConfigureAwait(false);
         var processed = 0;
         WorkerStop? stop = cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : null;
-        if (connectionFailed)
-            stop = WorkerStop.ConnectionFailed;
+        if (ConnectionFailed)
+            stop = WorkerStop.Limit;
         while (stop is null)
         {
             var step = await StepAsync(cancellationToken).ConfigureAwait(false);
@@ -127,7 +127,7 @@ public sealed class Worker
         {
             return new RestartBaseline(true, await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false), startedMs);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested && error.CancellationToken == cancellationToken)
         {
             return new RestartBaseline(false, null, startedMs);
         }
@@ -143,11 +143,13 @@ public sealed class Worker
         if (cancellationToken.IsCancellationRequested)
             return new StepOutcome(null, false, false);
         var ran = false;
+        var checkingStop = true;
         try
         {
             if (!options.Force && await queue.Jobs.Services.IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
                 return new StepOutcome(JobOutcome.None, false, false, Maintenance: true);
             cancellationToken.ThrowIfCancellationRequested();
+            checkingStop = false;
             var reserved = await PopAsync().ConfigureAwait(false);
             if (reserved is null)
                 return new StepOutcome(JobOutcome.None, false, false);
@@ -155,7 +157,7 @@ public sealed class Worker
             var outcome = await RunReservedAsync(reserved).ConfigureAwait(false);
             return new StepOutcome(outcome, true, false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException error) when (checkingStop && cancellationToken.IsCancellationRequested && error.CancellationToken == cancellationToken)
         {
             return new StepOutcome(null, ran, false);
         }
@@ -169,16 +171,16 @@ public sealed class Worker
     private async Task<WorkerStop?> StopReasonAsync(
         StepOutcome step, RestartBaseline? restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
     {
-        if (connectionFailed)
-            return WorkerStop.ConnectionFailed;
+        if (ConnectionFailed)
+            return WorkerStop.Limit;
         if (cancellationToken.IsCancellationRequested || (!step.Errored && step.Job is null))
             return WorkerStop.Cancelled;
         if (step.Job == JobOutcome.TimedOut)
             return WorkerStop.TimedOut;
         if (restart is not null && await RestartedAsync(restart, cancellationToken).ConfigureAwait(false))
             return WorkerStop.Restart;
-        if (connectionFailed)
-            return WorkerStop.ConnectionFailed;
+        if (ConnectionFailed)
+            return WorkerStop.Limit;
         return cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : LimitReason(step, processed, elapsed);
     }
 
@@ -189,7 +191,7 @@ public sealed class Worker
             var current = await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false);
             return restart.Observe(current);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested && error.CancellationToken == cancellationToken)
         {
             return false;
         }
@@ -204,7 +206,7 @@ public sealed class Worker
     {
         if (CommandError is not null)
         {
-            connectionFailed = options.StopWhenEmpty || options.MaxJobs > 0;
+            ConnectionFailed = options.StopWhenEmpty || options.MaxJobs > 0;
             var name = Console.ConsoleText.SingleLine(connection.Name);
             await CommandError.WriteLineAsync($"Queue connection {name} failed.").ConfigureAwait(false);
         }
@@ -263,7 +265,7 @@ public sealed class Worker
                 return WorkerStop.Limit;
             return null;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested && error.CancellationToken == cancellationToken)
         {
             return WorkerStop.Cancelled;
         }

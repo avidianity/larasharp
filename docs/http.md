@@ -74,6 +74,9 @@ Startup checks failed:
 The reason is the description that the check returns, so never put an address, a login or a password in it.
 When a check throws, or returns the message of its exception as the description, the error shows only the type of the exception.
 Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health (`ok`, `degraded`, or `failed`) if needed.
+After startup, failed checks go through the application exception handler.
+Repeated failures on the same route share the HTTP error reporting window.
+The response contains dependency statuses without exception details.
 `HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.
 
 ## Errors

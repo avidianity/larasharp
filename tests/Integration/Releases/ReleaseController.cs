@@ -14,6 +14,7 @@ internal sealed class ReleaseController(HealthCheckService checks, IOptions<Http
     : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpGet("/ready")]
+    [HttpGet("/health/ready")]
     [HealthRoute]
     public async Task<IActionResult> Ready(CancellationToken cancellationToken)
     {

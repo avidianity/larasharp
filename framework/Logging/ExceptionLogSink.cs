@@ -4,34 +4,66 @@ using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Logging;
 
-internal sealed class ExceptionLogSink(IServiceScopeFactory scopes, IOptions<HostOptions>? host = null) : IExceptionReportSink
+internal sealed class ExceptionLogSink : IExceptionReportSink, IDisposable
 {
     private const string EventName = "exception.reported";
-
-    private readonly TimeSpan budget = host?.Value.ShutdownTimeout is { } timeout && timeout > TimeSpan.Zero && timeout < TimeSpan.FromSeconds(2)
-        ? timeout / 2 : TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DeliveryLimit = TimeSpan.FromSeconds(5);
+    private readonly IServiceScopeFactory scopes;
+    private readonly CancellationTokenSource shutdown = new();
+    private readonly CancellationTokenRegistration stopping;
+    private long nextWarning;
     private Task? stalled;
+
+    public ExceptionLogSink(IServiceScopeFactory scopes, IOptions<HostOptions>? host = null, IHostApplicationLifetime? lifetime = null)
+    {
+        this.scopes = scopes;
+        if (lifetime is not null && host?.Value.ShutdownTimeout is { } timeout && timeout >= TimeSpan.Zero)
+            stopping = lifetime.ApplicationStopping.Register(() => shutdown.CancelAfter(timeout / 2));
+    }
+
+    public void Dispose()
+    {
+        stopping.Dispose();
+        shutdown.Dispose();
+    }
 
     public async Task ReportAsync(Exception exception, LogLevel level, IReadOnlyDictionary<string, object?> context,
         CancellationToken cancellationToken = default)
     {
-        if (level == LogLevel.None || Volatile.Read(ref stalled) is { IsCompleted: false })
+        if (level == LogLevel.None)
             return;
+        if (shutdown.IsCancellationRequested || Volatile.Read(ref stalled) is { IsCompleted: false })
+        {
+            Warn();
+            return;
+        }
 
-        // A driver can block before returning a task or ignore cancellation. Its scope must outlive the wait.
-        using var limit = new CancellationTokenSource(budget);
-        var token = limit.Token;
+        // Keep the wait independent of synchronous driver code, including cancellation callbacks.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, cancellationToken);
+        limit.CancelAfter(DeliveryLimit);
+        using var driver = new CancellationTokenSource();
+        var token = driver.Token;
         var write = Task.Run(() => WriteAsync(exception, level, context, token), CancellationToken.None);
         try
         {
-            await write.WaitAsync(budget, CancellationToken.None).ConfigureAwait(false);
+            await write.WaitAsync(limit.Token).ConfigureAwait(false);
         }
-        catch (TimeoutException) when (!write.IsCompleted)
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
             Volatile.Write(ref stalled, write);
+            Warn();
+            _ = driver.CancelAsync();
             _ = write.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
+    }
+
+    private void Warn()
+    {
+        var now = Environment.TickCount64;
+        var next = Volatile.Read(ref nextWarning);
+        if (now >= next && Interlocked.CompareExchange(ref nextWarning, now + 60000, next) == next)
+            System.Console.Error.WriteLine("Exception report was not delivered.");
     }
 
     private async Task WriteAsync(Exception exception, LogLevel level, IReadOnlyDictionary<string, object?> context, CancellationToken cancellationToken)

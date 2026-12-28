@@ -25,7 +25,10 @@ Never include private payloads or raw credentials.
 A hosted command writes unexpected exceptions and stack traces to the configured log channel before it exits.
 When upgrading, change alerts and searches for `console.failed` to `exception.reported`.
 The command prints its safe error before reporting.
-The default log sink waits at most one second, or half the host shutdown timeout if shorter.
+The default log sink waits up to five seconds for each report.
+These delays add up when several operations fail in sequence.
+Once shutdown starts, all reports share half the host shutdown timeout, including writes already in progress.
+If a report times out, the sink writes `Exception report was not delivered.` to standard error at most once per minute.
 If a driver ignores cancellation, the sink skips further writes until the outstanding write finishes.
 A listener cannot recursively report through the same handler.
 Background cache refreshes and hosted services also report failures through the application exception handler.

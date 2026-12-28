@@ -259,7 +259,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             if (run.Dispatched)
             {
                 SchedulingTelemetry.Executed(job.Name, queue.ScheduledJobs.Time.GetElapsedTime(started));
-                ScheduleLog.Scheduled(queue.ScheduledJobs.Logger, run.Name, tick);
+                ScheduleLog.WriteRun(queue.ScheduledJobs.Logger, job, run);
             }
             else
             {
@@ -274,7 +274,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
         await ScheduleObservability.NotifySkippedAsync(queue, job, run.Minute, run.Reason, cancellationToken).ConfigureAwait(false);
-        ScheduleLog.Skipped(queue.ScheduledJobs.Logger, run.Name, run.Minute, run.Reason);
+        ScheduleLog.WriteRun(queue.ScheduledJobs.Logger, job, run);
     }
 
     /// <summary>Says whether maintenance mode stops a task. A missed task is checked before it leaves the store.</summary>

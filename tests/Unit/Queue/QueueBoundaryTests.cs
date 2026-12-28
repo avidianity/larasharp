@@ -274,6 +274,10 @@ public sealed class QueueBoundaryTests
                 ? throw new IOException("catch dispatch failed")
                 : Task.CompletedTask,
         };
+        var errors = new List<string>();
+        var configuration = new ExceptionConfiguration();
+        configuration.Report<Exception>(error => errors.Add(error.Message)).Stop();
+        harness.Register(typeof(IApplicationExceptionHandler), new ExceptionHandler(configuration));
         var queue = harness.Manager(driver);
         await queue.ChainAsync(
             [new FlakyJob { Name = "primary", MaxTries = 1 }],
@@ -282,7 +286,8 @@ public sealed class QueueBoundaryTests
             Harness.Token).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions());
 
-        await Assert.ThrowsAsync<IOException>(() => worker.RunNextAsync(Harness.Token)).ConfigureAwait(true);
+        Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
+        Assert.Equal(["primary broke", "catch dispatch failed"], errors);
         Assert.Contains("failed:primary:primary broke", harness.Journal.Entries);
     });
 

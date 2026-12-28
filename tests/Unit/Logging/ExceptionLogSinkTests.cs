@@ -21,7 +21,7 @@ public sealed class ExceptionLogSinkTests
         var recorder = new ChannelTests.Recorder();
         var log = fixture.CreateLog().Build(recorder, Severity.Debug);
         using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
-        var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
+        using var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
         var context = new Dictionary<string, object?>
         {
             ["exception"] = "overwritten",

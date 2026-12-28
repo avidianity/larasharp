@@ -28,6 +28,50 @@ public sealed class ExceptionStreamTests : IDisposable
             await CheckAsync(command, message, detail, channel);
     }
 
+    [Fact]
+    public async Task LostOwnershipAndUnknownEventsRemainVisible()
+    {
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        using var output = new StringWriter();
+        var previous = System.Console.Out;
+        try
+        {
+            System.Console.SetOut(output);
+            var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly);
+            using var host = ConsoleHost.Build(definition, workspace.FullName, definition.LoadConfiguration(workspace.FullName),
+                new Framework.Console.CommandSignatureAttribute("queue:work", "test"));
+            var logger = host.Services.GetRequiredService<ILogger<QueueManager>>();
+            await Harness.RunAsync(Harness.Memory, async harness =>
+            {
+                var queue = harness.Manager(new FakeQueueDriver { OnDeleteOwned = _ => Task.FromResult(false) }, logger: logger);
+                await queue.DispatchAsync(new RecordJob { Name = "owned" }, Token).ConfigureAwait(false);
+                var worker = new Framework.Queue.Workers.Worker(queue, new Framework.Queue.Workers.WorkerOptions());
+                await worker.RunNextAsync(Token).ConfigureAwait(false);
+            });
+            foreach (var category in new[] { typeof(QueueManager).FullName!, typeof(Framework.Foundation.ExceptionHandler).FullName!,
+                "Microsoft.Extensions.Hosting.Internal.Host", "Microsoft.Extensions.Diagnostics.HealthChecks.DefaultHealthCheckService" })
+                host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category).Log(LogLevel.Warning,
+                    new EventId(12345, "FutureEvent"), category, null, static (state, _) => state);
+        }
+        finally
+        {
+            System.Console.SetOut(previous);
+        }
+        Assert.Contains("reservation ownership was lost", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(4, output.ToString().Split("[12345]", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void EveryQueueAndScheduleEventHasAConsoleDecision()
+    {
+        var events = new[] { typeof(JobsLog), typeof(Framework.Scheduling.ScheduleLog) }
+            .SelectMany(type => type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            .Select(method => method.Name).Order(StringComparer.Ordinal);
+        string[] visible = ["Processed", "LostOwnership", "Postponed", "Stopped", "TimedOut", "Scheduled", "Skipped"];
+        string[] reported = ["Failed", "WorkerError", "Released", "ScheduleFailed", "SchedulePruneFailed"];
+        Assert.Equal(visible.Concat(reported).Order(StringComparer.Ordinal), events);
+    }
+
     private async Task CheckAsync(string command, string? message, string detail, string channel)
     {
         var settings = new Dictionary<string, string>(StringComparer.Ordinal) { ["LOG_CHANNEL"] = channel };

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Bootstrap;
 
+[Collection(ConsoleStreamsGroup.Name)]
 public sealed class ReportingBoundaryTests : IDisposable
 {
     private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("reporting ");
@@ -15,21 +16,43 @@ public sealed class ReportingBoundaryTests : IDisposable
 
     public void Dispose() => workspace.Delete(true);
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2025", Justification = "The finally block releases and awaits the operation before disposing the writer.")]
-    public async Task FailureIsVisibleBeforeAStalledDriverAndShutdownIsBounded()
+    public async Task FailureIsVisibleBeforeAStalledDriverAndShutdownIsBounded(bool stopping)
     {
         var driver = new StalledDriver();
         using var error = new StringWriter();
-        var run = RunAsync(services => services.AddKeyedSingleton<ILogDriver>("single", driver), error);
+        using var diagnostic = new StringWriter();
+        using var output = new StringWriter();
+        var stdout = System.Console.Out;
+        System.Console.SetOut(output);
+        var previous = System.Console.Error;
+        System.Console.SetError(diagnostic);
+        var run = RunAsync(services =>
+        {
+            services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromMilliseconds(500));
+            services.AddKeyedSingleton<ILogDriver>("single", (provider, _) =>
+            {
+                driver.Lifetime = provider.GetRequiredService<IHostApplicationLifetime>();
+                return driver;
+            });
+        }, error);
         try
         {
             await driver.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
             Assert.Contains("Scheduled task broken failed.", error.ToString(), StringComparison.Ordinal);
-            Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(4), Token));
+            if (stopping)
+                driver.Lifetime!.StopApplication();
+            Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(stopping ? 2 : 8), Token));
+            Assert.DoesNotContain("   at ", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal("Exception report was not delivered.", diagnostic.ToString().Trim());
         }
         finally
         {
+            System.Console.SetOut(stdout);
+            System.Console.SetError(previous);
             driver.Release.TrySetResult();
             await run.ConfigureAwait(true);
         }
@@ -129,13 +152,65 @@ public sealed class ReportingBoundaryTests : IDisposable
             .CreateConsole(workspace.FullName).RunAsync(["schedule:run"], TextWriter.Null, error, null, Token);
     }
 
+    [Fact]
+    public async Task ShutdownSharesOneDeadlineAndWarnsOnceForMultipleUndeliveredReports()
+    {
+        using var diagnostic = new StringWriter();
+        var previous = System.Console.Error;
+        var driver = new StalledDriver();
+        TestEnvFile.Write(workspace.FullName, new Dictionary<string, string> { ["LOG_CHANNEL"] = "single" });
+        var app = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithProviders(() => [new Provider(services =>
+        {
+            services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromMilliseconds(500));
+            services.AddKeyedSingleton<ILogDriver>("single", driver);
+        })]);
+        using var host = ConsoleHost.Build(app, workspace.FullName, app.LoadConfiguration(workspace.FullName), null);
+        var handler = host.Services.GetRequiredService<IApplicationExceptionHandler>();
+        try
+        {
+            System.Console.SetError(diagnostic);
+            host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+            await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
+            await handler.ReportAsync(new IOException("first"), Token);
+            await handler.ReportAsync(new IOException("second"), Token);
+            Assert.False(driver.Entered.Task.IsCompleted);
+            Assert.Equal("Exception report was not delivered.", diagnostic.ToString().Trim());
+        }
+        finally
+        {
+            driver.Release.TrySetResult();
+            System.Console.SetError(previous);
+        }
+    }
+
     private sealed class Provider(Action<IServiceCollection> configure) : IServiceProviderModule
     {
         public void Register(IServiceCollection services) => configure(services);
     }
 
+    [Fact]
+    public async Task SlowDriverHasFiveSecondsToFinish()
+    {
+        var driver = new SlowDriver();
+        using var error = new StringWriter();
+        Assert.Equal(1, await RunAsync(services => services.AddKeyedSingleton<ILogDriver>("single", driver), error));
+        Assert.True(driver.Delivered);
+    }
+
+    private sealed class SlowDriver : ILogDriver
+    {
+        internal bool Delivered { get; private set; }
+
+        public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            Delivered = true;
+        }
+    }
+
     private sealed class StalledDriver : ILogDriver
     {
+        internal IHostApplicationLifetime? Lifetime { get; set; }
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

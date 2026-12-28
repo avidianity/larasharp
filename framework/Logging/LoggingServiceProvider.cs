@@ -58,6 +58,8 @@ public sealed class LoggingServiceProvider : IServiceProviderModule, ICommandPro
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Start measuring the shared shutdown allowance even if the first failure occurs late in shutdown.
+        _ = services.GetRequiredKeyedService<IExceptionReportSink>(typeof(IExceptionReportSink));
         var options = services.GetRequiredService<LogOptions>();
         var active = options.Channel == "stack"
             ? options.Stack.Append(options.Channel)

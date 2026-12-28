@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Data.Common;
-using Microsoft.Extensions.Logging.Console;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.OpenApi;
 
@@ -11,25 +10,22 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
     internal async Task<int> Serve(ConsoleContext context)
     {
         var urls = context.Arguments.Get("urls");
-        // The command prints startup failures. Suppress duplicate diagnostics during startup.
+        // Only startup checks need a command-line explanation of a refused login.
         var started = false;
         var setup = new ApplicationBuilderOptions
         {
-            Services = services => services
-                .AddLogging(logging => logging
-                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Diagnostics.HealthChecks", _ => started)
-                    .AddFilter<ConsoleLoggerProvider>(typeof(Foundation.ExceptionHandler).FullName, LogLevel.None))
-                .PostConfigure<LoggerFilterOptions>(options =>
-                    options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
-                        "Microsoft.Extensions.Hosting.Internal.Host", LogLevel.None, null)))
-                .PostConfigure<HealthCheckServiceOptions>(options =>
+            Services = services =>
+            {
+                CommandConsole.Register(services);
+                services.PostConfigure<HealthCheckServiceOptions>(options =>
                 {
                     foreach (var check in options.Registrations.Where(check => check.Name is "cache" or "database"))
                     {
                         var create = check.Factory;
                         check.Factory = provider => started ? create(provider) : new StartupCheck(create(provider));
                     }
-                }),
+                });
+            },
         };
         var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
         await using var lifetime = app.ConfigureAwait(false);

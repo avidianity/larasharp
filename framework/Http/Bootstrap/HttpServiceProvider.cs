@@ -96,6 +96,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddHttpClient();
         services.AddSingleton<IHttpClient, LarasharpHttpClient>();
         services.AddHealthChecks();
+        services.PostConfigure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(LiveHealthCheck.Wrap);
     }
 
     /// <summary>Registers HTTP settings without adding ASP.NET Core host services, so console commands and workers check them too.</summary>

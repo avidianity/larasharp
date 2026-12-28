@@ -170,7 +170,8 @@ Use `SqlSession.RunAsync` with the driver of the connection to share the transac
 
 `queue:work` runs the worker loop.
 On a connection failure, the command names the connection on standard error and reports the exception.
-With `--once`, `--stop-when-empty` or a positive `--max-jobs`, it exits with code 1 instead of waiting indefinitely.
+With `--once`, `--stop-when-empty` or a positive `--max-jobs`, it exits with code 1 even if shutdown starts during a failed reservation.
+An unlimited worker reports the failure and exits with code 0 when asked to stop.
 Otherwise it retries until shutdown or the time limit.
 A job that the worker retries or records as failed does not change the exit code.
 Calling `Worker.RunAsync` directly retains its retry behavior.
@@ -267,6 +268,7 @@ A failure in `Before`, `OnSuccess`, `OnFailure` or `After` also makes `schedule:
 A failed hook after dispatch does not undo the dispatch.
 Progress and failure lines omit command arguments.
 Only `schedule:list` shows them.
+Keep secrets out of scheduled command arguments and read them from settings.
 Schedules default to UTC and accept IANA or system time zones via `Timezone(...)`, with composable frequencies (`EverySecond` through `EveryThirtySeconds`, `EveryTwoMinutes`..`EveryThirtyMinutes`, `HourlyAt`, `EveryOddHour`..`EverySixHours`, `At`, `TwiceDaily`, `WeeklyOn`, `MonthlyOn`, `TwiceMonthly`, `LastDayOfMonth`, `Quarterly`, `Yearly`, `Weekdays`, `Weekends`, `Sundays`..`Saturdays`, `Days`), time windows (`Between`, `UnlessBetween`), environment guards (`Environments`), and `When`/`Skip` filters evaluated before acquiring locks.
 Attach `Before`, `After`/`Then`, `OnSuccess`, and `OnFailure` hooks on individual entries, or register `IScheduleObserver` to observe starting, finished, skipped, and failed lifecycle events.
 `CronExpression` accepts five standard fields, `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@annually` macros, and `JAN`-`DEC`/`SUN`-`SAT` names.

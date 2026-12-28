@@ -13,8 +13,11 @@ namespace Larasharp.Tests.Unit.Queue;
 
 public sealed class WorkerLimitTests
 {
-    [Fact]
-    public Task ReservationErrorDuringShutdownStillFailsTheCommand() => Harness.RunAsync(Harness.Memory, async harness =>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task ReservationErrorDuringShutdownIsReported(bool timeout, bool limited) => Harness.RunAsync(Harness.Memory, async harness =>
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
         var driver = new FakeQueueDriver
@@ -22,6 +25,8 @@ public sealed class WorkerLimitTests
             OnPop = async () =>
             {
                 await stop.CancelAsync().ConfigureAwait(false);
+                if (timeout)
+                    throw new TaskCanceledException("driver timeout");
                 throw new IOException("broken");
             },
         };
@@ -33,17 +38,18 @@ public sealed class WorkerLimitTests
             Atomics = harness.CreateAtomics(),
         });
         using var error = new StringWriter();
-        var options = new WorkerOptions { StopWhenEmpty = true, MaxJobs = 1 };
+        var options = new WorkerOptions { StopWhenEmpty = limited, MaxJobs = limited ? 1 : 0 };
         var config = new Framework.Foundation.ExceptionConfiguration();
         var reports = 0;
-        config.Report<IOException>((_, token) =>
+        config.Report<Exception>((_, token) =>
         {
             token.ThrowIfCancellationRequested();
             reports++;
             return Task.CompletedTask;
         }).Stop();
         var worker = new Worker(queue, options, new Framework.Foundation.ExceptionHandler(config)) { CommandError = error };
-        Assert.Equal(WorkerStop.ConnectionFailed, await worker.RunAsync(stop.Token).ConfigureAwait(true));
+        Assert.Equal(limited ? WorkerStop.Limit : WorkerStop.Cancelled, await worker.RunAsync(stop.Token).ConfigureAwait(true));
+        Assert.Equal(limited, worker.ConnectionFailed);
         Assert.Equal(1, reports);
         Assert.Equal("Queue connection name FORGED failed.", error.ToString().Trim());
     });

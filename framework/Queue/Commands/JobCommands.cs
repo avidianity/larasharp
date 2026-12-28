@@ -20,8 +20,9 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(options);
         if (options.Connection is { } connection)
             QueueOptions.CheckConnection(connection, queue.ConnectionNames);
-        var stop = await new Worker(queue, options) { CommandError = error }.RunAsync(cancellationToken).ConfigureAwait(false);
-        return stop is WorkerStop.TimedOut or WorkerStop.ConnectionFailed ? 1 : 0;
+        var worker = new Worker(queue, options) { CommandError = error };
+        var stop = await worker.RunAsync(cancellationToken).ConfigureAwait(false);
+        return stop == WorkerStop.TimedOut || worker.ConnectionFailed ? 1 : 0;
     }
 
     /// <summary>Runs <c>queue:restart</c>.</summary>

@@ -64,6 +64,41 @@ public sealed class QueueExceptionHandlingTests
         Assert.Equal(JobOutcome.Failed, await faultyWorker.RunNextAsync(Harness.Token).ConfigureAwait(true));
     });
 
+    [Fact]
+    public Task SyncChainReportsBothSecondaryFailuresAndRethrowsThePrimary() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var errors = Capture(harness);
+        var queue = harness.Manager(new SyncQueueDriver());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => queue.ChainAsync(
+            [new ControlJob { FailItself = true, FailureKey = "failed" }], new Framework.Queue.DispatchOptions(),
+            new FlakyJob { Name = "catch" }, Harness.Token)).ConfigureAwait(true);
+        Assert.Equal("gave up", error.Message);
+        Assert.Equal(["catch broke", "hook failed"], errors);
+    });
+
+    [Fact]
+    public Task StoredFailureReportsBothCallbacksAndTheFailedAttempt() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var errors = Capture(harness);
+        var queue = harness.Manager(new FakeQueueDriver
+        {
+            OnPush = payload => payload.Data.Contains("catch", StringComparison.Ordinal) ? throw new IOException("catch broke") : Task.CompletedTask,
+        });
+        await queue.ChainAsync([new ControlJob { FailItself = true, FailureKey = "failed" }], new Framework.Queue.DispatchOptions(),
+            new RecordJob { Name = "catch" }, Harness.Token).ConfigureAwait(true);
+        Assert.Equal(JobOutcome.Failed, await new Worker(queue, new WorkerOptions()).RunNextAsync(Harness.Token).ConfigureAwait(true));
+        Assert.Equal(["gave up", "catch broke", "hook failed"], errors);
+    });
+
+    private static List<string> Capture(Harness harness)
+    {
+        var errors = new List<string>();
+        var config = new ExceptionConfiguration();
+        config.Report<Exception>(error => errors.Add(error.Message)).Stop();
+        harness.Register(typeof(IApplicationExceptionHandler), new ExceptionHandler(config));
+        return errors;
+    }
+
     private sealed class ThrowingHandler : IApplicationExceptionHandler
     {
         public Task ReportAsync(Exception exception, CancellationToken cancellationToken = default) =>

@@ -2,6 +2,20 @@ namespace Larasharp.Framework.Scheduling;
 
 internal static partial class ScheduleLog
 {
+    internal static void WriteRun(ILogger logger, ScheduledJob job, ScheduleRun run)
+    {
+        if (!logger.IsEnabled(LogLevel.Information))
+            return;
+        var taskName = ScheduleOutput.Label(job.CommandName ?? job.Name, run.Scope);
+        if (run.Dispatched)
+            Scheduled(logger, taskName, run.Minute);
+        else
+        {
+            var reason = Console.ConsoleText.SingleLine(run.Reason);
+            Skipped(logger, taskName, run.Minute, reason);
+        }
+    }
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to prune expired scheduler locks and counters")]
     public static partial void SchedulePruneFailed(ILogger logger, Exception exception);
 

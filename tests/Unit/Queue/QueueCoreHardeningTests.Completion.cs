@@ -11,6 +11,32 @@ namespace Larasharp.Tests.Unit.Queue;
 
 public sealed partial class QueueCoreHardeningTests
 {
+    [Fact]
+    public async Task FailedBatchReportsCatchFinallyAndHookWithoutLosingTheStoredFailure()
+    {
+        var clock = FrozenClock();
+        var errors = new List<string>();
+        var config = new ExceptionConfiguration();
+        config.Report<Exception>(error => errors.Add(error.Message)).Stop();
+        using var services = new ServiceCollection().AddSingleton(new Journal())
+            .AddSingleton<Framework.Foundation.Contracts.IApplicationExceptionHandler>(new ExceptionHandler(config)).BuildServiceProvider();
+        var failed = new InMemoryFailedStore();
+        var driver = new FakeQueueDriver
+        {
+            OnPush = payload => payload.Data.Contains("catch", StringComparison.Ordinal) ? throw new IOException("catch broke")
+                : payload.Data.Contains("finally", StringComparison.Ordinal) ? throw new IOException("finally broke") : Task.CompletedTask,
+        };
+        var queue = CreateManager(clock, driver, failed: failed, batches: new InMemoryBatchStore(clock), services: services);
+        await queue.BatchAsync(new BatchDispatch("broken", [new ControlJob { FailItself = true, FailureKey = "key" }])
+        {
+            Catch = new RecordJob { Name = "catch" },
+            Finally = new RecordJob { Name = "finally" },
+        }, new DispatchOptions(), Token);
+        Assert.Equal(JobOutcome.Failed, await new Worker(queue, new WorkerOptions()).RunNextAsync(Token));
+        Assert.Equal(["gave up", "catch broke", "finally broke", "hook failed"], errors);
+        Assert.Single(await failed.ListAsync(null, Token));
+    }
+
     [Theory]
     [InlineData(0, 0, true, nameof(NotSupportedException))]
     [InlineData(3, 0, false, nameof(NotSupportedException))]

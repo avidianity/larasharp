@@ -172,12 +172,17 @@ internal sealed class JobRunner
         var finished = await completion.FinishSuccessAsync(reserved, connection, cancellationToken).ConfigureAwait(false);
         if (finished is null)
         {
-            JobsLog.LostOwnership(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Queue, reserved.Payload.Attempts);
+            JobsLog.LostOwnership(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, Console.ConsoleText.SingleLine(reserved.Payload.Queue), reserved.Payload.Attempts);
             return JobOutcome.Succeeded;
         }
         if (finished != JobOutcome.Succeeded)
             return finished.Value;
-        JobsLog.Processed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Queue, reserved.Payload.Attempts);
+        var logger = Runtime.Logger;
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var queueName = Console.ConsoleText.SingleLine(reserved.Payload.Queue);
+            JobsLog.Processed(logger, reserved.Payload.Job, reserved.Payload.Id, queueName, reserved.Payload.Attempts);
+        }
         QueueMetrics.Processed(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, elapsed);
         await completion.NotifyProcessedAsync(connection.Name, reserved.Payload, elapsed, cancellationToken).ConfigureAwait(false);
         return JobOutcome.Succeeded;
@@ -232,7 +237,12 @@ internal sealed class JobRunner
         ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? reason, CancellationToken cancellationToken)
     {
         await connection.Driver.PostponeAsync(reserved, delay, cancellationToken).ConfigureAwait(false);
-        JobsLog.Postponed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, delay, reason?.Message);
+        var logger = Runtime.Logger;
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var reasonType = reason?.GetType().Name;
+            JobsLog.Postponed(logger, reserved.Payload.Job, reserved.Payload.Id, delay, reasonType);
+        }
         QueueMetrics.Released(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, TimeSpan.Zero);
         return JobOutcome.Released;
     }
@@ -253,7 +263,7 @@ internal sealed class JobRunner
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
         if (!await completion.RecordFailureAsync(reserved, connection.Driver, failed, cancellationToken).ConfigureAwait(false))
         {
-            JobsLog.LostOwnership(Runtime.Logger, payload.Job, payload.Id, payload.Queue, payload.Attempts);
+            JobsLog.LostOwnership(Runtime.Logger, payload.Job, payload.Id, Console.ConsoleText.SingleLine(payload.Queue), payload.Attempts);
             return JobOutcome.Failed;
         }
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
