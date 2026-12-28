@@ -14,7 +14,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
         if (job.Callback is { } callback)
             return await RunInlineAsync(job, pass, callback, started, cancellationToken).ConfigureAwait(false);
         var connection = queue.Connection(job.Options.Connection);
-        var payload = queue.Package(job.JobFactory!(), connection, job.Options.Queue);
+        var payload = queue.ScheduledJobs.Package(job.JobFactory!(), connection, job.Options.Queue);
         var claim = await locks.ClaimTickAsync(job, pass, payload.Id.ToString()).ConfigureAwait(false);
         return claim.Granted
             ? await DispatchClaimedAsync(job, pass, connection, payload, claim.Lock, started, cancellationToken).ConfigureAwait(false)
@@ -25,7 +25,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
         ScheduledJob job, SchedulePass pass, Func<IServiceProvider?, CancellationToken, Task> callback, long started, CancellationToken cancellationToken)
     {
         var tick = pass.Tick;
-        var owner = Guid.CreateVersion7(queue.Jobs.Time.GetUtcNow()).ToString();
+        var owner = Guid.CreateVersion7(queue.ScheduledJobs.Time.GetUtcNow()).ToString();
         var claim = await locks.ClaimTickAsync(job, pass, owner).ConfigureAwait(false);
         if (!claim.Granted)
             return new ScheduleRun(job.Name, tick, false, Scheduler.ClaimedReason);
@@ -43,17 +43,17 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
                 }
             }
             await ScheduleObservability.NotifyStartingAsync(queue, job, tick, cancellationToken).ConfigureAwait(false);
-            await queue.Jobs.RunAsync(queue, async scopedQueue =>
+            await queue.ScheduledJobs.RunAsync(async scopedQueue =>
             {
                 await job.RunBeforeAsync(scopedQueue.Jobs.Services, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 releaseServer = false;
                 pass.Settle();
                 await callback(scopedQueue.Jobs.Services, cancellationToken).ConfigureAwait(false);
-                await job.RunOnSuccessAsync(scopedQueue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(scopedQueue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunOnSuccessAsync(scopedQueue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(scopedQueue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
             }).ConfigureAwait(false);
-            await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.Jobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
+            await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.ScheduledJobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             return new ScheduleRun(job.Name, tick, true, "");
         }
         finally
@@ -85,22 +85,22 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
 
             // A job that runs inside the push must see a stop. A stop does not interrupt any other push, which could still store the job.
             var runsInPush = connection.Driver is SyncQueueDriver;
-            dispatched = await queue.SendAsync(payload, connection, job.Options, runsInPush ? cancellationToken : CancellationToken.None, server, () =>
+            dispatched = await queue.ScheduledJobs.SendAsync(payload, connection, job.Options, server, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 releaseServer = !runsInPush;
                 pass.Settle();
-            }).ConfigureAwait(false);
+            }, runsInPush ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
             releaseServer = !dispatched;
             if (dispatched)
             {
-                await job.RunOnSuccessAsync(queue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await job.RunAfterAsync(queue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
-                await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.Jobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
+                await job.RunOnSuccessAsync(queue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Jobs.Services, queue.ScheduledJobs.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.ScheduledJobs.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             }
             return new ScheduleRun(job.Name, tick, dispatched, dispatched ? "" : "unique job pending");
         }
-        catch (Exception error) when (queue.LockRollsBack(connection, error))
+        catch (Exception error) when (queue.ScheduledJobs.LockRollsBack(connection, error))
         {
             releaseLocks = false;
             throw;

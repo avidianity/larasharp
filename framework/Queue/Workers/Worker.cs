@@ -1,7 +1,7 @@
-using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Events;
-using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -50,7 +50,7 @@ public sealed class Worker
     /// <returns>What happened to the job.</returns>
     public async Task<JobOutcome> RunNextAsync(CancellationToken cancellationToken)
     {
-        if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
+        if (!options.Force && await queue.Jobs.Services.IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
             return JobOutcome.None;
         cancellationToken.ThrowIfCancellationRequested();
         var reserved = await PopAsync().ConfigureAwait(false);
@@ -106,7 +106,7 @@ public sealed class Worker
     private async Task<JobOutcome> RunReservedAsync(Contracts.ReservedJob reserved)
     {
         var outcome = JobOutcome.None;
-        await queue.Runtime.RunJobAsync(queue, reserved.Payload, async (own, admission) =>
+        await queue.Runtime.RunJobAsync(reserved.Payload, async (own, admission) =>
         {
             outcome = await own.Runner.RunAsync(reserved, connection, options, admission, CancellationToken.None).ConfigureAwait(false);
         }, CancellationToken.None).ConfigureAwait(false);
@@ -139,7 +139,7 @@ public sealed class Worker
         var ran = false;
         try
         {
-            if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
+            if (!options.Force && await queue.Jobs.Services.IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
                 return new StepOutcome(JobOutcome.None, false, false, Maintenance: true);
             cancellationToken.ThrowIfCancellationRequested();
             var reserved = await PopAsync().ConfigureAwait(false);
@@ -194,39 +194,8 @@ public sealed class Worker
         }
     }
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exception reporting failures must not terminate the worker or scheduler loop.")]
-    public static async Task ReportSafelyAsync(
-        IServiceProvider? services,
-        IApplicationExceptionHandler? explicitHandler,
-        ILogger logger,
-        string source,
-        Exception exception,
-        CancellationToken cancellationToken)
-    {
-        var handler = explicitHandler ?? services?.GetService(typeof(IApplicationExceptionHandler)) as IApplicationExceptionHandler;
-        if (handler is null)
-            return;
-        try
-        {
-            await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception secondary) when (secondary is not OutOfMemoryException)
-        {
-            JobsLog.WorkerError(logger, source, secondary);
-        }
-    }
-
     private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
-        ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
-
-    /// <summary>Checks whether workers should pause for maintenance.</summary>
-    public static ValueTask<bool> IsInMaintenanceAsync(QueueManager queue, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(queue);
-        return queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) is IMaintenanceMode mode
-            ? mode.IsActiveAsync(cancellationToken)
-            : ValueTask.FromResult(false);
-    }
+        ExceptionReporting.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored, bool Maintenance = false);
 

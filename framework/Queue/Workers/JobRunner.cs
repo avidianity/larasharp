@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue.Contracts;
 using System.Diagnostics;
 
@@ -46,7 +47,7 @@ internal sealed class JobRunner
             QueueTelemetry.MarkError(activity, exception);
             onFailureHandled();
             var elapsed = Runtime.Time.GetElapsedTime(started);
-            await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
+            await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
             await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
             QueueMetrics.Failed(connection.Name, attempt.Queue, attempt.Job, elapsed);
             await completion.NotifyFailedAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
@@ -148,7 +149,7 @@ internal sealed class JobRunner
             {
                 QueueTelemetry.MarkError(activity, exception);
                 var elapsed = Runtime.Time.GetElapsedTime(started);
-                await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
+                await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
                 await completion.NotifyExceptionAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
                 return await RetryOrFailAsync(reserved, connection, job, options, exception, elapsed, cancellationToken)
                     .ConfigureAwait(false);
@@ -251,7 +252,7 @@ internal sealed class JobRunner
         }
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
         if (!alreadyReported)
-            await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
+            await ExceptionReporting.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
         QueueMetrics.Failed(connection.Name, payload.Queue, payload.Job, elapsed);
         await completion.NotifyFailedAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
         await completion.FinishFailureAsync(

@@ -1,7 +1,6 @@
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling.Contracts;
 
 namespace Larasharp.Framework.Scheduling;
@@ -154,8 +153,8 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
     private async Task<IReadOnlyList<ScheduleRun>> FailAsync(
         ScheduledJob[] jobs, ScheduleScope? scope, DateTimeOffset tick, Exception error, CancellationToken cancellationToken)
     {
-        var runtime = queue.Jobs;
-        await Worker.ReportSafelyAsync(runtime.Services, exceptions, runtime.Logger, "scheduler", error, cancellationToken).ConfigureAwait(false);
+        var runtime = queue.ScheduledJobs;
+        await ExceptionReporting.ReportSafelyAsync(queue.Jobs.Services, exceptions, runtime.Logger, "scheduler", error, cancellationToken).ConfigureAwait(false);
         foreach (var job in jobs)
             ScheduleLog.ScheduleFailed(runtime.Logger, scope is null ? job.Name : $"{job.Name} ({scope.Name})", tick, error);
         return [.. jobs.Select(job => new ScheduleRun(job.Name, tick, false, Scheduler.FailedReason) { Scope = scope?.Name })];

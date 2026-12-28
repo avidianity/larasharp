@@ -14,6 +14,11 @@ namespace Larasharp.Framework.Queue.Batches;
 /// <param name="time">The clock.</param>
 public sealed class DatabaseBatchStore(PackageSqlFiles files, IDatabaseManager databases, TimeProvider time) : IBatchStore
 {
+    private static readonly JsonSerializerOptions BatchJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
     internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
@@ -70,7 +75,7 @@ public sealed class DatabaseBatchStore(PackageSqlFiles files, IDatabaseManager d
 
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("batch_insert", cancellationToken, ("id", id), ("name", name), ("total", total),
-            ("options", JsonSerializer.Serialize(options, PayloadJson.Options)), ("now", time.GetUtcNow()));
+            ("options", JsonSerializer.Serialize(options, BatchJson)), ("now", time.GetUtcNow()));
 
     Task<JobBatch?> IBatchStore.AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
         AddJobsAsync(id, additionalJobs, cancellationToken);
@@ -111,8 +116,8 @@ public sealed class DatabaseBatchStore(PackageSqlFiles files, IDatabaseManager d
 
     private static JobBatch Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4),
-        JsonSerializer.Deserialize<Guid[]>(reader.GetString(5), PayloadJson.Options) ?? [],
-        JsonSerializer.Deserialize<BatchOptions>(reader.GetString(6), PayloadJson.Options) ?? new BatchOptions(),
+        JsonSerializer.Deserialize<Guid[]>(reader.GetString(5), BatchJson) ?? [],
+        JsonSerializer.Deserialize<BatchOptions>(reader.GetString(6), BatchJson) ?? new BatchOptions(),
         reader.Get<DateTimeOffset>(7),
         reader.GetNullable<DateTimeOffset>(8),
         reader.GetNullable<DateTimeOffset>(9));

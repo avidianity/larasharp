@@ -8,10 +8,12 @@ namespace Larasharp.Framework.Queue;
 public static class PayloadJson
 {
     /// <summary>Defines the JSON format shared by queue drivers.</summary>
-    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    static PayloadJson() => Options.MakeReadOnly(populateMissingResolver: true);
 
     /// <summary>Writes a job payload to JSON.</summary>
     public static string Write(JobPayload payload) => JsonSerializer.Serialize(payload, Options);

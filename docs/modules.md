@@ -42,11 +42,30 @@ Create a folder only when it contains code or resources.
 
 ## Writing a package
 
-Package authors use `Foundation.Isolation` to keep services and asynchronous work in their original scope.
-Use `Foundation.Drivers.DriverLifecycle` for shared driver initialization and disposal.
-A package can use `QueueManager.Jobs` or `JobContext.Jobs` for the current registry, services and isolation scope.
+Use `Larasharp.Framework.Foundation.Isolation` for asynchronous scope changes.
+Dispose the value returned by `IsolationFlow.Enter(scope)` to restore the previous scope, including after an exception.
+Use `Larasharp.Framework.Foundation.Drivers.DriverLifecycle` for shared driver initialization and disposal.
 Change settings in `WithConfig` with `settings.Change<T>` before service providers register.
+See [settings of a package](configuration.md#settings-of-a-package) for hosts built by hand.
 
+### Queued jobs
+
+Import `Larasharp.Framework.Queue` for `QueueManager`, `JobContext`, `JobRegistry` and `PayloadJson`.
+The `IPackageJobs` contract in `Larasharp.Framework.Queue.Contracts` is available through `QueueManager.Jobs` and `JobContext.Jobs`.
+It exposes dispatch, registered types, scoped services and dependency creation.
+Schedulers use `QueueManager.ScheduledJobs` for locks, keys and work in a fresh scope of that manager.
+
+Register job and nested payload types with `JobRegistry.Add` before workers read them.
+Use `JobRegistry.NameOf` and `JobRegistry.Serialize` for nested values and the registry's `Deserialize` to resolve only registered names.
+Keep stored type names stable while jobs can still run or retry.
+Drivers must round-trip the envelope with `PayloadJson.Write` and `PayloadJson.Read`.
+The web JSON settings write camel-case properties and omit nulls.
+Redis increments the first `"attempts"` field, so preserve its spelling and position before any nested data.
+
+### SQL resources
+
+Import `Larasharp.Framework.Database` for `PackageSql` and `PackageSqlFiles`.
+The provider constants below live in `Larasharp.Framework.Cache`, `Larasharp.Framework.Queue` and `Larasharp.Framework.Tenancy`, respectively.
 A driver or a separate package can supply SQL for another package.
 Embed each query as `<prefix>.<driver>.<name>.sql` and each migration as `<prefix>.<driver>.migrations.<number>_<name>.sql`.
 Register the results of `PackageSql.FindAll` as singletons before the host starts.
@@ -59,7 +78,14 @@ foreach (var files in PackageSql.FindAll(DatabaseQueueServiceProvider.Package, G
 ```
 
 The last registration for each package and driver supplies both queries and migrations.
-Include every query the package needs.
+The owner is the package that executes the queries, even when a different assembly embeds them.
+The winning registration supplies its own migration folder, next step and missing-table message.
+Earlier registrations do not fill gaps.
+
+A cache dialect supplies `schema`, `clear`, `adjust`, `forget`, `get`, `prune`, `release`, `replace` and `write`.
+Also embed `lock_adjust`, `lock_forget`, `lock_get`, `lock_prune`, `lock_release`, `lock_replace` and `lock_write` against `cache_locks`.
+The schema creates both tables and clearing cached entries must leave locks intact.
+See [migration history queries](database.md#migration-history-queries) for a database driver's own SQL.
 See [the external package test](../tests/PackageAuthor/ExamplePackage.cs) for a working driver.
 
 ## Application modules

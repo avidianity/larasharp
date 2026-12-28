@@ -3,10 +3,11 @@ using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Locks;
 
 namespace Larasharp.Framework.Queue.Workers;
 
-internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs
+internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs, IScheduledJobs
 {
     public JobRegistry Registry => setup.Registry;
 
@@ -50,26 +51,37 @@ internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs
     }
 
     public Task<bool> DispatchAsync(Job job, DispatchOptions options, CancellationToken cancellationToken) =>
-        (Queue ?? throw new InvalidOperationException("Dispatch requires a queue manager.")).DispatchAsync(job, options, cancellationToken);
+        Manager.DispatchAsync(job, options, cancellationToken);
 
-    internal QueueManager? Queue { get; set; }
+    internal QueueManager? Queue { get; init; }
+
+    private QueueManager Manager => Queue ?? throw new InvalidOperationException("Dispatch requires a queue manager.");
+
+    public JobPayload Package(Job job, QueueConnection connection, string? queue) => Manager.Package(job, connection, queue);
+
+    public Task<bool> SendAsync(JobPayload payload, QueueConnection connection, DispatchOptions options,
+        JobLock? onReject, Action onStart, CancellationToken cancellationToken) => Manager.SendAsync(payload, connection, options, cancellationToken, onReject, onStart);
+
+    public Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks) => Manager.UnlockAllAsync(cancellationToken, locks);
+
+    public bool LockRollsBack(QueueConnection connection, Exception exception) => Manager.LockRollsBack(connection, exception);
 
     internal Task? DeferredWork { get; private set; }
 
     internal void DeferDisposal(Task work) =>
         DeferredWork = DeferredWork is null ? work : Task.WhenAll(DeferredWork, work);
 
-    public Task RunAsync(QueueManager queue, Func<QueueManager, Task> action) =>
-        setup.RunInScope is null ? action(queue) : setup.RunInScope(action);
+    public Task RunAsync(Func<QueueManager, Task> action) =>
+        setup.RunInScope is null ? action(Manager) : setup.RunInScope(action);
 
     /// <summary>
     /// Runs one attempt of a stored job with the log context and in the isolation scope of its dispatch.
     /// The services of the attempt are created inside the isolation scope.
     /// </summary>
     public Task RunJobAsync(
-        QueueManager queue, JobPayload payload, Func<QueueManager, JobAdmission, Task> attempt, CancellationToken cancellationToken) =>
+        JobPayload payload, Func<QueueManager, JobAdmission, Task> attempt, CancellationToken cancellationToken) =>
         RunWithContextAsync(payload.Context, () => setup.JobIsolation.RunAsync(
-            payload.Isolation, admission => RunAsync(queue, scoped => attempt(scoped, admission)), cancellationToken));
+            payload.Isolation, admission => RunAsync(scoped => attempt(scoped, admission)), cancellationToken));
 
     /// <summary>Changes stored jobs of an isolation scope. The result is the refusal of the scope, or null when the change ran.</summary>
     public Task<Exception?> TryChangeAsync(JobPayload payload, Func<Task> change, CancellationToken cancellationToken) =>

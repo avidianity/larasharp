@@ -45,6 +45,9 @@ public sealed class QueueManager
     /// <summary>Gets the services available to packages that dispatch jobs.</summary>
     public Contracts.IPackageJobs Jobs => Runtime;
 
+    /// <summary>Gets scheduling operations bound to this manager.</summary>
+    public IScheduledJobs ScheduledJobs => Runtime;
+
     internal JobRuntime Runtime { get; }
 
     internal JobRunner Runner { get; }
@@ -207,7 +210,7 @@ public sealed class QueueManager
         Runtime.Atomics.GetAsync(Runtime.ForInstance(RestartKey), cancellationToken);
 
     /// <summary>Builds a payload for a package job before dispatch.</summary>
-    public JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false)
+    internal JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(job);
@@ -221,7 +224,7 @@ public sealed class QueueManager
     /// Sends a job now or after the commit. <paramref name="onStart"/> runs directly before the job can be stored or can run,
     /// and stops the dispatch when it throws.
     /// </summary>
-    public async Task<bool> SendAsync(
+    internal async Task<bool> SendAsync(
         JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,
         JobLock? onReject = null, Action? onStart = null)
     {
@@ -313,7 +316,7 @@ public sealed class QueueManager
     }
 
     /// <summary>Releases all supplied job locks before reporting errors.</summary>
-    public async Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks)
+    internal async Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks)
     {
         ArgumentNullException.ThrowIfNull(locks);
         List<Exception>? errors = null;
@@ -337,7 +340,7 @@ public sealed class QueueManager
     }
 
     /// <summary>Checks whether a failed dispatch rolls back its lock.</summary>
-    public bool LockRollsBack(QueueConnection connection, Exception error)
+    internal bool LockRollsBack(QueueConnection connection, Exception error)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return LockRollsBackOverride?.Invoke(connection, error)
@@ -354,7 +357,7 @@ public sealed class QueueManager
             var failureHandled = false;
             try
             {
-                await Runtime.RunJobAsync(this, current, async (own, admission) =>
+                await Runtime.RunJobAsync(current, async (own, admission) =>
                 {
                     onStart?.Invoke();
                     onStart = null;

@@ -10,7 +10,7 @@ namespace Larasharp.Framework.Scheduling;
 internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
 {
     public async Task<JobLock?> ClaimOverlapAsync(ScheduledJob job, SchedulePass pass, string owner, TimeSpan expiry) =>
-        await ClaimForPassAsync(new JobLock(queue.Jobs.Isolate(OverlapKey(job)), owner, expiry), job, pass).ConfigureAwait(false);
+        await ClaimForPassAsync(new JobLock(queue.ScheduledJobs.Isolate(OverlapKey(job)), owner, expiry), job, pass).ConfigureAwait(false);
 
     /// <summary>
     /// Claims one tick of a task, so no other scheduler runs it.
@@ -19,9 +19,9 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
     /// </summary>
     public async Task<TickClaim> ClaimTickAsync(ScheduledJob job, SchedulePass pass, string owner)
     {
-        if (pass.HasClaim || (!job.OneServer && (pass.Trigger == ScheduleTrigger.Manual || !queue.Jobs.HasInstance)))
+        if (pass.HasClaim || (!job.OneServer && (pass.Trigger == ScheduleTrigger.Manual || !queue.ScheduledJobs.HasInstance)))
             return new TickClaim(Granted: true, Lock: null);
-        var claimed = await ClaimForPassAsync(new JobLock(queue.Jobs.Isolate(TickKey(job, pass.Tick)), owner, Lifetime(job)), job, pass).ConfigureAwait(false);
+        var claimed = await ClaimForPassAsync(new JobLock(queue.ScheduledJobs.Isolate(TickKey(job, pass.Tick)), owner, Lifetime(job)), job, pass).ConfigureAwait(false);
         return new TickClaim(claimed is not null, claimed);
     }
 
@@ -41,7 +41,7 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
         }
         catch
         {
-            await queue.UnlockAllAsync(CancellationToken.None, claim).ConfigureAwait(false);
+            await queue.ScheduledJobs.UnlockAllAsync(CancellationToken.None, claim).ConfigureAwait(false);
             throw;
         }
     }
@@ -64,18 +64,18 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
         var isSubMinute = job.RepeatSeconds is not null;
         var stamp = tick.ToString(isSubMinute ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
         var name = job.OneServer ? job.Name : TaskKey(job);
-        return $"schedule:{(job.OneServer || job.IsPerScope ? name : queue.Jobs.ForInstance(name))}:{stamp}";
+        return $"schedule:{(job.OneServer || job.IsPerScope ? name : queue.ScheduledJobs.ForInstance(name))}:{stamp}";
     }
 
     public Task ReleaseAsync(JobLock? overlap, JobLock? server) =>
-        queue.UnlockAllAsync(CancellationToken.None, overlap, server);
+        queue.ScheduledJobs.UnlockAllAsync(CancellationToken.None, overlap, server);
 
     public async Task ClearOverlapAsync(ScheduledJob job, ScopedTasks scoped, CancellationToken cancellationToken)
     {
         var key = OverlapKey(job);
-        IReadOnlyList<string> keys = job.IsPerScope ? await scoped.KeysAsync(key, cancellationToken).ConfigureAwait(false) : [queue.Jobs.Isolate(key)];
+        IReadOnlyList<string> keys = job.IsPerScope ? await scoped.KeysAsync(key, cancellationToken).ConfigureAwait(false) : [queue.ScheduledJobs.Isolate(key)];
         foreach (var stored in keys)
-            await queue.Jobs.Atomics.ForgetAsync(stored, cancellationToken).ConfigureAwait(false);
+            await queue.ScheduledJobs.Atomics.ForgetAsync(stored, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -85,7 +85,7 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
     private string OverlapKey(ScheduledJob job)
     {
         var key = $"schedule-overlap:{job.Name}";
-        return job.IsPerScope || job.OneServer ? key : queue.Jobs.ForInstance(key);
+        return job.IsPerScope || job.OneServer ? key : queue.ScheduledJobs.ForInstance(key);
     }
 
     /// <summary>A claim outlives the longest catch-up of a slow scheduler.</summary>
@@ -113,5 +113,5 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
 
     /// <summary>A stop does not interrupt a claim, because the store could then keep a claim that nobody knows of.</summary>
     private async Task<JobLock?> ClaimAsync(JobLock claimed) =>
-        await queue.Jobs.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, CancellationToken.None).ConfigureAwait(false) ? claimed : null;
+        await queue.ScheduledJobs.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, CancellationToken.None).ConfigureAwait(false) ? claimed : null;
 }

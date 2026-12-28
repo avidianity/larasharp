@@ -12,7 +12,7 @@ internal static class ScheduleObservability
     {
         try
         {
-            return await queue.Jobs.Atomics.GetAsync(queue.Jobs.ForInstance(InterruptKey), cancellationToken).ConfigureAwait(false);
+            return await queue.ScheduledJobs.Atomics.GetAsync(queue.ScheduledJobs.ForInstance(InterruptKey), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -20,7 +20,7 @@ internal static class ScheduleObservability
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            ScheduleLog.ScheduleFailed(queue.Jobs.Logger, InterruptKey, queue.Jobs.Time.GetUtcNow(), error);
+            ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, InterruptKey, queue.ScheduledJobs.Time.GetUtcNow(), error);
             return null;
         }
     }
@@ -122,7 +122,7 @@ internal static class ScheduleObservability
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                ScheduleLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, error);
+                ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, job.Name, tick, error);
             }
         }
     }

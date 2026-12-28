@@ -216,8 +216,8 @@ public sealed class EventDispatcher : IEventDispatcher
 
     /// <summary>Delivers after the commit in the isolation scope of the dispatch. A dispatch whose services ended by then gets new ones.</summary>
     private void AfterCommit(ITransactionContext transaction, Func<EventDispatcher, CancellationToken, Task> deliver) =>
-        transaction.AfterCommit(queue.Jobs.KeepIsolation(token => scope is { Ended: true }
-            ? queue.Jobs.RunAsync(queue, live => deliver(live.Jobs.Services!.GetRequiredService<EventDispatcher>(), token))
+        transaction.AfterCommit(queue.ScheduledJobs.KeepIsolation(token => scope is { Ended: true }
+            ? queue.ScheduledJobs.RunAsync(live => deliver(live.Jobs.Services!.GetRequiredService<EventDispatcher>(), token))
             : deliver(this, token)));
 
     private Task EnqueueAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
@@ -236,7 +236,7 @@ public sealed class EventDispatcher : IEventDispatcher
             dynamicQueue = ListenerTypes.ViaQueue(listener, entry.Event, value);
             dynamicDelay = ListenerTypes.Delay(listener, entry.Event, value);
             backoff = ListenerTypes.Backoff(listener, entry.Event);
-            retryUntil = ListenerTypes.RetryUntil(listener, entry.Event, value, queue.Jobs.Time.GetUtcNow());
+            retryUntil = ListenerTypes.RetryUntil(listener, entry.Event, value, queue.ScheduledJobs.Time.GetUtcNow());
         }
 
         if (dynamicDelay < TimeSpan.Zero)
