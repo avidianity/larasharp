@@ -365,6 +365,8 @@ dotnet run --project app -- migrate
 
 Include the jobs migration for SQLite even with the sync queue.
 Do not depend on PostgreSQL cache traffic to create tables.
+SQLite cache reads, health checks and pruning no longer create storage.
+Allow the first writer to create the cache file and tables.
 Check `DB_PORT` and `DB_SSLMODE` before deploying.
 SQLite applies `DB_BUSY_TIMEOUT` from the first statement.
 Review stored GUID casing and date and time text against [SQLite bindings](database.md).
@@ -461,6 +463,9 @@ Read `BroadcastRecord.PlainPayload` in tests.
 
 Use `about` to detect invalid settings and unregistered drivers.
 Handle an unknown maintenance state when the store cannot be read.
+If you override `IMaintenanceMode`, `about`, `down` and `up` now use your registration even with `MAINTENANCE_DRIVER=file`.
+Make the implementation available during registration.
+Only cache-backed `down` and `up` start the host.
 Use `config:show` for masked diagnostics even when application settings are invalid.
 
 Treat unexpected command failures as exit code 1.

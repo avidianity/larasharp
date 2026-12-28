@@ -27,7 +27,7 @@ internal static class SqliteServer
     /// SQLite has one writer at a time, so a write beside an open transaction needs a file of its own. It lies beside the central file and has
     /// the purpose in its name, such as <c>app.cache.sqlite</c>.
     /// </summary>
-    /// <remarks>The first connection creates the file, because <c>migrate</c> knows only the central one.</remarks>
+    /// <remarks>The first write connection creates the file, because <c>migrate</c> knows only the central one.</remarks>
     internal static SqliteConnectionOptions OutsideTransactions(SqliteConnectionOptions options, string purpose)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(purpose);

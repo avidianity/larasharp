@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Cache.Drivers;
 
 public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealthCheck, ISingleServerOnly
 {
-    private readonly EmbeddedSql sql = files.Separate(DatabaseCacheServiceProvider.Package, "cache");
+    private readonly SeparateSql database = files.SeparateAccess(DatabaseCacheServiceProvider.Package, "cache");
     private volatile bool ready;
 
     public StoreReach Reach => files.CentralReach;
@@ -22,12 +22,22 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        var problem = await InspectAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (database.Storage is { } storage)
+        {
+            if (storage.WriteProblem is { } reason)
+                return HealthCheckResult.Unhealthy(reason);
+            if (storage.Exists)
+                await ExecuteAsync(new CacheOperation("data:health", "probe", CacheVerb.Get), cancellationToken).ConfigureAwait(false);
+            return HealthCheckResult.Healthy();
+        }
+        var problem = await CheckSchemaAsync(cancellationToken).ConfigureAwait(false);
         return problem is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(SchemaError(problem).Message);
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)
             throw SchemaError(problem);
     }
@@ -36,11 +46,11 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         SettingsError.Of("The table", problem);
 
     private Task<string?> ProblemAsync(CancellationToken token) =>
-        ready ? Task.FromResult<string?>(null) : InspectAsync(token);
+        ready ? Task.FromResult<string?>(null) : CheckSchemaAsync(token);
 
-    private async Task<string?> InspectAsync(CancellationToken token)
+    private async Task<string?> CheckSchemaAsync(CancellationToken token)
     {
-        var rows = await sql.ListAsync("schema", static row => row.IsDBNull(0) ? null : row.GetString(0), token).ConfigureAwait(false);
+        var rows = await database.Write.ListAsync("schema", static row => row.IsDBNull(0) ? null : row.GetString(0), token).ConfigureAwait(false);
         var problem = rows.FirstOrDefault(static value => value is not null);
         ready = problem is null;
         return problem;
@@ -48,32 +58,52 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public async Task<int> PruneAsync(CancellationToken cancellationToken = default)
     {
-        await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        var data = await sql.ExecuteAsync("prune", cancellationToken).ConfigureAwait(false);
-        return data + await sql.ExecuteAsync("lock_prune", cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (database.Storage is null)
+            await InitializeAsync(cancellationToken).ConfigureAwait(false);
+        else if (!database.Storage.Exists)
+            return 0;
+        return await PruneTableAsync("prune", cancellationToken).ConfigureAwait(false)
+            + await PruneTableAsync("lock_prune", cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<int> PruneTableAsync(string query, CancellationToken token)
+    {
+        try
+        {
+            return await database.UpdateExisting.ExecuteAsync(query, token).ConfigureAwait(false);
+        }
+        catch (DbException error) when (database.Storage?.IsMissingTable(error) == true)
+        {
+            return 0;
+        }
+    }
+
+    private static bool CanInsert(CacheOperation operation) =>
+        operation is { Verb: CacheVerb.Put or CacheVerb.Add or CacheVerb.Increment, Lifetime: not null };
 
     public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
         operation.Validate();
-        if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (database.Storage is { } storage && !CanInsert(operation))
+        {
+            if (!storage.Exists)
+                return null;
+        }
+        else if (await ProblemAsync(cancellationToken).ConfigureAwait(false) is { } problem)
         {
             if (operation.Verb == CacheVerb.Get)
                 return null;
             throw SchemaError(problem);
-        }
-        if (operation.Verb == CacheVerb.Clear)
-        {
-            await sql.ExecuteAsync("clear", cancellationToken, ("scope", operation.Scope)).ConfigureAwait(false);
-            return null;
         }
         return await RunAsync(operation, cancellationToken).ConfigureAwait(false);
     }
 
     private static string Query(CacheOperation operation)
     {
-        var prefix = operation.Scope.StartsWith("locks:", StringComparison.Ordinal) ? "lock_" : "";
+        var prefix = operation.IsLock ? "lock_" : "";
         var query = operation.Verb switch
         {
             CacheVerb.Increment when operation.Lifetime is null => "adjust",
@@ -87,7 +117,16 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
     {
         try
         {
+            if (operation.Verb == CacheVerb.Clear)
+            {
+                await database.UpdateExisting.ExecuteAsync("clear", cancellationToken, ("scope", operation.Scope)).ConfigureAwait(false);
+                return null;
+            }
             return await WriteOrReadAsync(operation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException error) when (!CanInsert(operation) && database.Storage?.IsMissingTable(error) == true)
+        {
+            return null;
         }
         catch (DbException error) when (operation.Verb == CacheVerb.Increment &&
             (error.SqlState is "22P02" or "23502" || error.Message.Contains("NOT NULL constraint failed", StringComparison.OrdinalIgnoreCase)))
@@ -128,8 +167,11 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
             _ => false,
         };
 
+    private EmbeddedSql SqlFor(CacheOperation operation) =>
+        operation.Verb == CacheVerb.Get ? database.Read : CanInsert(operation) ? database.Write : database.UpdateExisting;
+
     private Task<CacheEntry?> ExecuteQueryAsync(string query, CacheOperation operation, CancellationToken cancellationToken) =>
-        sql.FirstAsync(query,
+        SqlFor(operation).FirstAsync(query,
             static row => new CacheEntry(row.GetString(0), TimeSpan.FromMilliseconds(row.GetInt64(1))),
             cancellationToken, ("scope", operation.Scope), ("key", operation.Key), ("value", operation.Value),
             ("ttl", (long)operation.Lifetime.GetValueOrDefault().TotalMilliseconds),

@@ -126,6 +126,8 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
 - Batches: `Microsoft.Data.Sqlite` does not implement `DbBatch`, so `ExecuteBatchAsync` and multi-query `QueryMultipleAsync` fall back to sequential execution on the same connection and transaction.
 - The database cache uses PostgreSQL or SQLite.
   SQLite keeps cache entries and locks in a separate file such as `app.cache.sqlite`, so cache writes survive application rollbacks.
+  The first write creates the file and tables.
+  Reads treat a missing file or table as an empty cache.
 - SQLite supports database queues, failed jobs, batches and locks on one machine.
   Run the jobs migration even for the synchronous queue because the lock store uses `job_atomics`.
   PostgreSQL HTTP stores still require PostgreSQL.

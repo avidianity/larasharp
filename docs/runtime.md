@@ -25,7 +25,7 @@ The loader takes each value of the file as it is written, and does not expand va
 - `about [--only=environment,drivers] [--json]` prints application name, environment, drivers, and maintenance state.
   It fails on a wrong setting with the same error as the server, but boots no provider and starts no worker.
   It opens no connection, except with `MAINTENANCE_DRIVER=cache`: then it reads the maintenance state from the cache store.
-  A missing PostgreSQL cache table reports `maintenance: up` without creating a schema or table.
+  A missing PostgreSQL cache table, SQLite cache file or SQLite cache table reports `maintenance: up` without creating storage.
   A store that fails, or does not answer within 5 seconds, gives `maintenance: unknown`, and the reason goes to standard error.
   The exit code stays `0`.
   A running server treats such a failure differently: it keeps the last known state, or serves requests when it knows none.
@@ -33,6 +33,7 @@ The loader takes each value of the file as it is written, and does not expand va
 - `config:show [key]` identifies the selected file, lists parsed settings (optionally filtered by section or prefix) and masks secrets.
 - `env:encrypt` and `env:decrypt` encrypt and restore `.env` files with authenticated AES-256-GCM; see [configuration](configuration.md).
 - `down` and `up` toggle maintenance mode (backed by `MAINTENANCE_DRIVER=file` or `cache`) with optional secret bypass, `Retry-After`, and path exclusions.
+  Both commands resolve `IMaintenanceMode` and start the host only for `CacheMaintenanceMode`.
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.
   An array cache lives only in its own process.
@@ -58,7 +59,9 @@ Both notification transports forward email through the [selected mailer](mail.md
 
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
 Publish and run the database cache migration before selecting PostgreSQL.
-SQLite creates its own cache file on first use.
+SQLite creates its cache file and tables on the first write.
+Reads, pruning and health checks leave missing storage untouched.
+A missing file is healthy when the database directory is writable.
 Supply a StackExchange.Redis configuration string in `REDIS_CONNECTION` for Redis.
 Set `FILESYSTEM_DISK` to `local`, `array` or `azure`.
 Local files live under `storage/app`.

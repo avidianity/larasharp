@@ -190,7 +190,7 @@ A cache dialect supplies `schema`, `clear`, `adjust`, `forget`, `get`, `prune`, 
 Also embed `lock_adjust`, `lock_forget`, `lock_get`, `lock_prune`, `lock_release`, `lock_replace` and `lock_write` against `cache_locks`.
 PostgreSQL migrations create both tables.
 The PostgreSQL `schema` query checks that each table exists and the login can select, insert, update and delete rows.
-SQLite creates missing tables and indexes during the `schema` check.
+SQLite runs `schema` on the first write or an explicit `DatabaseCache.InitializeAsync` call to create missing tables and indexes.
 Each result row contains one nullable text column.
 A null means success, and a non-null value explains the problem.
 Clearing cached entries must leave locks intact.

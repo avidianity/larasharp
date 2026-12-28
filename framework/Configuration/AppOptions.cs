@@ -6,7 +6,8 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
 {
     public bool Debug { get; init; }
     public bool MultiServer { get; init; }
-    public string MaintenanceDriver { get; init; } = "file";
+    internal const string DefaultMaintenanceDriver = "file";
+    public string MaintenanceDriver { get; init; } = DefaultMaintenanceDriver;
     public Uri? Url { get; init; }
     public string Timezone { get; init; } = "UTC";
     public string Locale { get; init; } = "en";
@@ -48,7 +49,7 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
         {
             Debug = env.Bool("APP_DEBUG", false),
             MultiServer = env.Bool("APP_MULTI_SERVER", false),
-            MaintenanceDriver = env.String("MAINTENANCE_DRIVER", "file"),
+            MaintenanceDriver = env.String("MAINTENANCE_DRIVER", DefaultMaintenanceDriver),
             Url = url,
             Timezone = timezone,
             Locale = env.String("APP_LOCALE", "en"),
@@ -65,11 +66,11 @@ public sealed record AppOptions(string Name, string Environment) : ISettings<App
             throw SettingsError.Missing("APP_ENV");
         if (Environment is not ("local" or "testing" or "staging" or "production"))
             throw SettingsError.Invalid("APP_ENV");
-        if (!IsMaintenanceDriver(MaintenanceDriver))
+        if (services.GetService<DriverCatalog>() is not null)
+            services.CheckDriver<IMaintenanceMode>("MAINTENANCE_DRIVER", MaintenanceDriver);
+        else if (!ConfigurationServiceProvider.StandaloneModes.Contains(MaintenanceDriver, StringComparer.Ordinal))
             throw SettingsError.Invalid("MAINTENANCE_DRIVER");
     }
-
-    internal static bool IsMaintenanceDriver(string name) => name is "file" or "cache";
 
     private static Uri? ReadUrl(Env env)
     {

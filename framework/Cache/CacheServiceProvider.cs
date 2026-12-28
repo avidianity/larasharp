@@ -38,11 +38,10 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
         services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();
         services.AddScoped(provider => provider.GetRequiredService<CacheManager>().Store());
-        services.TryAddSingleton<IMaintenanceMode>(provider =>
+        ConfigurationServiceProvider.AddMaintenanceMode(services);
+        services.TryAddKeyedSingleton<IMaintenanceMode>("cache", (provider, _) =>
         {
             var options = provider.RequireStore();
-            if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
-                return new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory);
             var clock = provider.GetRequiredService<Clock>();
             return new CacheMaintenanceMode(
                 DefaultDriver(provider),

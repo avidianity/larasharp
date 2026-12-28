@@ -15,7 +15,7 @@ using Xunit;
 namespace Larasharp.Tests.Unit.Bootstrap;
 
 /// <summary>The command describes the application. It must not start it, and it must not show a secret.</summary>
-public sealed class AboutCommandTests : IDisposable
+public sealed partial class AboutCommandTests : IDisposable
 {
     private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("about ");
 

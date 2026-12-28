@@ -6,6 +6,15 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed class ConfigurationServiceProvider(SettingsStore options) : IServiceProviderModule
 {
+    internal static IReadOnlyList<string> StandaloneModes { get; } = StandaloneNames();
+
+    private static IReadOnlyList<string> StandaloneNames()
+    {
+        var services = new ServiceCollection();
+        AddMaintenanceMode(services);
+        return services.DriverNames<IMaintenanceMode>();
+    }
+
     public void Register(IServiceCollection services)
     {
         var catalog = new DriverCatalog(services);
@@ -17,15 +26,18 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
         services.TryAddSingleton(catalog);
         services.AddSettings<AppOptions>();
         services.AddDriverSetting<IMaintenanceMode>("MAINTENANCE_DRIVER");
-        services.AddDriverName<IMaintenanceMode>("file");
-        services.AddDriverName<IMaintenanceMode>("cache");
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
-        if (string.Equals(options.Get<AppOptions>().MaintenanceDriver, "file", StringComparison.Ordinal))
-        {
-            services.TryAddSingleton<IMaintenanceMode>(provider =>
-                new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
-        }
+        AddMaintenanceMode(services);
+    }
+
+    /// <summary>Resolves the configured driver unless the application supplies its own maintenance mode.</summary>
+    public static void AddMaintenanceMode(IServiceCollection services)
+    {
+        services.TryAddKeyedSingleton<IMaintenanceMode>(AppOptions.DefaultMaintenanceDriver, static (provider, _) =>
+            new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
+        services.TryAddSingleton<IMaintenanceMode>(static provider =>
+            provider.GetRequiredKeyedService<IMaintenanceMode>(provider.RequireStore().Get<AppOptions>().MaintenanceDriver));
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)

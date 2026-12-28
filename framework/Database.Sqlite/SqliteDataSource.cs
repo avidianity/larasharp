@@ -7,7 +7,7 @@ using System.Text;
 namespace Larasharp.Framework.Database;
 
 /// <summary>Pooled <see cref="DbDataSource"/> for SQLite file and isolated in-memory databases.</summary>
-public sealed class SqliteDataSource : DbDataSource
+public sealed partial class SqliteDataSource : DbDataSource
 {
     private readonly SqliteConnectionSettings settings;
     private readonly Lock journalGate = new();

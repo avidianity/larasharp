@@ -66,14 +66,12 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         var drivers = Drivers(options, guard, database, display, telemetry);
         if (!readsState)
             return (Unknown, drivers);
-        if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
-            return (StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false)), drivers);
-        return (await ReadSharedStateAsync(host.Services, options.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), drivers);
+        return (await ReadStateAsync(host.Services, options.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), drivers);
     }
 
     /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure of the store means that the state is unknown.")]
-    private static async Task<string> ReadSharedStateAsync(IServiceProvider services, string store, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<string> ReadStateAsync(IServiceProvider services, string store, TextWriter error, CancellationToken cancellationToken)
     {
         string reason;
         try
