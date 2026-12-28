@@ -68,8 +68,8 @@ internal static class ProjectScaffolder
         await WriteProtectedFileAsync(targetDirectory, ".env", CustomizeEnv(envExample, ns, options, generateKey: true)).ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, $"{ns}.slnx", ProjectTemplates.Solution(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "Directory.Build.props", ProjectTemplates.BuildProps() + "\n").ConfigureAwait(false);
-        await WriteFileAsync(targetDirectory, "Directory.Packages.props", ProjectTemplates.PackagesProps(options.FrameworkVersion) + "\n").ConfigureAwait(false);
-        await WriteFileAsync(targetDirectory, $"app/{ns}.App.csproj", ProjectTemplates.AppProject(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "Directory.Packages.props", ProjectTemplates.PackagesProps(options.FrameworkVersion, options.Database) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, $"app/{ns}.App.csproj", ProjectTemplates.AppProject(ns, options.Database) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, $"tests/{ns}.Tests.csproj", ProjectTemplates.TestsProject(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Support/Http/TestApi.cs", ProjectTemplates.TestApiHelper(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Feature/StarterTests.cs", ProjectTemplates.StarterTests(ns) + "\n").ConfigureAwait(false);

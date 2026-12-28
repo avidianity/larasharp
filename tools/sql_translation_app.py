@@ -180,6 +180,7 @@ def _run_queries(app_dir, env, settings):
 
 def verify_translated_application(app_dir, version, env):
     """Run the translator on a new table and compare three queries on both databases."""
+    run(["dotnet", "add", "app", "package", "Larasharp.Database.Sqlite", "--version", version], cwd=app_dir, env=env)
     migrations = _write_application(app_dir, version)
     _translate(app_dir, env, migrations)
     run(["dotnet", "build", "tests"], cwd=app_dir, env=env)

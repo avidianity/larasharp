@@ -6,6 +6,19 @@ namespace Larasharp.Tests.Unit.Installer;
 
 public sealed class InstallerValidationTests
 {
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgres")]
+    [InlineData("none")]
+    public void ApplicationInstallsOnlyItsDatabase(string database)
+    {
+        var project = ProjectTemplates.AppProject("Example", database);
+        Assert.Equal(database == "sqlite", project.Contains("Larasharp.Database.Sqlite", StringComparison.Ordinal));
+        Assert.Equal(database == "postgres", project.Contains("Larasharp.Database.Postgres", StringComparison.Ordinal));
+        Assert.Contains("Larasharp.Authentication.Jwt", project, StringComparison.Ordinal);
+        Assert.Contains("Larasharp.Hashing.Bcrypt", project, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NormalizesValidProjectNamesToPascalCase()
     {
@@ -148,7 +161,7 @@ public sealed class InstallerValidationTests
     [Fact]
     public void TemplatesEscapeXmlAndUseNet11TestRunCommand()
     {
-        var packages = ProjectTemplates.PackagesProps("1.0.0-a&b");
+        var packages = ProjectTemplates.PackagesProps("1.0.0-a&b", "postgres");
         Assert.Contains("Version=\"1.0.0-a&amp;b\"", packages, StringComparison.Ordinal);
 
         var nuget = ProjectTemplates.NuGetConfig("https://example.test/feed?a=1&b=2");

@@ -11,6 +11,7 @@ import zipfile
 
 from process import require, run
 from sql_translation_app import verify_translated_application
+from verify_starter_drivers import verify_starters
 from verify_guide import require_not_installed, verify_cells_guide, verify_first_cells_guide, verify_tenancy_guide
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,13 +115,13 @@ class Installer:
         self._binary = scratch / "tools" / ("larasharp.exe" if os.name == "nt" else "larasharp")
         run([str(self._binary), "--version"], cwd=scratch, env=self.env)
 
-    def create(self, name, folder):
+    def create(self, name, folder, *options):
         """Create a new application in the folder, and return its path."""
         run([
             str(self._binary), "new", name,
             "--source", str(self._feed),
             "--framework-version", self.version,
-            "--no-interaction",
+            "--no-interaction", *options,
         ], cwd=folder, env=self.env)
         return folder / name
 
@@ -146,6 +147,7 @@ def run_installer_e2e(feed, version, scratch):
     workspace.mkdir()
     installer = Installer(feed, version, scratch)
     env = installer.env
+    verify_starters(installer, scratch)
 
     app_dir = installer.create("DemoApp", workspace)
     guide = scratch / "guide"

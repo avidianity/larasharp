@@ -17,6 +17,8 @@ public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<PusherBroadcastSettings>();
+        if (!services.Any(static service => service.ServiceType == typeof(IBroadcastEncrypter)))
+            new EncryptionBroadcastingServiceProvider().Register(services);
 
         services.TryAddKeyedSingleton<SocketsHttpHandler>(ClientKey, static (_, _) => new()
         {

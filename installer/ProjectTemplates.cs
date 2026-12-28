@@ -25,7 +25,26 @@ internal static class ProjectTemplates
         </Project>
         """;
 
-    public static string PackagesProps(string frameworkVersion)
+    private static IEnumerable<string> Packages(string database)
+    {
+        yield return "Larasharp.Framework";
+        yield return "Larasharp.Authentication.Jwt";
+        yield return "Larasharp.Hashing.Bcrypt";
+        yield return "Larasharp.Hashing.Argon2";
+        yield return "Larasharp.Broadcasting.Pusher";
+        yield return "Larasharp.Broadcasting.Redis";
+        yield return "Larasharp.Filesystem.Azure";
+        yield return "Larasharp.Telemetry";
+        yield return "Larasharp.Cache.Redis";
+        yield return "Larasharp.Queue.Redis";
+        if (database == "none")
+            yield break;
+        yield return database == "sqlite" ? "Larasharp.Database.Sqlite" : "Larasharp.Database.Postgres";
+        yield return "Larasharp.Cache.Database";
+        yield return "Larasharp.Queue.Database";
+    }
+
+    public static string PackagesProps(string frameworkVersion, string database)
     {
         var escaped = System.Security.SecurityElement.Escape(frameworkVersion);
         return $"""
@@ -34,7 +53,7 @@ internal static class ProjectTemplates
             <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
           </PropertyGroup>
           <ItemGroup>
-            <PackageVersion Include="Larasharp.Framework" Version="{escaped}" />
+            {string.Join("\n    ", Packages(database).Select(package => $"<PackageVersion Include=\"{package}\" Version=\"{escaped}\" />"))}
             <PackageVersion Include="Larasharp.Testing" Version="{escaped}" />
             <PackageVersion Include="xunit.v3" Version="4.0.4" />
           </ItemGroup>
@@ -42,7 +61,7 @@ internal static class ProjectTemplates
         """;
     }
 
-    public static string AppProject(string name) =>
+    public static string AppProject(string name, string database) =>
         $"""
         <Project Sdk="Microsoft.NET.Sdk.Web">
           <PropertyGroup>
@@ -56,7 +75,7 @@ internal static class ProjectTemplates
             <Compile Include="../database/seeders/**/*.cs" Link="Database/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../database/tenant/seeders/**/*.cs" Link="Database/Tenant/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <InternalsVisibleTo Include="{name}.Tests" />
-            <PackageReference Include="Larasharp.Framework" />
+            {string.Join("\n    ", Packages(database).Select(static package => $"<PackageReference Include=\"{package}\" />"))}
             <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
