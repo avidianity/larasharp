@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Testing;
 
 /// <summary>A driver and batch store that records pushed jobs, chains, and batches, like Laravel's <c>Queue::fake()</c>.</summary>
-public sealed class QueueFake : NullQueueDriver, IBatchStore
+public sealed class QueueFake : NullQueueDriver, IBatchStore, IQueueDriverSelector
 {
     private readonly QueueFakeRecorder recorder;
     private readonly FakeBatchStore batchStore = new();
@@ -80,6 +80,8 @@ public sealed class QueueFake : NullQueueDriver, IBatchStore
 
     /// <summary>Gets the scheduled availability time for a pushed payload.</summary>
     public DateTimeOffset AvailableAt(Guid payloadId) => recorder.AvailableAt(payloadId);
+
+    IQueueDriver IQueueDriverSelector.ForDispatch(JobPayload payload) => recorder.ForDispatch(payload, this);
 
     /// <inheritdoc />
     public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>

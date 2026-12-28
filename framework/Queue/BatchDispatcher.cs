@@ -30,7 +30,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
         if (QueueManager.IsNullDriver(connection.Driver))
             return id;
         var store = queue.Runtime.Batches ?? throw new InvalidOperationException("Batches need a batch store.");
-        await PublishBatchAsync(store, connection, options, PublishAsync, cancellationToken).ConfigureAwait(false);
+        await PublishBatchAsync(store, connection, payloads, options, PublishAsync, cancellationToken).ConfigureAwait(false);
         return id;
 
         async Task PublishAsync(DispatchOptions dispatch, CancellationToken token)
@@ -59,7 +59,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
         if (QueueManager.IsNullDriver(connection.Driver))
             return existing;
         JobBatch? updated = null;
-        await PublishBatchAsync(store, connection, dispatchOptions, PublishAddedAsync, cancellationToken).ConfigureAwait(false);
+        await PublishBatchAsync(store, connection, payloads, dispatchOptions, PublishAddedAsync, cancellationToken).ConfigureAwait(false);
         return updated;
 
         async Task PublishAddedAsync(DispatchOptions dispatch, CancellationToken token)
@@ -114,9 +114,13 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             throw new AggregateException(failures);
     }
 
-    private Task PublishBatchAsync(IBatchStore store, QueueConnection connection, DispatchOptions options,
+    private Task PublishBatchAsync(IBatchStore store, QueueConnection connection, JobPayload[] payloads, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
+        // A mixed batch must reach the transactional driver before commit. Each push still chooses its own driver.
+        if (AmbientTransaction.Current is not null && connection.Driver is IQueueDriverSelector selector
+            && payloads.Select(selector.ForDispatch).FirstOrDefault(driver => driver != connection.Driver) is { } selected)
+            connection = connection with { Driver = selected };
         var sameSource = store.SharesTransaction(connection.Driver);
         if (AmbientTransaction.Current is { } transaction
             && (QueueManager.Defers(transaction, connection, options) || !store.JoinsTransaction(transaction)))

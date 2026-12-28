@@ -21,7 +21,11 @@
 
 ## Queue workers and tests
 
-Redis workers accept existing ready, delayed and reserved jobs with compatible payloads.
+Empty all Redis queues before setting `APP_INSTANCE` for the first time.
+For example, setting it to `cell-a` changes `app:prod:queues:{default}` to `app:prod@cell-a:queues:{default}`.
+Waiting jobs stay under the old prefix.
+
+With an unchanged prefix, Redis workers accept existing ready, delayed and reserved jobs with compatible payloads.
 They keep the stored attempt count and prefix each reservation with a counter outside the JSON.
 Expired reservations count toward the next attempt.
 Stop old workers before starting new ones because old workers cannot read prefixed entries.

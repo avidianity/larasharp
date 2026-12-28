@@ -543,12 +543,87 @@ public sealed class QueueFakeTests
         Assert.Throws<ArgumentException>(() => fake.AssertPushedWithChain<RecordJob>(_ => true, [null!]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SelectiveFakeJoinsOnlyMatchingTransactionsAndDefersRecordedJobs(bool commit)
+    {
+        var services = JobProviderTests.Services();
+        var transaction = new DeferredTransaction();
+        var driver = new TransactionalDriver(transaction);
+        services.AddSingleton(new QueueConnection("work", driver) { Queue = "priority" });
+        var fake = QueueFake.Register(services).Except(typeof(RecordJob), typeof(UniqueJob));
+        await using var root = services.BuildServiceProvider();
+        var queue = root.GetRequiredService<QueueManager>();
+        var options = new DispatchOptions { Connection = "work", Delay = TimeSpan.FromSeconds(7) };
+        var existing = await queue.BatchAsync(new BatchDispatch("existing", [new ControlJob()]), options, Token);
+        await queue.ClearAsync("priority", "work", Token);
+        var unique = new UniqueJob { Key = "one" };
+        using (AmbientTransaction.Enter(transaction))
+        {
+            await queue.DispatchAsync(new RecordJob { Name = "inside" }, options, Token);
+            Assert.Same(transaction, Assert.Single(driver.Transactions));
+            Assert.True(await queue.DispatchAsync(unique, options, Token));
+            Assert.False(await queue.DispatchAsync(unique, options, Token));
+            await queue.DispatchAsync(new ControlJob(), options, Token);
+            await queue.DispatchAsync(new RecordJob { Name = "later" }, options with { AfterCommit = true }, Token);
+            await queue.BatchAsync(new BatchDispatch("mixed", [new ControlJob(), new RecordJob { Name = "batch" }, unique]), options, Token);
+            await queue.AddToBatchAsync(existing, [new RecordJob { Name = "added" }], options, Token);
+            Assert.Equal(4, driver.Transactions.Count);
+            Assert.All(driver.Transactions, current => Assert.Same(transaction, current));
+            fake.AssertNothingPushed();
+        }
+        if (commit)
+            await transaction.CommitAsync(Token);
+        else
+            await transaction.RollbackAsync(Token);
+        fake.AssertPushedCount(commit ? 2 : 0);
+        fake.AssertBatchCount(commit ? 2 : 1);
+        if (commit)
+            Assert.Equal(2, fake.Batches.Single(batch => batch.Name == "mixed").PendingJobs);
+        Assert.Equal(commit ? 2 : 1, (await fake.FindAsync(existing, Token))!.TotalJobs);
+        Assert.Equal(commit ? 5 : 4, driver.Transactions.Count);
+        Assert.Equal(!commit, await queue.DispatchAsync(unique, options, Token));
+        Assert.Null(driver.Transactions[^1]);
+        var other = new DeferredTransaction();
+        using (AmbientTransaction.Enter(other))
+            await queue.DispatchAsync(new RecordJob { Name = "different source" }, options, Token);
+        Assert.Equal(5, driver.Transactions.Count);
+        await other.CommitAsync(Token);
+        Assert.Equal(6, driver.Transactions.Count);
+        Assert.Null(driver.Transactions[^1]);
+    }
+
+    private sealed class TransactionalDriver(ITransactionContext owner) : NullQueueDriver, IQueueDriver
+    {
+        internal List<ITransactionContext?> Transactions { get; } = [];
+
+        bool IQueueDriver.JoinsTransactions => true;
+
+        bool IQueueDriver.JoinsTransaction(ITransactionContext transaction) => ReferenceEquals(owner, transaction);
+
+        public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken)
+        {
+            Assert.Equal("priority", payload.Queue);
+            Assert.Equal(TimeSpan.FromSeconds(7), delay);
+            Transactions.Add(AmbientTransaction.Current);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class DeferredTransaction : ITransactionContext
     {
         private readonly List<Func<CancellationToken, Task>> callbacks = [];
         public object? Resource => this;
         public void AfterCommit(Func<CancellationToken, Task> callback) => callbacks.Add(callback);
-        public void AfterRollback(Func<CancellationToken, Task> callback) { }
+        private readonly List<Func<CancellationToken, Task>> rollbacks = [];
+        public void AfterRollback(Func<CancellationToken, Task> callback) => rollbacks.Add(callback);
+
+        public async Task RollbackAsync(CancellationToken token)
+        {
+            foreach (var callback in rollbacks)
+                await callback(token).ConfigureAwait(false);
+        }
 
         public async Task CommitAsync(CancellationToken token)
         {

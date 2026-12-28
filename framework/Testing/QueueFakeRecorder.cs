@@ -142,6 +142,12 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         };
     }
 
+    internal IQueueDriver ForDispatch(JobPayload payload, IQueueDriver recorder, IQueueDriver? driver = null) =>
+        ShouldFake(payload) ? recorder : driver ?? inner ?? throw MissingDriver(payload);
+
+    private static InvalidOperationException MissingDriver(JobPayload payload) =>
+        new($"QueueFake cannot forward '{payload.Job}' without an inner queue driver.");
+
     private bool ShouldFake(JobPayload payload)
     {
         Type[] inc;
@@ -190,7 +196,7 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         if (target is SyncQueueDriver && rootProvider is not null)
             return RunSyncAsync(rootProvider, connection, payload, cancellationToken);
         if (target is null)
-            throw new InvalidOperationException($"QueueFake cannot forward '{payload.Job}' without an inner queue driver.");
+            throw MissingDriver(payload);
         return target.PushAsync(payload, delay, cancellationToken);
     }
 
@@ -216,8 +222,12 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
 
     internal sealed record PushRecord(string? Connection, JobPayload Payload, DateTimeOffset AvailableAt, DateTimeOffset PushedAt);
 
-    private sealed class Named(QueueFakeRecorder recorder, string connection, IQueueDriver inner, IServiceProvider rootProvider) : NullQueueDriver
+    private sealed class Named(QueueFakeRecorder recorder, string connection, IQueueDriver inner, IServiceProvider rootProvider) : NullQueueDriver, IQueueDriverSelector
     {
+        // The sync path below opens a fresh scope for each forwarded job.
+        public IQueueDriver ForDispatch(JobPayload payload) =>
+            inner is SyncQueueDriver ? this : recorder.ForDispatch(payload, this, inner);
+
         public override Task PushAsync(JobPayload payload, TimeSpan delay, CancellationToken cancellationToken) =>
             recorder.RecordPushAsync(connection, inner, rootProvider, payload, delay, cancellationToken);
 

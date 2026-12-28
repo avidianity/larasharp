@@ -231,6 +231,8 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(payload);
+        if (connection.Driver is IQueueDriverSelector selector)
+            connection = connection with { Driver = selector.ForDispatch(payload) };
         var transaction = AmbientTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {

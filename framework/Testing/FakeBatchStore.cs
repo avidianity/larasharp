@@ -1,3 +1,6 @@
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using System.Runtime.CompilerServices;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
 
@@ -7,6 +10,7 @@ internal sealed class FakeBatchStore : IBatchStore
 {
     private readonly Lock gate = new();
     private readonly List<JobBatch> batches = [];
+    private readonly ConditionalWeakTable<ITransactionContext, Dictionary<Guid, JobBatch>> pending = new();
     private TimeProvider time = TimeProvider.System;
 
     public void SetTime(TimeProvider provider)
@@ -25,7 +29,7 @@ internal sealed class FakeBatchStore : IBatchStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
-            return Task.FromResult(batches.Find(batch => batch.Id == id));
+            return Task.FromResult(Find(id));
     }
 
     public Task CancelAsync(Guid id, CancellationToken cancellationToken)
@@ -33,16 +37,14 @@ internal sealed class FakeBatchStore : IBatchStore
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var index = batches.FindIndex(batch => batch.Id == id);
-            if (index >= 0)
+            if (Find(id) is { } prior)
             {
-                var prior = batches[index];
                 var now = time.GetUtcNow();
-                batches[index] = prior with
+                Save(prior with
                 {
                     CancelledAt = prior.CancelledAt ?? now,
                     FinishedAt = prior.FinishedAt ?? now,
-                };
+                });
             }
         }
         return Task.CompletedTask;
@@ -62,18 +64,14 @@ internal sealed class FakeBatchStore : IBatchStore
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
-            var index = batches.FindIndex(batch => batch.Id == id);
-            if (index < 0)
-                return Task.FromResult<JobBatch?>(null);
-            var prior = batches[index];
-            if (prior.CancelledAt is not null || prior.FinishedAt is not null)
+            if (Find(id) is not { CancelledAt: null, FinishedAt: null } prior)
                 return Task.FromResult<JobBatch?>(null);
             var updated = prior with
             {
                 TotalJobs = prior.TotalJobs + additionalJobs,
                 PendingJobs = prior.PendingJobs + additionalJobs,
             };
-            batches[index] = updated;
+            Save(updated);
             return Task.FromResult<JobBatch?>(updated);
         }
     }
@@ -82,7 +80,7 @@ internal sealed class FakeBatchStore : IBatchStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
-            batches.Add(new JobBatch(id, name, total, total, 0, [], options, time.GetUtcNow(), null, null));
+            Save(new JobBatch(id, name, total, total, 0, [], options, time.GetUtcNow(), null, null));
         return Task.CompletedTask;
     }
 
@@ -148,12 +146,56 @@ internal sealed class FakeBatchStore : IBatchStore
     {
         lock (gate)
         {
-            var index = batches.FindIndex(batch => batch.Id == id);
-            if (index < 0)
+            if (Find(id) is not { } prior)
                 return null;
-            var (updated, counts) = apply(batches[index]);
-            batches[index] = updated;
+            var (updated, counts) = apply(prior);
+            Save(updated);
             return counts;
         }
+    }
+
+    // A rejected unique push can complete a batch member before the transaction commits.
+    private JobBatch? Find(Guid id) =>
+        AmbientTransaction.Current is { } transaction && pending.TryGetValue(transaction, out var changes)
+            && changes.TryGetValue(id, out var batch)
+            ? batch : batches.Find(item => item.Id == id);
+
+    private void Save(JobBatch batch)
+    {
+        if (AmbientTransaction.Current is not { } transaction)
+        {
+            Publish(batch);
+            return;
+        }
+        if (!pending.TryGetValue(transaction, out var changes))
+        {
+            changes = [];
+            pending.Add(transaction, changes);
+            transaction.AfterCommit(_ =>
+            {
+                lock (gate)
+                {
+                    foreach (var change in changes.Values)
+                        Publish(change);
+                    pending.Remove(transaction);
+                }
+                return Task.CompletedTask;
+            });
+            transaction.AfterRollback(_ =>
+            {
+                pending.Remove(transaction);
+                return Task.CompletedTask;
+            });
+        }
+        changes[batch.Id] = batch;
+    }
+
+    private void Publish(JobBatch batch)
+    {
+        var index = batches.FindIndex(item => item.Id == batch.Id);
+        if (index < 0)
+            batches.Add(batch);
+        else
+            batches[index] = batch;
     }
 }
