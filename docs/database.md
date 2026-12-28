@@ -8,8 +8,9 @@ The package holds the contracts and the shared logic only, and each database is 
   With another database or none, an application can register its own `NpgsqlDataSource`.
 - `Larasharp.Database.Sqlite` supports SQLite through `Microsoft.Data.Sqlite` as the `"sqlite"` driver.
 
-`Larasharp.Framework` includes and registers both for now, so an application does nothing for them.
-A driver package can also [register itself](architecture.md#installed-packages).
+The installer adds the package for the database you choose.
+Install another driver package to use another database.
+The [generated package list](architecture.md#installed-packages) registers each installed driver.
 Other drivers implement `IDatabaseDriver` and `IDatabaseMigrationDialect`, and a provider registers them with `services.AddDatabaseDriver<TDriver>("name")`.
 `make:migration` and `migrate` then work with the new driver, because they ask the driver and never compare its name.
 [Tenancy](tenancy.md) works with every driver that implements `IDatabaseServer` and supplies its SQL files for `Larasharp.Tenancy`.

@@ -2,15 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-framework/Bootstrap/BootstrapServiceProvider.cs | Argon2HashingServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | AzureFilesystemServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | BcryptHashingServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | PostgresDatabaseServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | PusherBroadcastingServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | RedisBroadcastingServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | RedisCacheServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | RedisQueueServiceProvider
-framework/Bootstrap/BootstrapServiceProvider.cs | SqliteDatabaseServiceProvider
-framework/Bootstrap/Console/Commands/RuntimeCommands.cs | RedisException
-framework/Bootstrap/FrameworkProviders.cs | RedisServiceProvider

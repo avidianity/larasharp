@@ -211,6 +211,7 @@ public sealed class PackageSqlFilesTests
         await using var managerLifetime = manager.ConfigureAwait(true);
         var services = new ServiceCollection();
         new BootstrapServiceProvider(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync")).Register(services);
+        new Larasharp.Framework.Queue.DatabaseQueueServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
         var registered = provider.GetServices<PackageSql>().ToArray();
         Assert.Contains(registered, static files => files.Package == "Larasharp.Queue.Database");

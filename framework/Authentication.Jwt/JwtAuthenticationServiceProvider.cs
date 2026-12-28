@@ -6,6 +6,8 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Authentication.JwtAuthenticationServiceProvider>]
+
 namespace Larasharp.Framework.Authentication;
 
 /// <summary>Registers JWT options, token service, and the JWT authentication guard driver.</summary>

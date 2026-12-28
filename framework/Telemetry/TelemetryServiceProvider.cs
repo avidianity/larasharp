@@ -5,6 +5,8 @@ using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Telemetry.TelemetryServiceProvider>]
+
 namespace Larasharp.Framework.Telemetry;
 
 public sealed class TelemetryServiceProvider : IServiceProviderModule
@@ -12,7 +14,10 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        if (!services.HasSettings() && !services.Any(static entry => entry.ServiceType == typeof(TelemetryOptions)))
+            return;
         services.AddSettings<TelemetryOptions>();
+        services.TryAddSingleton(provider => new TelemetryStatus(provider.GetRequiredService<TelemetryOptions>().Enabled));
         services.TryAddSingleton(provider =>
         {
             var app = provider.RequireSettings<AppOptions>();
@@ -36,7 +41,7 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         cancellationToken.ThrowIfCancellationRequested();
-        _ = services.GetRequiredService<TelemetryProvider>();
+        _ = services.GetService<TelemetryProvider>();
         return Task.CompletedTask;
     }
 

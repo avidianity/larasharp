@@ -160,7 +160,7 @@ public sealed class CommandFlagTests : IDisposable
     {
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         var definition = ApplicationDefinition.Create(typeof(Application).Assembly)
-            .WithPackages(() => [.. providers, new OAuthServiceProvider(), new TenancyServiceProvider()]);
+            .WithPackages(() => [.. Packages.All(), .. providers, new OAuthServiceProvider(), new TenancyServiceProvider()]);
         string[] arguments = command.StartsWith("env:", StringComparison.Ordinal) ? [.. command.Split(' '), "--key=" + key] : command.Split(' ');
         var exitCode = await definition.CreateConsole(workspace.FullName)
             .RunAsync(arguments, TextWriter.Null, error, input: null, TestContext.Current.CancellationToken).ConfigureAwait(true);

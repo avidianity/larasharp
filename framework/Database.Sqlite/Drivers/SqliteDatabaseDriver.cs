@@ -196,7 +196,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
         _ => null,
     };
 
-    private static string? DescribeRefusal(int code) => code switch
+    internal static string? DescribeRefusal(int code) => code switch
     {
         SqliteBusy or SqliteLocked => "Another process holds a lock on the database file. Try again.",
         SqliteCannotOpen => "The database file cannot be opened. Check DB_DATABASE and the rights on the file and its folder.",

@@ -4,9 +4,11 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Broadcasting.PusherBroadcastingServiceProvider>]
+
 namespace Larasharp.Framework.Broadcasting;
 
-/// <summary>Registers the <c>pusher</c> and <c>reverb</c> broadcast drivers, and the encryption that they use.</summary>
+/// <summary>Registers the <c>pusher</c> and <c>reverb</c> broadcast drivers.</summary>
 public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
 {
     private const string ClientKey = "broadcast.pusher";
@@ -15,7 +17,6 @@ public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<PusherBroadcastSettings>();
-        new EncryptionBroadcastingServiceProvider().Register(services);
 
         services.TryAddKeyedSingleton<SocketsHttpHandler>(ClientKey, static (_, _) => new()
         {

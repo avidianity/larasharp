@@ -18,7 +18,10 @@ public sealed record HashingOptions(string? Driver = null, bool Verify = true) :
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.CheckDriver<IHasher>("HASH_DRIVER", ResolveDriver(services) ?? "");
+        if (ResolveDriver(services) is { } driver)
+            services.CheckDriver<IHasher>("HASH_DRIVER", driver);
+        else if (services.GetKeyedServices<IHasher>(KeyedService.AnyKey).Any())
+            throw SettingsError.Missing("HASH_DRIVER");
     }
 
     /// <summary>Resolves a driver's optional <c>Verify</c> flag against <see cref="Verify"/> when <see cref="HashingOptions"/> is registered.</summary>

@@ -4,6 +4,8 @@ using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Hashing.Drivers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Hashing.Argon2HashingServiceProvider>]
+
 namespace Larasharp.Framework.Hashing;
 
 /// <summary>Registers the <c>argon2id</c> hash driver, and the <c>argon</c> driver with its other name <c>argon2i</c>.</summary>

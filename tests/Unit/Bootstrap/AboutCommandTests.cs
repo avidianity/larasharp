@@ -1,3 +1,4 @@
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
@@ -165,7 +166,7 @@ public sealed class AboutCommandTests : IDisposable
     [Fact]
     public async Task AboutSupportsInstanceDebugSectionFilteringAndDefaultRouting()
     {
-        var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithRouting();
+        var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(Packages.All).WithRouting();
         Assert.Null(definition.MapApiRoutes);
         Assert.Null(definition.RegisterConsoleRoutes);
         Assert.Null(definition.RegisterBroadcastChannels);
@@ -195,7 +196,7 @@ public sealed class AboutCommandTests : IDisposable
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exit = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithProviders(() => [probe])
+        var exit = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(Packages.All).WithProviders(() => [probe])
             .CreateConsole(workspace.FullName)
             .RunAsync(command, output, error, input: null, TestContext.Current.CancellationToken).ConfigureAwait(true);
         return (exit, output.ToString(), error.ToString());

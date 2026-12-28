@@ -189,6 +189,7 @@ public sealed class DriverProvidersTests
         services.AddSingleton<TimeProvider>(new Clock());
         services.AddOptions<HttpOptions>();
         new BootstrapServiceProvider(options).Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
 
         Assert.IsType<CacheThrottleStore>(provider.GetRequiredService<IThrottleStore>());

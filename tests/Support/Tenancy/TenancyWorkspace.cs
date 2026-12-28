@@ -116,7 +116,7 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     }
 
     internal ApplicationDefinition Define(IServiceProviderModule[]? modules = null) =>
-        ApplicationDefinition.Create(typeof(Application).Assembly)
+        ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
             .WithProviders(() => [new TenancyServiceProvider(), new TestTypes(), .. Modules, .. modules ?? []]);
 
     public async ValueTask DisposeAsync()

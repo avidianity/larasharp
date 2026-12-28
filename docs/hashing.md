@@ -16,8 +16,9 @@ Supported drivers:
 - `argon` (alias `argon2i`) - produces PHC-encoded `$argon2i$` hashes using configurable memory, iterations, and parallelism (provided by `Larasharp.Hashing.Argon2`).
 - `argon2id` - produces PHC-encoded `$argon2id$` hashes using configurable memory, iterations, and parallelism (provided by `Larasharp.Hashing.Argon2`).
 
-`Larasharp.Framework` already contains both driver packages.
-An application that references `Larasharp.Hashing` on its own adds the package it uses and registers its provider next to `HashingServiceProvider`:
+The starter includes both driver packages.
+Install the package for each algorithm you use.
+The [generated package list](architecture.md#installed-packages) registers its provider.
 
 | Package | Provider | Drivers |
 | --- | --- | --- |
@@ -27,7 +28,7 @@ An application that references `Larasharp.Hashing` on its own adds the package i
 Without its package, the default driver stops the application at startup with an error that names the package:
 
 ```text
-HASH_DRIVER=argon2id needs the package Larasharp.Hashing.Argon2.
+HASH_DRIVER=argon2id needs package Larasharp.Hashing.Argon2.
 ```
 
 Environment variables:

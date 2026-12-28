@@ -6,6 +6,8 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Filesystem.AzureFilesystemServiceProvider>]
+
 namespace Larasharp.Framework.Filesystem;
 
 /// <summary>Registers the Azure Blob Storage driver under the <c>azure</c> disk name.</summary>

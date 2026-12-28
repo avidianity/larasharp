@@ -37,7 +37,7 @@ public sealed class MakeMigrationDriverTests
             "OTEL_ENABLED=false",
             "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
 
-        var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+        var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(Packages.All)
             .WithConfig(config =>
                 config.Change<DatabaseOptions>((database, env) => database with { Driver = env.String("DB_CONNECTION", "sqlite") }));
         Assert.Equal("sqlite", definition.LoadConfiguration(workspace.Root).Get<DatabaseOptions>().Driver);
@@ -61,7 +61,7 @@ public sealed class MakeMigrationDriverTests
         await File.WriteAllTextAsync(Path.Combine(fixture.Root, "database", "migrations"), "", Token);
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(static () => [new OAuthServiceProvider()])
+        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(static () => [.. Packages.All(), new OAuthServiceProvider()])
             .CreateConsole(fixture.Root).RunAsync(arguments, output, error);
         Assert.Equal(1, exit);
         Assert.Equal($"Cannot write to '{Path.Combine(fixture.Root, "database", "migrations", "pgsql")}'. Check the rights and the free space.", error.ToString().Trim());

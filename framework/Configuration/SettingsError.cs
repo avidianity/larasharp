@@ -30,7 +30,7 @@ public static class SettingsError
     {
         ArgumentNullException.ThrowIfNull(registered);
         if (DriverPackages.Find(setting, name) is { } package)
-            return Of(subject is null ? $"{setting}={name}" : $"{subject} '{name}'", $"needs the package {package.Package}.");
+            return Of(subject is null ? $"{setting}={name}" : $"{subject} '{name}'", $"needs package {package.Package}.");
         const string notRegistered = "names a driver that no installed package registers.";
         return Of(subject ?? setting, registered.Count == 0 ? notRegistered : $"{notRegistered} Registered: {string.Join(", ", registered)}.");
     }

@@ -61,7 +61,7 @@ public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<Cou
   `Env` reports a text that it cannot parse with the name of the variable, such as `MAIL_PORT must be a whole number.`
 - `Check` demands what the selected driver needs, and checks rules such as ranges.
   It runs at startup, when all providers are registered, and sees the final values after every change of the application.
-  `CheckDriver` names the missing package, such as `CACHE_STORE=redis needs the package Larasharp.Cache.Redis.`
+  `CheckDriver` names the missing package, such as `CACHE_STORE=redis needs package Larasharp.Cache.Redis.`
   For any other unknown name it hides the value, because the text can be a secret, and lists the registered drivers: `HASH_DRIVER names a driver that no installed package registers. Registered: argon2id, bcrypt.`
 - Call `CheckDriver` in `Check` when the name must always belong to a registered driver.
   Call it in the package's own factory when an application may replace the selected service, as with `IMailTransport`.

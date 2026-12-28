@@ -6,13 +6,16 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 using StackExchange.Redis.KeyspaceIsolation;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Redis.RedisServiceProvider>]
+
 namespace Larasharp.Framework.Redis;
 
-public sealed class RedisServiceProvider : IServiceProviderModule
+public sealed class RedisServiceProvider : IServiceProviderModule, IFailureDescriber
 {
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFailureDescriber>(this));
         services.AddTelemetrySource(RedisTelemetry.ActivitySourceName);
         if (!services.HasSettings())
             return;
@@ -66,7 +69,7 @@ public sealed class RedisServiceProvider : IServiceProviderModule
         }
 
         /// <summary>Leaves the message of the error out, because it can contain the address of the server.</summary>
-        private static string Describe(Exception error) => error switch
+        internal static string Describe(Exception error) => error switch
         {
             RedisServerException { Kind: RedisErrorKind.NoAuth or RedisErrorKind.WrongPass or RedisErrorKind.NoPermission or RedisErrorKind.NotPermitted }
                 or RedisConnectionException { FailureType: ConnectionFailureType.AuthenticationFailure } => "Redis refused the login or its rights. Check REDIS_CONNECTION.",
@@ -74,4 +77,7 @@ public sealed class RedisServiceProvider : IServiceProviderModule
             _ => "Redis does not answer. Check that it runs, and check REDIS_CONNECTION.",
         };
     }
+
+    string? IFailureDescriber.Describe(Exception error) =>
+        error is RedisException ? RedisHealthCheck.Describe(error) : null;
 }

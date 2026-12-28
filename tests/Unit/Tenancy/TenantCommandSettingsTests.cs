@@ -1,3 +1,4 @@
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Tests.Support.Bootstrap;
@@ -18,7 +19,7 @@ public sealed class TenantCommandSettingsTests : IDisposable
         TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal) { ["DB_PASSWORD"] = "change-me" });
         using var output = new StringWriter();
 
-        var exit = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(static () => [new TenancyServiceProvider()])
+        var exit = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(static () => [.. Packages.All(), new TenancyServiceProvider()])
             .CreateConsole(workspace.FullName)
             .RunAsync(["tenant:list"], output, output, input: null, TestContext.Current.CancellationToken);
 

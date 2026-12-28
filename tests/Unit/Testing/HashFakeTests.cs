@@ -43,7 +43,7 @@ public sealed class HashFakeTests
 
         var error = Assert.Throws<InvalidDataException>(() =>
             TestApplication.Create().WithEnv("HASH_DRIVER", "bcrypt").Build());
-        Assert.Equal("HASH_DRIVER=bcrypt needs the package Larasharp.Hashing.Bcrypt.", error.Message);
+        Assert.Equal("HASH_DRIVER=bcrypt needs package Larasharp.Hashing.Bcrypt.", error.Message);
     }
 
     [Fact]

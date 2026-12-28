@@ -1,3 +1,4 @@
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -170,7 +171,7 @@ public sealed class MigrationTransactionControlTests
 
     private static async Task<(int Exit, string Output, string Error)> RunCliAsync(string root, string[] args)
     {
-        var kernel = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).CreateConsole(root);
+        var kernel = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(Packages.All).CreateConsole(root);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = await kernel.RunAsync(args, output, error).ConfigureAwait(false);

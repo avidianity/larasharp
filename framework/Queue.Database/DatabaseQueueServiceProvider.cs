@@ -7,6 +7,8 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Queue.DatabaseQueueServiceProvider>]
+
 namespace Larasharp.Framework.Queue;
 
 /// <summary>Registers the database queue connection, atomic store, failed store, and batch store.</summary>

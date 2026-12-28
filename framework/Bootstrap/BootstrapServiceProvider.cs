@@ -1,22 +1,16 @@
 using Larasharp.Framework.Cache.Drivers;
-using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.RateLimiting;
-using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Database;
-using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
-using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -60,19 +54,6 @@ public sealed class BootstrapServiceProvider(
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-
-        new DatabaseCacheServiceProvider().Register(services);
-        new RedisCacheServiceProvider().Register(services);
-        new AzureFilesystemServiceProvider().Register(services);
-        new DatabaseQueueServiceProvider().Register(services);
-        new RedisQueueServiceProvider().Register(services);
-        new EncryptionBroadcastingServiceProvider().Register(services);
-        new PusherBroadcastingServiceProvider().Register(services);
-        new RedisBroadcastingServiceProvider().Register(services);
-        new BcryptHashingServiceProvider().Register(services);
-        new Argon2HashingServiceProvider().Register(services);
-        new JwtAuthenticationServiceProvider().Register(services);
-        RegisterDatabaseDrivers(services);
         services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
         services.TryAddSingleton<HttpCacheShutdown>();
@@ -97,12 +78,5 @@ public sealed class BootstrapServiceProvider(
                 : provider.GetRequiredService<HttpCacheShutdown>().Track(new CacheIdempotencyClaimStore(
                     driver, prefix, http.IdempotencyLifetime, provider.GetService<ILogger<CacheIdempotencyClaimStore>>()));
         });
-    }
-
-    /// <summary>Registers the drivers that the framework brings along. They need no settings, so a command can also ask for them alone.</summary>
-    internal static void RegisterDatabaseDrivers(IServiceCollection services)
-    {
-        new PostgresDatabaseServiceProvider().Register(services);
-        new SqliteDatabaseServiceProvider().Register(services);
     }
 }

@@ -2,6 +2,8 @@ using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Broadcasting.EncryptionBroadcastingServiceProvider>]
+
 namespace Larasharp.Framework.Broadcasting;
 
 /// <summary>Registers payload encryption for <c>private-encrypted-*</c> channels.</summary>

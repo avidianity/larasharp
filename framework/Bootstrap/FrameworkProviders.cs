@@ -20,9 +20,7 @@ using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Process;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Redis;
 using Larasharp.Framework.Scheduling;
-using Larasharp.Framework.Telemetry;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -53,7 +51,7 @@ public static class FrameworkProviders
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
-                new DatabaseServiceProvider(), new RedisServiceProvider(),
+                new DatabaseServiceProvider(),
                 new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer));
             Http.Bootstrap.HttpServiceProvider.RegisterSettings(services, definition.MapApiRoutes is not null);
             registry.Register(services, CreateFeatures(definition.RegisterBroadcastChannels));
@@ -86,7 +84,7 @@ public static class FrameworkProviders
 
     private static IServiceProviderModule[] CreateFeatures(Action<IBroadcastChannelRegistry>? registerBroadcastChannels) =>
     [
-        new TelemetryServiceProvider(), new LoggingServiceProvider(),
+        new LoggingServiceProvider(),
         new CacheServiceProvider(), new FilesystemServiceProvider(),
         new QueueServiceProvider(), new EventServiceProvider(),
         new BroadcastingServiceProvider(registerBroadcastChannels),

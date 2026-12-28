@@ -6,6 +6,8 @@ using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StackExchange.Redis;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Cache.RedisCacheServiceProvider>]
+
 namespace Larasharp.Framework.Cache;
 
 /// <summary>Registers the Redis cache driver under the <c>redis</c> store name.</summary>

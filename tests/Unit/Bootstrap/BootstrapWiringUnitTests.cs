@@ -190,6 +190,8 @@ public sealed class BootstrapWiringUnitTests
         arrayServices.AddOptions<HttpOptions>();
         new CacheServiceProvider().Register(arrayServices);
         new BootstrapServiceProvider(arrayOptions).Register(arrayServices);
+        foreach (var package in Packages.All())
+            package.Register(arrayServices);
         await using (var arrayProvider = arrayServices.BuildServiceProvider())
         {
             Assert.IsType<MemoryThrottleStore>(arrayProvider.GetService<IThrottleStore>());

@@ -56,7 +56,7 @@ public sealed class LockStoreChoiceTests : IDisposable
         WebApplication app;
         try
         {
-            app = ApplicationDefinition.Create(typeof(Application).Assembly).CreateWeb([], root: workspace.FullName);
+            app = ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All).CreateWeb([], root: workspace.FullName);
         }
         catch (InvalidDataException)
         {

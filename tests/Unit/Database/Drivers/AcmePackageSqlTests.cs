@@ -91,7 +91,7 @@ public sealed class AcmePackageSqlTests
         using var workspace = new TempWorkspace();
         SqliteTestFixture.WriteSqliteEnv(workspace, "AcmeApp", "sqlite", workspace.PathOf("app.sqlite"));
         var files = new PackageSql("Sample.Shop", "pgsql", new SqlAssembly(("pgsql.find", "select 1")), SqlAssembly.Prefix) { IsRequired = isRequired };
-        var definition = Define(new Files(files));
+        var definition = Define(new SqliteDatabaseServiceProvider(), new Files(files));
 
         var error = await Record.ExceptionAsync(() => ConsoleHost.RunAsync(definition, workspace.Root, static (_, _) => Task.CompletedTask, Token)).ConfigureAwait(true);
 

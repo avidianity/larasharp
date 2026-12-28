@@ -4,6 +4,8 @@ using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Hashing.Drivers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Hashing.BcryptHashingServiceProvider>]
+
 namespace Larasharp.Framework.Hashing;
 
 /// <summary>Registers the <c>bcrypt</c> hash driver.</summary>

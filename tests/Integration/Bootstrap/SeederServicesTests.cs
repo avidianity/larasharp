@@ -39,7 +39,7 @@ public sealed class SeederServicesTests
         await ScalarAsync(source, "create table seeded_orders (reference text not null)").ConfigureAwait(true);
 
         using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly)
+        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
             .WithProviders(static () => [new SeederTypes()])
             .CreateConsole(workspace.Root)
             .RunAsync(["db:seed", "--class=ServiceSeeder"], TextWriter.Null, error).ConfigureAwait(true);

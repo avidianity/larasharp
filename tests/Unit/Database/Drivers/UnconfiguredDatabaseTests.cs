@@ -81,7 +81,7 @@ public sealed class UnconfiguredDatabaseTests
             string.Join('\n', example.Where(static line => !line.StartsWith("DB_", StringComparison.Ordinal))) + "\n" + database);
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly)
+        var exit = await ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
             .WithConfig(config => change(config))
             .CreateConsole(workspace.Root).RunAsync(arguments, output, error).ConfigureAwait(false);
         return (exit, error.ToString().Trim());

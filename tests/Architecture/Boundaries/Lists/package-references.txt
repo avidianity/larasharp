@@ -2,19 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-Bootstrap references Authentication.Jwt
-Bootstrap references Broadcasting.Encryption
-Bootstrap references Broadcasting.Pusher
-Bootstrap references Broadcasting.Redis
-Bootstrap references Cache.Database
-Bootstrap references Cache.Redis
-Bootstrap references Database.Postgres
-Bootstrap references Database.Sqlite
-Bootstrap references Filesystem.Azure
-Bootstrap references Hashing.Argon2
-Bootstrap references Hashing.Bcrypt
-Bootstrap references Queue.Database
-Bootstrap references Queue.Redis
-Bootstrap references Redis
-Bootstrap references Telemetry

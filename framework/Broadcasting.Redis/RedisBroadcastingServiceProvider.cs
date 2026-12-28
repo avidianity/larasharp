@@ -6,6 +6,8 @@ using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Broadcasting.RedisBroadcastingServiceProvider>]
+
 namespace Larasharp.Framework.Broadcasting;
 
 /// <summary>Registers the Redis broadcast driver and multi-node WebSocket backplane.</summary>

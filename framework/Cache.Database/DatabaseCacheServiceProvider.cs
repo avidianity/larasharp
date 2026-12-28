@@ -6,6 +6,8 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Cache.DatabaseCacheServiceProvider>]
+
 namespace Larasharp.Framework.Cache;
 
 /// <summary>Registers the database cache driver under the <c>database</c> store name.</summary>

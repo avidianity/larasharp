@@ -298,7 +298,22 @@
       "larasharp.app": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Framework": "[0.4.0, )"
+          "Larasharp.Authentication.Jwt": "[0.4.0, )",
+          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
+          "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
+          "Larasharp.Broadcasting.Redis": "[0.4.0, )",
+          "Larasharp.Cache.Database": "[0.4.0, )",
+          "Larasharp.Cache.Redis": "[0.4.0, )",
+          "Larasharp.Database.Postgres": "[0.4.0, )",
+          "Larasharp.Database.Sqlite": "[0.4.0, )",
+          "Larasharp.Filesystem.Azure": "[0.4.0, )",
+          "Larasharp.Framework": "[0.4.0, )",
+          "Larasharp.Hashing.Argon2": "[0.4.0, )",
+          "Larasharp.Hashing.Bcrypt": "[0.4.0, )",
+          "Larasharp.Queue.Database": "[0.4.0, )",
+          "Larasharp.Queue.Redis": "[0.4.0, )",
+          "Larasharp.Redis": "[0.4.0, )",
+          "Larasharp.Telemetry": "[0.4.0, )"
         }
       },
       "larasharp.authentication": {
@@ -492,29 +507,18 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Authentication": "[0.4.0, )",
-          "Larasharp.Authentication.Jwt": "[0.4.0, )",
           "Larasharp.Authorization": "[0.4.0, )",
           "Larasharp.Broadcasting": "[0.4.0, )",
-          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
-          "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
-          "Larasharp.Broadcasting.Redis": "[0.4.0, )",
           "Larasharp.Cache": "[0.4.0, )",
-          "Larasharp.Cache.Database": "[0.4.0, )",
-          "Larasharp.Cache.Redis": "[0.4.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Context": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",
-          "Larasharp.Database.Postgres": "[0.4.0, )",
-          "Larasharp.Database.Sqlite": "[0.4.0, )",
           "Larasharp.Encryption": "[0.4.0, )",
           "Larasharp.Events": "[0.4.0, )",
           "Larasharp.Filesystem": "[0.4.0, )",
-          "Larasharp.Filesystem.Azure": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Hashing": "[0.4.0, )",
-          "Larasharp.Hashing.Argon2": "[0.4.0, )",
-          "Larasharp.Hashing.Bcrypt": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Logging": "[0.4.0, )",
           "Larasharp.Mail": "[0.4.0, )",
@@ -523,14 +527,9 @@
           "Larasharp.Pagination": "[0.4.0, )",
           "Larasharp.Process": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
-          "Larasharp.Queue.Database": "[0.4.0, )",
-          "Larasharp.Queue.Redis": "[0.4.0, )",
-          "Larasharp.Redis": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
-          "Larasharp.Telemetry": "[0.4.0, )",
-          "Larasharp.Validation": "[0.4.0, )",
-          "StackExchange.Redis": "[3.6.0, )"
+          "Larasharp.Validation": "[0.4.0, )"
         }
       },
       "larasharp.hashing": {

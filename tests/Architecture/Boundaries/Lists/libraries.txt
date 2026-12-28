@@ -2,17 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-Bootstrap reaches Azure through Filesystem.Azure
-Bootstrap reaches BCrypt through Hashing.Bcrypt
-Bootstrap reaches BouncyCastle through Broadcasting.Encryption
-Bootstrap reaches BouncyCastle through Broadcasting.Pusher
-Bootstrap reaches Isopoh through Hashing.Argon2
-Bootstrap reaches Microsoft.Data.Sqlite through Database.Sqlite
-Bootstrap reaches Npgsql through Database.Postgres
-Bootstrap reaches OpenTelemetry through Telemetry
-Bootstrap reaches StackExchange.Redis through Broadcasting.Redis
-Bootstrap reaches StackExchange.Redis through Cache.Redis
-Bootstrap reaches StackExchange.Redis through Queue.Redis
-Bootstrap reaches StackExchange.Redis through Redis
-Bootstrap uses StackExchange.Redis

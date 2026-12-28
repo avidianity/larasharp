@@ -75,8 +75,8 @@ public sealed class AcmeDriverTests
     }
 
     [Theory]
-    [InlineData("pgsql", "DB_CONNECTION=pgsql needs the package Larasharp.Database.Postgres.")]
-    [InlineData("sqlite", "DB_CONNECTION=sqlite needs the package Larasharp.Database.Sqlite.")]
+    [InlineData("pgsql", "DB_CONNECTION=pgsql needs package Larasharp.Database.Postgres.")]
+    [InlineData("sqlite", "DB_CONNECTION=sqlite needs package Larasharp.Database.Sqlite.")]
     [InlineData("other", "DB_CONNECTION names a driver that no installed package registers. Registered: acme.")]
     public async Task MissingDriverNamesItsPackage(string driver, string expected)
     {
@@ -103,7 +103,7 @@ public sealed class AcmeDriverTests
     {
         using var workspace = new TempWorkspace();
         workspace.WriteOwnerOnly(".env", "DB_CONNECTION=mysql\n");
-        var (exit, _, error) = await RunAsync(workspace, [new NeedsSettings()], "make:migration", "items");
+        var (exit, _, error) = await RunAsync(workspace, [new NeedsSettings(), new PostgresDatabaseServiceProvider(), new SqliteDatabaseServiceProvider()], "make:migration", "items");
         Assert.Equal(1, exit);
         Assert.Equal("Database driver 'mysql' is not registered. Set DB_CONNECTION to one of: acme, pgsql, sqlite.", error.Trim());
         Assert.False(Directory.Exists(Path.Combine(workspace.Root, "database")));

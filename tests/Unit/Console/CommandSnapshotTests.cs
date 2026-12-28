@@ -73,7 +73,7 @@ public sealed class CommandSnapshotTests : IDisposable
 
     private static ApplicationDefinition Define(BootProbe probe) =>
         ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(() =>
-            [probe, new OAuthServiceProvider(), new TenancyServiceProvider(), new CellsTenancyServiceProvider(), new McpServiceProvider()]);
+            [.. Packages.All(), probe, new OAuthServiceProvider(), new TenancyServiceProvider(), new CellsTenancyServiceProvider(), new McpServiceProvider()]);
 
     private async Task<Listed[]> ListAsync(bool source)
     {

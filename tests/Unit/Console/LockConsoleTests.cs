@@ -100,7 +100,7 @@ public sealed class LockConsoleTests : IDisposable
             ["QUEUE_CONNECTION"] = "sync",
             ["CACHE_STORE"] = "array",
         });
-        return ApplicationDefinition.Create(typeof(Application).Assembly).WithProviders(() => [new ReportsProvider(shared)]);
+        return ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All).WithProviders(() => [new ReportsProvider(shared)]);
     }
 
     private async Task RefusesAsync(ApplicationDefinition definition, string[] args, string expected)

@@ -31,7 +31,7 @@ public sealed class PostgresTraceTests
         await collector.StartAsync(Token).ConfigureAwait(true);
         using var workspace = new TempWorkspace();
         workspace.WriteOwnerOnly(".env", ReadSettings(collector.Urls.Single()));
-        var definition = ApplicationDefinition.Create(typeof(Application).Assembly).WithProviders(static () => [new HttpExport()]);
+        var definition = ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All).WithProviders(static () => [new HttpExport()]);
 
         await ConsoleHost.RunAsync(definition, workspace.Root, async (services, token) =>
             Assert.Equal(42, await services.GetRequiredService<IDatabaseConnection>()

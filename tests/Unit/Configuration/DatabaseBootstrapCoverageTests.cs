@@ -38,7 +38,7 @@ public sealed class DatabaseBootstrapCoverageTests
         try
         {
             var kernel = ApplicationDefinition.Create(typeof(object).Assembly)
-                .WithPackages(static () => [])
+                .WithPackages(Packages.All)
                 .CreateConsole(root);
             var (code, stdout, stderr) = await RunAsync(kernel, "make:migration", "create_items");
             Assert.Equal(0, code);
@@ -64,7 +64,7 @@ public sealed class DatabaseBootstrapCoverageTests
     public void InstalledDatabaseDriversSkipsProvidersThrowingSettingsErrors(Type exceptionType)
     {
         var definition = ApplicationDefinition.Create(typeof(object).Assembly)
-            .WithPackages(static () => [])
+            .WithPackages(Packages.All)
             .WithProviders(() => [new ThrowingProvider((Exception)Activator.CreateInstance(exceptionType, "bad setting")!)]);
         var (drivers, fallback) = InstalledDatabaseDrivers.Discover(definition);
         Assert.Contains("pgsql", drivers);

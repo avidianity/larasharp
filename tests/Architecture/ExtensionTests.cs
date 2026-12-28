@@ -113,6 +113,7 @@ public sealed class ExtensionTests
         var loaded = new List<Assembly>();
         var queue = new Queue<Assembly>([
             root,
+            .. Packages.All().Select(static provider => provider.GetType().Assembly),
             typeof(Larasharp.Framework.Testing.CacheFake).Assembly,
             typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly,
             typeof(Larasharp.Framework.Mcp.McpServiceProvider).Assembly,

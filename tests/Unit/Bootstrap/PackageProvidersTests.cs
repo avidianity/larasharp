@@ -41,7 +41,7 @@ public sealed class PackageProvidersTests
             definition.CreateProviders().Select(static module => module.GetType()));
     }
 
-    /// <summary>The framework still registers both drivers as well, so a second registration must change nothing.</summary>
+    /// <summary>The generated package list registers each database driver once.</summary>
     [Theory]
     [InlineData("pgsql", typeof(PostgresDatabaseServiceProvider), 1)]
     [InlineData("sqlite", typeof(SqliteDatabaseServiceProvider), 0)]

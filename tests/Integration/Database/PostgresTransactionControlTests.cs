@@ -1,3 +1,4 @@
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -345,7 +346,7 @@ public sealed class PostgresTransactionControlTests
     {
         using var stdOut = new StringWriter();
         using var stdErr = new StringWriter();
-        var code = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
+        var code = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(Packages.All)
             .CreateConsole(root)
             .RunAsync(args, stdOut, stdErr)
             .ConfigureAwait(true);

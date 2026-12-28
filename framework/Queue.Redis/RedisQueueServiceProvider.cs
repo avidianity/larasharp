@@ -6,6 +6,8 @@ using Larasharp.Framework.Redis;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StackExchange.Redis;
 
+[assembly: Larasharp.Framework.Foundation.PackageProvider<Larasharp.Framework.Queue.RedisQueueServiceProvider>]
+
 namespace Larasharp.Framework.Queue;
 
 /// <summary>Registers the Redis queue connection and atomic store.</summary>

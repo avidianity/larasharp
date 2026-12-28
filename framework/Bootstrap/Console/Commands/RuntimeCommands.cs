@@ -1,10 +1,8 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
-using StackExchange.Redis;
-using System.Data.Common;
+using Larasharp.Framework.Database.Commands;
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
@@ -66,6 +64,12 @@ public static partial class RuntimeCommands
         var attribute = command.Signature;
         if (attribute.SourceOnly && !source)
             return;
+        if (command.Type == typeof(MigrationsPublishCommand))
+        {
+            line.Register(attribute.Signature, description, context =>
+                RunWithExitCodeAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context)));
+            return;
+        }
         var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))
         {
             RecordsOwnTelemetry = true,
@@ -117,7 +121,7 @@ public static partial class RuntimeCommands
         {
             return await run().ConfigureAwait(false);
         }
-        catch (Exception error) when (IsRuntimeFailure(error) || ProviderRegistry.FindFailedProvider(error) is not null)
+        catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
         {
             Trace.TraceError("Console command failed: {0}", error);
             if (error is CommandFailedException || NamesSetting(error) || (error is InvalidDataException && error.Data["larasharp.config.safe"] is true))
@@ -133,14 +137,4 @@ public static partial class RuntimeCommands
 
     [GeneratedRegex("^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SettingName();
-
-    private static readonly Type[] RuntimeFailureTypes =
-    [
-        typeof(IOException), typeof(InvalidDataException), typeof(ArgumentException), typeof(InvalidOperationException),
-        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(DbException), typeof(RedisException),
-        typeof(FormatException), typeof(TimeoutException), typeof(OverflowException),
-    ];
-
-    private static bool IsRuntimeFailure(Exception error) =>
-        RuntimeFailureTypes.Any(type => type.IsInstanceOfType(error));
 }

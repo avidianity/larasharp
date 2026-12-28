@@ -46,6 +46,7 @@ public sealed class BroadcastWireFormatTests
             .AddSingleton<IRedisConnection>(redis)
             .AddKeyedSingleton("broadcast.pusher", client);
         new BroadcastingServiceProvider().Register(services);
+        new EncryptionBroadcastingServiceProvider().Register(services);
         new PusherBroadcastingServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();

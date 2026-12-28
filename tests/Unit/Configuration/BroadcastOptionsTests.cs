@@ -252,6 +252,7 @@ public sealed class BroadcastOptionsTests
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
         new BroadcastingServiceProvider().Register(services);
+        new EncryptionBroadcastingServiceProvider().Register(services);
         new PusherBroadcastingServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
         return services.BuildServiceProvider();

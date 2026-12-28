@@ -118,9 +118,9 @@ public sealed class BroadcastPlainTextTests
     }
 
     [Theory]
-    [InlineData("pusher", "BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.")]
-    [InlineData("reverb", "BROADCAST_CONNECTION=reverb needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'reverb' needs the package Larasharp.Broadcasting.Pusher.")]
-    [InlineData("redis", "BROADCAST_CONNECTION=redis needs the package Larasharp.Broadcasting.Redis.", "Broadcast connection 'redis' needs the package Larasharp.Broadcasting.Redis.")]
+    [InlineData("pusher", "BROADCAST_CONNECTION=pusher needs package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'pusher' needs package Larasharp.Broadcasting.Pusher.")]
+    [InlineData("reverb", "BROADCAST_CONNECTION=reverb needs package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'reverb' needs package Larasharp.Broadcasting.Pusher.")]
+    [InlineData("redis", "BROADCAST_CONNECTION=redis needs package Larasharp.Broadcasting.Redis.", "Broadcast connection 'redis' needs package Larasharp.Broadcasting.Redis.")]
     [InlineData("other", "BROADCAST_CONNECTION names a driver that no installed package registers. Registered: array, log, null, websocket.", "Broadcast connection names a driver that no installed package registers. Registered: array, log, null, websocket.")]
     public async Task MissingDriverNamesItsPackageAtStartAndAtUse(string name, string startMessage, string useMessage)
     {

@@ -3,48 +3,32 @@
     <PackageId>Larasharp.Framework</PackageId>
     <AssemblyName>Larasharp.Framework</AssemblyName>
     <RootNamespace>Larasharp.Framework.Bootstrap</RootNamespace>
-    <Description>The complete Larasharp web and console framework for .NET, bundling all runtime modules and service bootstrap.</Description>
+    <Description>Web and console hosts for Larasharp applications.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" PrivateAssets="contentfiles;build" />
     <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
-    <ProjectReference Include="../Hashing.Argon2/Larasharp.Hashing.Argon2.csproj" />
-    <ProjectReference Include="../Hashing.Bcrypt/Larasharp.Hashing.Bcrypt.csproj" />
     <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
-    <ProjectReference Include="../Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
     <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
     <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
-    <ProjectReference Include="../Broadcasting.Encryption/Larasharp.Broadcasting.Encryption.csproj" />
-    <ProjectReference Include="../Broadcasting.Pusher/Larasharp.Broadcasting.Pusher.csproj" />
-    <ProjectReference Include="../Broadcasting.Redis/Larasharp.Broadcasting.Redis.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Context/Larasharp.Context.csproj" />
     <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
-    <ProjectReference Include="../Database.Postgres/Larasharp.Database.Postgres.csproj" />
-    <ProjectReference Include="../Database.Sqlite/Larasharp.Database.Sqlite.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
-    <ProjectReference Include="../Cache.Database/Larasharp.Cache.Database.csproj" />
-    <ProjectReference Include="../Cache.Redis/Larasharp.Cache.Redis.csproj" />
     <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
-    <ProjectReference Include="../Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />
-    <ProjectReference Include="../Telemetry/Larasharp.Telemetry.csproj" />
     <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
-    <ProjectReference Include="../Queue.Database/Larasharp.Queue.Database.csproj" />
-    <ProjectReference Include="../Queue.Redis/Larasharp.Queue.Redis.csproj" />
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
     <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
     <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
     <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
-    <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
     <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
     <ProjectReference Include="../Process/Larasharp.Process.csproj" />
     <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
     <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
-    <PackageReference Include="StackExchange.Redis" />
   </ItemGroup>
 </Project>

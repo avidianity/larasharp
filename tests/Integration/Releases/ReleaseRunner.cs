@@ -17,7 +17,7 @@ internal static class ReleaseRunner
     {
         var root = args[0];
         var release = new Release(root, args[1]);
-        return ApplicationDefinition.Create(typeof(Application).Assembly)
+        return ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
             .WithProviders(() => HasCells(root) ? [new TenancyServiceProvider(), new CellsTenancyServiceProvider(), release] : [new TenancyServiceProvider(), release])
             .WithRouting(api: static web => web.MapControllers(), console: schedule => AddTasks(schedule, release))
             .WithMiddleware(static pipeline => pipeline.UseTenancy())

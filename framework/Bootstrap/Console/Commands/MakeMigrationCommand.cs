@@ -1,7 +1,7 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
@@ -14,7 +14,7 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         string file;
         try
         {
-            var driver = ResolveDriver();
+            var driver = RequireInstalled(InstalledDatabaseDrivers.Configured(Definition, root));
             file = MigrationFile.Create(
                 Path.Combine(root, "database", "migrations", driver),
                 arguments.Get("name")!,
@@ -26,44 +26,6 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         }
         await output.WriteLineAsync(file.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
-
-    private string ResolveDriver()
-    {
-        SettingsStore? options = null;
-        try
-        {
-            options = Definition.LoadConfiguration(root);
-        }
-        catch (Exception error) when (InstalledDatabaseDrivers.IsSettingsProblem(error))
-        {
-        }
-        var configured = options is null ? ReadEnvironmentDriver() : options.Get<DatabaseOptions>().Driver;
-        return RequireInstalled(configured);
-    }
-
-    private string? ReadEnvironmentDriver()
-    {
-        var processEnv = SettingsStore.ReadProcessEnvironment();
-        if (TryGetNonEmpty(processEnv, "DB_CONNECTION") is { } fromProcess)
-            return fromProcess;
-        var path = SelectFallbackEnvironmentFile(processEnv);
-        return path is null ? null : TryGetNonEmpty(SettingsStore.ReadFileRaw(path), "DB_CONNECTION");
-    }
-
-    private string? SelectFallbackEnvironmentFile(Dictionary<string, string> processEnv)
-    {
-        var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
-        var selected = EnvironmentSelection.SelectFile(root, target);
-        if (File.Exists(selected))
-            return selected;
-        if (processEnv.ContainsKey("APP_NAME") || target is not (null or "local"))
-            return null;
-        var sample = Path.Combine(root, ".env.example");
-        return File.Exists(sample) ? sample : null;
-    }
-
-    private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
-        values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
     private string RequireInstalled(string? raw)
     {

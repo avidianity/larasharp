@@ -12,10 +12,10 @@ public sealed class HashingPackagesTests
     private static readonly ArgonOptions FastArgon = new(Memory: 1024, Threads: 1, Time: 1);
 
     [Theory]
-    [InlineData("bcrypt", "HASH_DRIVER=bcrypt needs the package Larasharp.Hashing.Bcrypt.")]
-    [InlineData("argon", "HASH_DRIVER=argon needs the package Larasharp.Hashing.Argon2.")]
-    [InlineData("argon2i", "HASH_DRIVER=argon2i needs the package Larasharp.Hashing.Argon2.")]
-    [InlineData("argon2id", "HASH_DRIVER=argon2id needs the package Larasharp.Hashing.Argon2.")]
+    [InlineData("bcrypt", "HASH_DRIVER=bcrypt needs package Larasharp.Hashing.Bcrypt.")]
+    [InlineData("argon", "HASH_DRIVER=argon needs package Larasharp.Hashing.Argon2.")]
+    [InlineData("argon2i", "HASH_DRIVER=argon2i needs package Larasharp.Hashing.Argon2.")]
+    [InlineData("argon2id", "HASH_DRIVER=argon2id needs package Larasharp.Hashing.Argon2.")]
     [InlineData("custom", "HASH_DRIVER names a driver that no installed package registers.")]
     public async Task ADefaultDriverWithoutItsPackageFailsAtStartup(string driver, string expected)
     {

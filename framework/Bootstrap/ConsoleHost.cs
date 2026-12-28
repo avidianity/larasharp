@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Console;
@@ -81,11 +82,25 @@ public static class ConsoleHost
                 ? CommandExitCodes.Interrupted
                 : CommandExitCodes.Success;
         }
+        catch (Exception error) when (command is not null && Describe(host.Services, error) is { } message)
+        {
+            throw new CommandFailedException(message, error);
+        }
         finally
         {
             if (started)
                 await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
         }
+    }
+
+    private static string? Describe(IServiceProvider services, Exception error)
+    {
+        if (error is OperationCanceledException or OutOfMemoryException or CommandFailedException)
+            return null;
+        foreach (var describer in services.GetServices<IFailureDescriber>())
+            if (describer.Describe(error) is { } message)
+                return message;
+        return null;
     }
 
     internal static IHost Build(

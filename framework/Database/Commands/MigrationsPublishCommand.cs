@@ -18,7 +18,7 @@ internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICom
         var published = await MigrationPublisher.PublishAsync(
             [.. services.GetServices<PackageSql>()],
             driver,
-            services.GetRequiredService<IHostEnvironment>().ContentRootPath,
+            database.ResolveRoot(services),
             services.GetService<TimeProvider>() ?? TimeProvider.System,
             cancellationToken).ConfigureAwait(false);
         foreach (var migration in published)

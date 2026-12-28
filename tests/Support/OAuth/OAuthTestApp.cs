@@ -127,7 +127,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
 
     internal static ApplicationDefinition Define(
         Action<OAuthOptions>? configure = null, IServiceProviderModule[]? modules = null, Action<IEndpointRouteBuilder>? routes = null) =>
-        ApplicationDefinition.Create(typeof(Application).Assembly)
+        ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(Packages.All)
             .WithProviders(() => [new OAuthServiceProvider(options =>
             {
                 options.RequestsPerMinute = 10_000;

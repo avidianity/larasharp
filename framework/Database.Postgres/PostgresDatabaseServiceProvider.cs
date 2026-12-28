@@ -11,7 +11,7 @@ using Npgsql;
 namespace Larasharp.Framework.Database;
 
 /// <summary>Registers the PostgreSQL driver under the <c>pgsql</c> connection name, and the data source of a central PostgreSQL database.</summary>
-public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
+public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule, IFailureDescriber
 {
     /// <summary>
     /// Keeps a driver that the application registered under the same name before. Without a central PostgreSQL database there is no data source,
@@ -20,6 +20,7 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFailureDescriber>(this));
         services.AddTelemetrySource("Npgsql");
         services.TryAddSingleton(new DefaultDatabaseDriver(PostgresConnectionOptions.DriverName));
         services.TryAddKeyedSingleton<IDatabaseDriver, PostgresDatabaseDriver>(PostgresConnectionOptions.DriverName);
@@ -65,4 +66,7 @@ public sealed class PostgresDatabaseServiceProvider : IServiceProviderModule
 
     /// <summary>Marks that the data source of the central database was registered.</summary>
     private sealed class CentralDataSource;
+
+    string? IFailureDescriber.Describe(Exception error) =>
+        error is NpgsqlException ? PostgresErrors.DescribeConnectionFailure(error) : null;
 }

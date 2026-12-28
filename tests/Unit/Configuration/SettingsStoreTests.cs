@@ -147,7 +147,7 @@ public sealed class SettingsStoreTests
     }
 
     [Theory]
-    [InlineData("redis", "CACHE_STORE=redis needs the package Larasharp.Cache.Redis.")]
+    [InlineData("redis", "CACHE_STORE=redis needs package Larasharp.Cache.Redis.")]
     [InlineData("acme", "CACHE_STORE names a driver that no installed package registers.")]
     public async Task StartupNamesThePackageOfAMissingDriver(string driver, string message)
     {

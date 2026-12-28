@@ -195,6 +195,7 @@ public sealed class PusherBroadcastDriverTests
     {
         var services = new ServiceCollection().AddSingleton(SettingsStore.Load(fixture.PathName));
         new BroadcastingServiceProvider().Register(services);
+        new EncryptionBroadcastingServiceProvider().Register(services);
         new PusherBroadcastingServiceProvider().Register(services);
         return services.BuildServiceProvider();
     }

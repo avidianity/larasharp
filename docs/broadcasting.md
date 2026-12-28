@@ -19,12 +19,12 @@ Supported drivers:
 - `redis` - publishes JSON envelopes to Redis pub/sub channels for a WebSocket server of your own (provided by `Larasharp.Broadcasting.Redis`).
   Laravel Echo cannot read these channels, and the built-in WebSocket server does not deliver them.
 
-`Larasharp.Framework` already contains the driver packages and the encryption package.
-An application that references `Larasharp.Broadcasting` on its own adds the packages it uses and registers their providers:
+Install the packages for the features you use.
+The [generated package list](architecture.md#installed-packages) registers their providers, including dependencies.
 
 | Package | Provider | Use it for |
 | --- | --- | --- |
-| `Larasharp.Broadcasting.Pusher` | `PusherBroadcastingServiceProvider` | `pusher`, `reverb`; it also registers the encryption provider |
+| `Larasharp.Broadcasting.Pusher` | `PusherBroadcastingServiceProvider` | `pusher`, `reverb`; it depends on the encryption package |
 | `Larasharp.Broadcasting.Encryption` | `EncryptionBroadcastingServiceProvider` | `private-encrypted-*` channels on every other driver |
 | `Larasharp.Broadcasting.Redis` | `RedisBroadcastingServiceProvider` | `redis`, and events between several WebSocket servers |
 
@@ -32,8 +32,8 @@ Without its package, a driver fails with an error that names the package.
 The second form is for a connection that an event selects with `BroadcastConnection()`:
 
 ```text
-BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.
-Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.
+BROADCAST_CONNECTION=pusher needs package Larasharp.Broadcasting.Pusher.
+Broadcast connection 'pusher' needs package Larasharp.Broadcasting.Pusher.
 ```
 
 Environment variables:

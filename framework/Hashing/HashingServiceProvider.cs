@@ -30,7 +30,8 @@ public sealed class HashingServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         cancellationToken.ThrowIfCancellationRequested();
-        _ = services.GetRequiredService<IHashManager>().Driver();
+        if ((services.GetService<HashingOptions>() ?? new HashingOptions()).ResolveDriver(services) is not null)
+            _ = services.GetRequiredService<IHashManager>().Driver();
         return Task.CompletedTask;
     }
 }

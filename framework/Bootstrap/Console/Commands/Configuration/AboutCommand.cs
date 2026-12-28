@@ -12,7 +12,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
-using Larasharp.Framework.Telemetry;
+using Larasharp.Framework.Support;
 using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -56,13 +56,14 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     {
         using var host = ConsoleHost.Build(Definition, root, options, Declaration);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
+        var telemetry = host.Services.GetService<TelemetryStatus>()?.Enabled == true ? "enabled" : "disabled";
         var guard = host.Services.GetRequiredService<AuthOptions>().Guard ?? NullAuthGuard.GuardName;
         var databaseOptions = host.Services.GetRequiredService<DatabaseOptions>();
         var database = databaseOptions.IsConfigured(host.Services)
             ? databaseOptions.ResolveDriverName(host.Services) ?? "unconfigured"
             : "unconfigured";
         var catalog = host.Services.GetRequiredService<DriverCatalog>();
-        var drivers = Drivers(options, guard, database, catalog);
+        var drivers = Drivers(options, guard, database, catalog, telemetry);
         if (!readsState)
             return (Unknown, drivers);
         if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
@@ -135,7 +136,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("maintenance", maintenance),
     ];
 
-    private static KeyValuePair<string, string>[] Drivers(SettingsStore options, string guard, string database, DriverCatalog catalog) =>
+    private static KeyValuePair<string, string>[] Drivers(SettingsStore options, string guard, string database, DriverCatalog catalog, string telemetry) =>
     [
         new("database", database == "unconfigured" ? database : catalog.MaskDisplay("DB_CONNECTION", database)),
         new("cache", catalog.MaskDisplay("CACHE_STORE", options.Get<CacheOptions>().Store)),
@@ -147,7 +148,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("auth", catalog.MaskDisplay("AUTH_GUARD", guard)),
         new("logging", catalog.MaskDisplay("LOG_CHANNEL", options.Get<LogOptions>().Channel)),
         new("maintenance", catalog.MaskDisplay("MAINTENANCE_DRIVER", options.Get<AppOptions>().MaintenanceDriver)),
-        new("telemetry", options.Get<TelemetryOptions>().Enabled ? "enabled" : "disabled"),
+        new("telemetry", telemetry),
     ];
 
     private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)
