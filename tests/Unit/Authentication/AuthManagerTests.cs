@@ -14,6 +14,21 @@ namespace Larasharp.Tests.Unit.Authentication;
 
 public sealed class AuthManagerTests
 {
+    [Fact]
+    public async Task StartupHidesUnknownGuardNames()
+    {
+        var services = new ServiceCollection().AddSingleton(new SettingsStore(new Dictionary<string, string>
+        {
+            ["AUTH_GUARD"] = "canaryGuard",
+        }));
+        var auth = new AuthenticationServiceProvider();
+        auth.Register(services);
+        await using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => auth.BootAsync(provider, Token));
+        Assert.DoesNotContain("canaryGuard", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("AUTH_GUARD", error.Message, StringComparison.Ordinal);
+    }
+
     private static readonly DateTimeOffset FixedNow = new(2031, 2, 2, 12, 0, 0, TimeSpan.Zero);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

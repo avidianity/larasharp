@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Events;
 using Larasharp.Framework.Events.Contracts;
@@ -58,7 +59,7 @@ public sealed class AuthManager : IAuthManager
         if (guards.TryGetValue(target, out var registered))
             return registered;
 
-        throw new InvalidOperationException($"Authentication guard '{target}' is not registered.");
+        throw new InvalidOperationException(SettingsError.UnregisteredDriver("AUTH_GUARD", target).Message);
     }
 
     public void Extend(string name, IAuthGuard guard) => registry.Extend(name, guard);

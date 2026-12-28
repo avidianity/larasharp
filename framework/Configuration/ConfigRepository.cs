@@ -12,11 +12,14 @@ namespace Larasharp.Framework.Configuration;
 public sealed class ConfigRepository : IConfigRepository
 {
     private readonly SettingsStore? source;
+    private readonly DriverCatalog? catalog;
     private readonly ConcurrentDictionary<string, object?> entries = new(StringComparer.OrdinalIgnoreCase);
 
     public ConfigRepository()
     {
     }
+
+    internal ConfigRepository(SettingsStore options, DriverCatalog catalog) : this(options) => this.catalog = catalog;
 
     public ConfigRepository(SettingsStore options)
     {
@@ -182,7 +185,8 @@ public sealed class ConfigRepository : IConfigRepository
         {
             if (value is null)
                 continue;
-            result[key] = display?.GetValueOrDefault(key) == ConfigMasking.Hidden ? ConfigMasking.Hidden : FormatDisplay(key, value);
+            var text = display?.GetValueOrDefault(key) == ConfigMasking.Hidden ? ConfigMasking.Hidden : FormatDisplay(key, value);
+            result[key] = catalog?.MaskDisplay(key, text) ?? text;
         }
         return result;
     }

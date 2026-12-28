@@ -8,13 +8,14 @@ public sealed class ConfigurationServiceProvider(SettingsStore options) : IServi
 {
     public void Register(IServiceCollection services)
     {
-        var repository = new ConfigRepository(options);
+        var catalog = new DriverCatalog(services);
+        var repository = new ConfigRepository(options, catalog);
         options.Freeze();
         services.TryAddSingleton(options);
         if (SettingsServices.FindStore(services) != options)
             throw new InvalidOperationException("Register only one SettingsStore instance.");
+        services.TryAddSingleton(catalog);
         services.AddSettings<AppOptions>();
-        services.TryAddSingleton(new DriverCatalog(services));
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         if (string.Equals(options.Get<AppOptions>().MaintenanceDriver, "file", StringComparison.Ordinal))

@@ -53,7 +53,8 @@ public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<Cou
 ```
 
 - The provider of the package calls `services.AddSettings<CourierSettings>()`, which makes the record available for injection.
-  A host without `ConfigurationServiceProvider` registers the instance first, with `services.AddSingleton(options)`.
+  A host without `ConfigurationServiceProvider` registers its `SettingsStore` instance first with `services.AddSingleton(store)`.
+  In this host, finish changes before the container resolves the first settings record.
   A factory is refused, because a provider reads its settings before the container exists.
 - `Read` only parses, and never demands a value.
   An installed package that the application does not use must not stop the start, and the application can still supply the value in code.
@@ -143,4 +144,5 @@ Both drivers apply to HTTP requests, `schedule:run` and `schedule:work` (unless 
 ## Diagnostics
 
 - `about [--only=environment,drivers] [--json]` prints application metadata, active drivers, and maintenance state.
-- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `redis`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `broadcasting`, `rate_limits`) or key prefix.
+- `config:show [key-or-section]` prints the environment inputs read by settings records with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `redis`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `broadcasting`, `rate_limits`) or key prefix.
+  If code changes `APP_LOCALE=en` to `fr-CA`, the command still shows the input `APP_LOCALE=en`.

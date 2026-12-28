@@ -33,6 +33,24 @@ public sealed class DriverSettingsTests
     };
 
     [Theory]
+    [InlineData("DB_CONNECTION", "sqlite")]
+    [InlineData("LOG_STACK", "daily,stderr")]
+    [InlineData("MAIL_FAILOVER_MAILERS", "array,log")]
+    public void RepositoryMasksUnknownDrivers(string key, string known)
+    {
+        using var fixture = new Fixture();
+        foreach (var value in new[] { known, "canaryValue" })
+        {
+            var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { [key] = value });
+            var services = new ServiceCollection();
+            Framework.Bootstrap.FrameworkProviders.Register(services, options, App.Bootstrap.Application.Configure(), []);
+            using var provider = services.BuildServiceProvider();
+            var masked = provider.GetRequiredService<ConfigRepository>().Masked();
+            Assert.Equal(value == known ? known : "***", masked[key]);
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(Drivers))]
     public async Task ConfigShowUsesTheDriverCatalog(string section, string key, string registered)
     {
