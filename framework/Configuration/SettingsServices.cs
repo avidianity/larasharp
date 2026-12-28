@@ -114,6 +114,13 @@ public static class SettingsServices
         return services.GetRequiredService<DriverCatalog>().MaskDisplay;
     }
 
+    /// <summary>Lists driver registrations before a host or settings store exists.</summary>
+    public static IReadOnlyList<string> DriverNames<TDriver>(this IServiceCollection services) where TDriver : notnull
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return new DriverCatalog(services).NamesOf(typeof(TDriver));
+    }
+
     /// <summary>Lists registered driver names without resolving the drivers.</summary>
     public static IReadOnlyList<string> DriverNames<TDriver>(this IServiceProvider services) where TDriver : notnull
     {
