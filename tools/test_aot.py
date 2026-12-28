@@ -209,8 +209,9 @@ class VerifyAotTests(unittest.TestCase):
 
     def test_render_csproj_includes_all_core_modules(self):
         csproj = verify_aot.render_csproj(Path("/repo"))
-        for module in verify_aot.CORE_MODULES:
-            self.assertIn(f"Larasharp.{module}.csproj", csproj)
+        for project in (verify_aot.ROOT / "framework").glob("*/*.csproj"):
+            self.assertEqual(1, csproj.count(project.name))
+        self.assertEqual(len(verify_aot.ANALYZERS), csproj.count('OutputItemType="Analyzer"'))
         self.assertNotIn("<PublishAot>true</PublishAot>", csproj)
 
         aot_csproj = verify_aot.render_csproj(Path("/repo"), native_aot=True)

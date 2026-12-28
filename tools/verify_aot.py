@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 import aot_starter
 from aot_smoke_broadcasting import BROADCAST_SMOKE
@@ -21,27 +22,10 @@ RUN_TIMEOUT = 30
 SMOKE_MARKER = "AOT_SMOKE_OK"
 STARTER_WARNING_LIMITS = {"Trimmed": 254, "NativeAOT": 156}
 
-CORE_MODULES = (
-    "Support", "Foundation", "Configuration", "Encryption", "Hashing", "Hashing.Argon2", "Hashing.Bcrypt",
-    "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
-    "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
-    "Broadcasting.Redis", "Cache", "Database", "Database.Postgres", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mail", "Mcp", "Notifications.Database", "OAuth",
-    "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router",
-)
-
-ZERO_WARNING_MODULES = frozenset({
-    "Larasharp.Broadcasting", "Larasharp.Broadcasting.Encryption", "Larasharp.Broadcasting.Pusher", "Larasharp.Broadcasting.Redis",
-    "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing", "Larasharp.Hashing.Argon2", "Larasharp.Hashing.Bcrypt",
-    "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
-    "Larasharp.Database", "Larasharp.Database.Postgres", "Larasharp.Database.Sqlite", "Larasharp.Database.Translation", "Larasharp.Filesystem",
-    "Larasharp.Mcp",
-    "Larasharp.Notifications.Database",
-    "Larasharp.OAuth",
-    "Larasharp.Tenancy",
-    "Larasharp.Tenancy.Cells",
-    "Larasharp.Tenancy.Cells.Control",
-    "Larasharp.Tenancy.Cells.Router",
-})
+PROJECTS = sorted((ROOT / "framework").glob("*/*.csproj"))
+ANALYZERS = {project.parent.name for project in PROJECTS
+             if ET.parse(project).findtext(".//BuildOutputTargetFolder", "").startswith("analyzers/")}
+CORE_MODULES = tuple(project.parent.name for project in PROJECTS if project.parent.name not in ANALYZERS)
 
 KNOWN_WARNING_CEILINGS = {
     "Larasharp.Authorization": 6,
@@ -59,6 +43,8 @@ KNOWN_WARNING_CEILINGS = {
     "Larasharp.Redis": 4,
     "Larasharp.Validation": 37,
 }
+
+ZERO_WARNING_MODULES = frozenset(f"Larasharp.{module}" for module in CORE_MODULES) - KNOWN_WARNING_CEILINGS.keys()
 
 WARNING_RE = re.compile(
     r"^(?P<prefix>.*?)\b(?:(?:Trim|Aot|AOT)\s+analysis\s+)?warning\s+"
@@ -92,9 +78,9 @@ def render_csproj(repo_root=ROOT, modules=CORE_MODULES, native_aot=False):
         f'    <ProjectReference Include="{root / "framework" / module / f"Larasharp.{module}.csproj"}" />'
         for module in modules
     )
-    generator = "Foundation.Generators"
-    generators = root / "framework" / generator / f"Larasharp.{generator}.csproj"
-    refs += f'\n    <ProjectReference Include="{generators}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />'
+    for generator in sorted(ANALYZERS):
+        generators = root / "framework" / generator / f"Larasharp.{generator}.csproj"
+        refs += f'\n    <ProjectReference Include="{generators}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />'
     aot_prop = "    <PublishAot>true</PublishAot>\n" if native_aot else ""
     return (
         '<Project Sdk="Microsoft.NET.Sdk">\n'

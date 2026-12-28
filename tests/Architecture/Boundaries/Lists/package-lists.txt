@@ -2,21 +2,3 @@
 # Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
-
-tools/verify_aot.py | does not name Bootstrap
-tools/verify_aot.py | does not name Cache.Database
-tools/verify_aot.py | does not name Cache.Redis
-tools/verify_aot.py | does not name Console
-tools/verify_aot.py | does not name Events
-tools/verify_aot.py | does not name Filesystem.Azure
-tools/verify_aot.py | does not name Http
-tools/verify_aot.py | does not name Notifications
-tools/verify_aot.py | does not name OpenApi
-tools/verify_aot.py | does not name Queue
-tools/verify_aot.py | does not name Queue.Database
-tools/verify_aot.py | does not name Queue.Redis
-tools/verify_aot.py | does not name Redis
-tools/verify_aot.py | does not name Scheduling
-tools/verify_aot.py | does not name Telemetry
-tools/verify_aot.py | does not name Testing
-tools/verify_aot.py | does not name Validation
