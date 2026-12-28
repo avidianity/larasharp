@@ -10,3 +10,4 @@ framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | po
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | redis
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | redis
+framework/Testing/QueueFakeRecorder.cs | CreateSetup | redis

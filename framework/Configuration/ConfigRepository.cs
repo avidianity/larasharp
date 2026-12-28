@@ -69,7 +69,7 @@ public sealed class ConfigRepository : IConfigRepository
             return defaultValue ?? throw Missing(key);
         if (value is int number)
             return number;
-        if (value is string text && int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
+        if (value is string text && SettingConversions.TryInteger(text, out var parsed))
             return parsed;
         throw InvalidType(key, "integer", value);
     }
@@ -85,7 +85,7 @@ public sealed class ConfigRepository : IConfigRepository
             decimal number => (double)number,
             int number => number,
             long number => number,
-            string text when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) => parsed,
+            string text when SettingConversions.TryFloat(text, out var parsed) => parsed,
             _ => throw InvalidType(key, "float", value),
         };
     }
@@ -96,7 +96,7 @@ public sealed class ConfigRepository : IConfigRepository
             return defaultValue ?? throw Missing(key);
         if (value is bool flag)
             return flag;
-        if (value is string text && bool.TryParse(text, out var parsed))
+        if (value is string text && SettingConversions.TryBoolean(text, out var parsed))
             return parsed;
         throw InvalidType(key, "boolean", value);
     }
@@ -109,7 +109,7 @@ public sealed class ConfigRepository : IConfigRepository
         {
             IReadOnlyList<string> list => list,
             IEnumerable<string> sequence => [.. sequence],
-            string text => text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+            string text => SettingConversions.List(text),
             _ => throw InvalidType(key, "array", value),
         };
     }
@@ -120,8 +120,7 @@ public sealed class ConfigRepository : IConfigRepository
             return defaultValue ?? throw Missing(key);
         if (value is TEnum typed)
             return typed;
-        if (value is string text && System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var parsed)
-            && text.Equals(System.Enum.GetName(parsed), StringComparison.OrdinalIgnoreCase))
+        if (value is string text && SettingConversions.TryEnum<TEnum>(text, out var parsed))
             return parsed;
         throw InvalidType(key, typeof(TEnum).Name, value);
     }

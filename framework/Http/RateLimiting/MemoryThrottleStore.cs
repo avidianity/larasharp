@@ -10,7 +10,7 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, I
     private long nextSweep;
 
     public string SingleServerReason => "MemoryThrottleStore keeps HTTP rate-limit counters in process memory.";
-    public string SingleServerFix => "Set CACHE_STORE=redis with REDIS_CONNECTION, set CACHE_STORE=database with PostgreSQL, or register a shared IThrottleStore.";
+    public string SingleServerFix => "Set CACHE_STORE to a shared cache driver or register a shared IThrottleStore. See docs/modules.md#package-directory.";
 
     internal int TrackedCount => local.Count;
 

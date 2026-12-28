@@ -78,11 +78,8 @@ public sealed class TenancyOptionsTests
         Assert.Equal("TENANCY_DB_PORT", Assert.Throws<InvalidDataException>(() => Load(new() { ["TENANCY_DB_PORT"] = "many" })).Message);
 
     [Fact]
-    public void OldSqliteDirectoryVariableIsRefused()
-    {
-        var error = Assert.Throws<InvalidDataException>(() => Load(new() { ["TENANCY_SQLITE_DIR"] = "storage/tenants" }));
-        Assert.Equal("TENANCY_SQLITE_DIR is now DB_SQLITE_DIR.", SettingsError.Describe(error, "is not valid."));
-    }
+    public void TenancyIgnoresDriverSettings() =>
+        Assert.Equal(new TenancyOptions().DatabasePrefix, Load(new() { ["TENANCY_SQLITE_DIR"] = "storage/tenants" }).DatabasePrefix);
 
     [Fact]
     public void InvalidSettingsNameTheVariable()

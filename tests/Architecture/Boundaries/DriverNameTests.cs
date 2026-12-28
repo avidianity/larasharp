@@ -38,6 +38,11 @@ public sealed class DriverNameTests
         where !(file.Package.StartsWith(Cells.Package, StringComparison.Ordinal) && choice.Word == Cells.Word)
         select file.Report(choice.Place, choice.Word));
 
+    [Fact]
+    public void CoreBroadcastingDoesNotSignOutboundRequests() =>
+        Assert.DoesNotContain(SourceFile.Framework.Where(static file => file.Package == "Broadcasting")
+            .SelectMany(static file => file.Identifiers()), static token => token.ValueText is "BuildRestQueryString" or "ComputeBodyMd5");
+
     [Theory]
     [InlineData("options.Driver == \"sync\"", "sync")]
     [InlineData("new[] { \"sync\", \"null\" }.Contains(options.Default)", "sync null")]
@@ -68,7 +73,8 @@ public sealed class DriverNameTests
     [Theory]
     [InlineData("Set CACHE_STORE=redis, or PostgreSQL.", "redis postgresql")]
     [InlineData("database.connections.pgsql.driver", "pgsql")]
-    [InlineData("REDIS_CONNECTION", "")]
+    [InlineData("REDIS_CONNECTION", "redis")]
+    [InlineData("DB_SQLITE_DIR", "sqlite")]
     [InlineData("pusher:ping", "")]
     [InlineData("pusher", "pusher")]
     [InlineData("rediscover the azurite", "")]

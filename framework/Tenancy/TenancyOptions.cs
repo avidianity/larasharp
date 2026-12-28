@@ -16,8 +16,6 @@ public sealed record TenancyOptions : ISettingsResolver<TenancyOptions>
     public static TenancyOptions Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
-        if (env.OptionalString("TENANCY_SQLITE_DIR") is not null)
-            throw SettingsError.Of("TENANCY_SQLITE_DIR", "is now DB_SQLITE_DIR.");
         var defaults = new TenancyOptions();
         return defaults with
         {

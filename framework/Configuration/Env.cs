@@ -1,7 +1,6 @@
 using Larasharp.Framework.Support;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -53,7 +52,7 @@ public sealed class Env
         var text = OptionalString(key);
         if (text is null)
             return null;
-        return int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed)
+        return SettingConversions.TryInteger(text, out var parsed)
             ? parsed
             : throw SettingsError.Of(key, "must be a whole number.");
     }
@@ -65,7 +64,7 @@ public sealed class Env
         var text = OptionalString(key);
         if (text is null)
             return defaultValue;
-        return bool.TryParse(text, out var parsed) ? parsed : throw SettingsError.Of(key, "must be true or false.");
+        return SettingConversions.TryBoolean(text, out var parsed) ? parsed : throw SettingsError.Of(key, "must be true or false.");
     }
 
     public Secret Secret(string key, string defaultValue = "") => OptionalSecret(key) ?? new Secret(defaultValue);
@@ -92,8 +91,9 @@ public sealed class Env
 
     /// <summary>Reads comma-separated secrets without recording any part of the list for display.</summary>
     public IReadOnlyList<Secret> SecretList(string key, bool keepEmpty = false) =>
-        OptionalSecret(key)?.Reveal().Split(',', StringSplitOptions.TrimEntries | (keepEmpty ? StringSplitOptions.None : StringSplitOptions.RemoveEmptyEntries))
-            .Select(static value => new Secret(value)).ToArray() ?? [];
+        OptionalSecret(key) is { } secret
+            ? SettingConversions.List(secret.Reveal(), keepEmpty).Select(static value => new Secret(value)).ToArray()
+            : [];
 
     public Uri Uri(string key, Uri defaultValue) => OptionalUri(key) ?? defaultValue;
 
@@ -114,7 +114,7 @@ public sealed class Env
         var text = OptionalString(key);
         return text is null
             ? defaultValue ?? []
-            : text.Split(',', StringSplitOptions.TrimEntries | (keepEmpty ? StringSplitOptions.None : StringSplitOptions.RemoveEmptyEntries));
+            : SettingConversions.List(text, keepEmpty);
     }
 
     public TEnum Enum<TEnum>(string key, TEnum defaultValue) where TEnum : struct, Enum
@@ -122,8 +122,7 @@ public sealed class Env
         var text = OptionalString(key);
         if (text is null)
             return defaultValue;
-        return System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var parsed)
-            && text.Equals(System.Enum.GetName(parsed), StringComparison.OrdinalIgnoreCase)
+        return SettingConversions.TryEnum<TEnum>(text, out var parsed)
             ? parsed
             : throw SettingsError.Of(key, $"must be one of: {string.Join(", ", System.Enum.GetNames<TEnum>())}.");
     }

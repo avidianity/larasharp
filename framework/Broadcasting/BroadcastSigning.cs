@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -7,7 +5,7 @@ using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting;
 
-/// <summary>Computes and verifies Pusher/Reverb HMAC-SHA256 channel signatures, HTTP REST signatures, and the keys of encrypted channels.</summary>
+/// <summary>Computes and verifies HMAC-SHA256 channel signatures and the keys of encrypted channels.</summary>
 public static partial class BroadcastSigning
 {
     private const int MasterKeyBytes = 32;
@@ -107,26 +105,6 @@ public static partial class BroadcastSigning
         }
     }
 
-    /// <summary>Builds the signed Pusher HTTP REST query string for <c>POST /apps/{appId}/events</c>.</summary>
-    public static string BuildRestQueryString(
-        string key,
-        Secret secret,
-        string path,
-        ReadOnlySpan<byte> bodyBytes,
-        DateTimeOffset timestamp)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentNullException.ThrowIfNull(secret);
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-
-        var unix = timestamp.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-        var bodyMd5 = ComputeBodyMd5(bodyBytes);
-        var unsignedQuery = $"auth_key={Uri.EscapeDataString(key)}&auth_timestamp={unix}&auth_version=1.0&body_md5={bodyMd5}";
-        var stringToSign = $"POST\n{path}\n{unsignedQuery}";
-        var signature = HmacSha256Hex(secret.Reveal(), stringToSign);
-        return $"{unsignedQuery}&auth_signature={signature}";
-    }
-
     /// <summary>Returns the presence data as the JSON text that clients and signatures expect, or null without data.</summary>
     public static string? SerializeChannelData(object? channelData) => channelData switch
     {
@@ -172,10 +150,6 @@ public static partial class BroadcastSigning
         var hash = HMACSHA256.HashData(keyBytes, payloadBytes);
         return Convert.ToHexStringLower(hash);
     }
-
-    [SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Required by the Pusher HTTP REST API body_md5 specification.")]
-    private static string ComputeBodyMd5(ReadOnlySpan<byte> bodyBytes) =>
-        Convert.ToHexStringLower(MD5.HashData(bodyBytes));
 
     [GeneratedRegex(@"\A[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex SocketIdPattern();

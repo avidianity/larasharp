@@ -39,7 +39,7 @@ public sealed class PusherBroadcastDriverTests
         Assert.Equal("api-us2.pusher.com", uri.Host);
         Assert.Equal("/apps/app-1/events", uri.AbsolutePath);
 
-        var expectedQuery = BroadcastSigning.BuildRestQueryString(
+        var expectedQuery = PusherSigning.BuildRestQueryString(
             "key-1", new Secret("secret-1"), "/apps/app-1/events", Encoding.UTF8.GetBytes(body), clock.GetUtcNow());
         Assert.Equal("?" + expectedQuery, uri.Query);
 

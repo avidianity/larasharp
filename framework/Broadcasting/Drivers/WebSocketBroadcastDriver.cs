@@ -33,7 +33,7 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
 
     public bool IsSingleServerOnly => !hub.HasBackplane;
     public string SingleServerReason => "WebSocketBroadcastDriver delivers messages only to clients connected to the same process without a backplane.";
-    public string SingleServerFix => "Install Larasharp.Broadcasting.Redis and set REDIS_CONNECTION, or register a shared IBroadcastBackplane.";
+    public string SingleServerFix => "Install a shared WebSocket backplane package or register a shared IBroadcastBackplane. See docs/modules.md#package-directory.";
 
     /// <inheritdoc />
     public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)

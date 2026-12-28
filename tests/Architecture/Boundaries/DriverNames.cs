@@ -62,10 +62,7 @@ internal static partial class DriverNames
     /// <summary>In a sentence, slack is also an ordinary word.</summary>
     private static bool IsProse(string text, Match match) => match.Value == "slack" && text.Contains(' ', StringComparison.Ordinal);
 
-    /// <summary>
-    /// The names of settings, such as <c>REDIS_CONNECTION</c>, which have their own rule, and the events of the Pusher protocol, which the
-    /// own WebSocket server speaks.
-    /// </summary>
-    [GeneratedRegex(@"\b[A-Z][A-Z0-9]*(_[A-Z0-9]*)+|\bpusher(_internal\b|(_internal)?:\w+)", RegexOptions.CultureInvariant)]
+    /// <summary>The built-in WebSocket server speaks these wire protocol events.</summary>
+    [GeneratedRegex(@"\bpusher(_internal\b|(_internal)?:\w+)", RegexOptions.CultureInvariant)]
     private static partial Regex NoNames();
 }

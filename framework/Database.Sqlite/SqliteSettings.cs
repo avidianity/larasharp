@@ -31,6 +31,8 @@ public sealed record SqliteSettings : ISettings<SqliteSettings>
     public static SqliteSettings Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
+        if (env.OptionalString("TENANCY_SQLITE_DIR") is not null)
+            throw SettingsError.Of("TENANCY_SQLITE_DIR", "is now DB_SQLITE_DIR.");
         return new()
         {
             Database = env.String("DB_DATABASE", ""),

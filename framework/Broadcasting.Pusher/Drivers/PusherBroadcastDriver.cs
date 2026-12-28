@@ -85,7 +85,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         var path = $"/apps/{Uri.EscapeDataString(options.AppId)}/events";
         var host = string.IsNullOrWhiteSpace(options.Host) ? $"api-{options.Cluster}.pusher.com" : options.Host;
         var body = WriteBody(batch, eventName, dataJson, socketId);
-        var query = BroadcastSigning.BuildRestQueryString(options.Key, options.Secret, path, body, time.GetUtcNow());
+        var query = PusherSigning.BuildRestQueryString(options.Key, options.Secret, path, body, time.GetUtcNow());
         var uri = new Uri($"{options.Scheme}://{host}:{options.Port}{path}?{query}");
 
         using var content = new ByteArrayContent(body);

@@ -213,6 +213,7 @@ settings.Change<SqliteSettings>((sqlite, env) => sqlite with
 ```
 
 Rename `TENANCY_SQLITE_DIR` to `DB_SQLITE_DIR` and preserve the existing path.
+Only the SQLite driver checks for the old setting now.
 The SQLite package already reads this key when you use its built-in defaults.
 
 In hand-built hosts, register one store instance and finish all changes before the first settings read.
@@ -342,6 +343,9 @@ Prefer a keyed registration for an unrelated data source so other consumers stil
 
 ### Prepare SQL and migrations
 
+Remove `IncludeDown` from `MigrationOptions` construction and deconstruction.
+The flag had no effect.
+
 Pass the driver after the data source in `SqlSession.RunAsync`.
 Replace migration command overloads taking a connection string with driver-backed connections.
 
@@ -431,6 +435,9 @@ Check existing Argon2 hashes against [resource limits](hashing.md).
 Each driver's `Info` and `IsHashed` recognize only that driver's hashes.
 
 ## Broadcasting
+
+Replace `BroadcastSigning.BuildRestQueryString` with `PusherSigning.BuildRestQueryString` from `Larasharp.Broadcasting.Pusher`.
+Channel authorization stays in `BroadcastSigning`.
 
 Set `BROADCAST_WEBSOCKET_KEY` and `BROADCAST_WEBSOCKET_SECRET` outside local and testing environments when selecting or mapping WebSockets.
 Pusher and Reverb credentials do not supply these settings.

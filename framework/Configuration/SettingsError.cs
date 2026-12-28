@@ -16,13 +16,13 @@ public static class SettingsError
         return error;
     }
 
-    /// <summary>Creates an error such as <c>REDIS_CONNECTION is required.</c></summary>
+    /// <summary>Creates an error such as <c>APP_NAME is required.</c></summary>
     public static InvalidDataException Missing(string setting) => Of(setting, "is required.");
 
     /// <summary>Creates the error for a setting that nobody changed after copying the example file.</summary>
     public static InvalidDataException Example(string setting) => Of(setting, "still has the value of the example file.");
 
-    /// <summary>Creates an error such as <c>REDIS_DATABASE must be a whole number.</c></summary>
+    /// <summary>Creates an error such as <c>DB_PORT must be a whole number.</c></summary>
     public static InvalidDataException Of(string setting, string problem)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(setting);

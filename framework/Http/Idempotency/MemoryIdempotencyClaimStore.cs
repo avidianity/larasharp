@@ -17,7 +17,7 @@ internal sealed class MemoryIdempotencyClaimStore(
     private long sequence;
 
     public string SingleServerReason => "MemoryIdempotencyClaimStore keeps HTTP idempotency claims and cached responses in process memory.";
-    public string SingleServerFix => "Set CACHE_STORE=redis with REDIS_CONNECTION, set CACHE_STORE=database with PostgreSQL, or register a shared IIdempotencyClaimStore.";
+    public string SingleServerFix => "Set CACHE_STORE to a shared cache driver or register a shared IIdempotencyClaimStore. See docs/modules.md#package-directory.";
 
     internal int TrackedCount => entries.Count;
     internal long TrackedBodyBytes => Interlocked.Read(ref totalBodyBytes);

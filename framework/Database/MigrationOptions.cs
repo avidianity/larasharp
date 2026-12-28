@@ -6,7 +6,6 @@ public sealed record MigrationOptions(
     int? Step = null,
     bool RequireHistoryTriggers = true,
     bool Force = false,
-    bool IncludeDown = false,
     string? SeederClass = null,
     bool Seed = false,
     bool ProhibitDestructive = false)

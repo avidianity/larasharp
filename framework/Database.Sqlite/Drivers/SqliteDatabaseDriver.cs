@@ -48,7 +48,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, IDatabaseSer
         "select 'main', name from sqlite_schema where type = 'table' and name not like 'sqlite!_%' escape '!' order by 2");
 
     public string SingleServerReason => "SqliteDatabaseDriver stores the database on one machine or in process memory.";
-    public string SingleServerFix => "Set DB_CONNECTION=pgsql with a shared PostgreSQL server, or register a shared IDatabaseDriver.";
+    public string SingleServerFix => "Set DB_CONNECTION to a shared database driver or register a shared IDatabaseDriver. See docs/modules.md#package-directory.";
 
     /// <inheritdoc />
     public DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath) => SqliteSettings.Read(env, connection, basePath);
