@@ -11,6 +11,10 @@ namespace Larasharp.Tests.Unit.Database;
 
 public sealed class PackageSqlFilesTests
 {
+    [Fact]
+    public void MigrationQueriesUseThePackagePrefix() =>
+        Assert.Equal("select 'pgsql'", new Framework.Database.Migrations.MigrationSql(Files[0]).Text("find"));
+
     private static readonly SqlAssembly Shop = new(
         ("sqlite.find", "select 'sqlite'"), ("sqlite.add", "select 1"), ("sqlite.migrations.1_create_shop", "create table shop (id integer)"),
         ("pgsql.find", "select 'pgsql'"), ("pgsql.add", "select 1"), ("pgsql.sweep", "select 1"),

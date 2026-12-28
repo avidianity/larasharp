@@ -24,6 +24,16 @@ public static class CellsSql
             NextStep = TenantApplication.NextStep,
         };
 
+    /// <summary>Lists ownership corrections for tables, routines and types owned by another login.</summary>
+    public static async Task<IReadOnlyList<string>> ForeignObjectsAsync(IDatabaseConnection connection, CancellationToken cancellationToken)
+    {
+        var sql = On(connection);
+        var foreign = new List<string>();
+        foreach (var query in (string[])["list_foreign_tables", "list_foreign_routines", "list_foreign_types"])
+            foreign.AddRange(await sql.ListAsync(query, static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false));
+        return foreign;
+    }
+
     /// <summary>Binds the cell directory queries to a database connection.</summary>
-    public static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
+    internal static EmbeddedSql On(IDatabaseConnection connection) => Files.On(connection);
 }

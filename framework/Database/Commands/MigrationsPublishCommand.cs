@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Database.Commands;
 
 /// <summary>Needs only the name of the driver and opens no connection, so it also runs before the database exists.</summary>
 [CommandSignature("migrations:publish", "Add the migrations of the installed packages.", Boots = false, SourceOnly = true)]
-public sealed class MigrationsPublishCommand(IServiceProvider services) : ICommand
+internal sealed class MigrationsPublishCommand(IServiceProvider services) : ICommand
 {
     /// <summary>Publishes the registered migrations for the selected database.</summary>
     public async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)

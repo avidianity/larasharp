@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <summary>PostgreSQL migration dialect using advisory locks, migrations table, and optional history trigger checks.</summary>
 public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
 {
-    private static readonly MigrationSql Sql = new(typeof(PostgresMigrationDialect).Assembly, "pgsql");
+    private static readonly MigrationSql Sql = new(new PackageSql("Larasharp.Database", "pgsql", typeof(PostgresMigrationDialect).Assembly, "Larasharp.Framework.Database.Sql"));
     private const string AcquireSessionLockSql = "select pg_advisory_lock(792640031);";
     private const string ReleaseSessionLockSql = "select pg_advisory_unlock(792640031);";
 

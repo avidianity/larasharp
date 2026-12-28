@@ -1,16 +1,11 @@
 using Larasharp.Framework.Database.Contracts;
-using System.Reflection;
 
 namespace Larasharp.Framework.Database.Migrations;
 
 /// <summary>Reads the SQL that a driver package embeds for its migration table, and runs the statements that all drivers share.</summary>
-/// <param name="assembly">The assembly of the driver package.</param>
-/// <param name="driver">The name of the driver, which is also the name of its folder.</param>
-/// <remarks>The statements do not go through <see cref="EmbeddedSql"/>, because the query listeners of the application see migrations.</remarks>
-public sealed class MigrationSql(Assembly assembly, string driver)
+/// <param name="files">The driver package's embedded queries.</param>
+public sealed class MigrationSql(PackageSql files)
 {
-    private readonly PackageSql files = new(assembly.GetName().Name!, driver, assembly, "Larasharp.Framework.Database.Sql");
-
     /// <summary>Gives the text of one embedded file as a query without parameters.</summary>
     public SqlQuery Read(string name) => SqlQuery.Raw(Text(name));
 

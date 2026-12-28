@@ -11,7 +11,6 @@ namespace Larasharp.Framework.Tenancy.Servers;
 internal sealed class DatabaseServerCheck(IDatabaseManager manager, ControlDatabase central, TimeProvider time)
 {
     private const int LimitMinutes = 2;
-    private static readonly string[] ForeignObjects = ["list_foreign_tables", "list_foreign_routines", "list_foreign_types"];
 
     /// <summary>Finds the problems. When the server stops answering or is too slow, it returns what it found until then.</summary>
     /// <param name="server">The server with everything that must be on it.</param>
@@ -120,10 +119,7 @@ internal sealed class DatabaseServerCheck(IDatabaseManager manager, ControlDatab
             await database.ExecuteAsync(SqlQuery.Raw($"set local role {database.Driver.QuoteIdentifier(login)}"), cancellationToken).ConfigureAwait(false);
             if (!await ControlSql.On(database).IsTrueAsync("has_schema_rights", cancellationToken).ConfigureAwait(false))
                 problems.Add($"The login '{login}' needs the rights usage and create on the schema public of database '{tenant.Database}'.");
-            foreach (var name in ForeignObjects)
-            {
-                problems.AddRange((await CellsSql.On(database).ListAsync(name, static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false))
-                    .Select(statement => $"Database '{tenant.Database}' has an object of another login. Run there: {statement}"));
-            }
+            var foreign = await CellsSql.ForeignObjectsAsync(database, cancellationToken).ConfigureAwait(false);
+            problems.AddRange(foreign.Select(statement => $"Database '{tenant.Database}' has an object of another login. Run there: {statement}"));
         }, cancellationToken: cancellationToken);
 }

@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <summary>SQLite migration dialect using file locks, a schema-free migrations table, and SQLite catalog wipes.</summary>
 public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 {
-    internal static readonly MigrationSql Sql = new(typeof(SqliteMigrationDialect).Assembly, "sqlite");
+    internal static readonly MigrationSql Sql = new(new PackageSql("Larasharp.Database", "sqlite", typeof(SqliteMigrationDialect).Assembly, "Larasharp.Framework.Database.Sql"));
 
     public bool SupportsWithoutForeignKeys => true;
 

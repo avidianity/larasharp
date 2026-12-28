@@ -59,10 +59,7 @@ internal sealed class CellPrepareCommand(
     /// <summary>A copy keeps the owners of the source, and only an owner can change a table, function or type.</summary>
     private static async Task CheckOwnerAsync(IServiceProvider services, Tenant tenant, CancellationToken cancellationToken)
     {
-        var sql = CellsSql.On(services.GetRequiredService<IDatabaseConnection>().OnWrite());
-        var foreign = new List<string>();
-        foreach (var query in (string[])["list_foreign_tables", "list_foreign_routines", "list_foreign_types"])
-            foreign.AddRange(await sql.ListAsync(query, static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false));
+        var foreign = await CellsSql.ForeignObjectsAsync(services.GetRequiredService<IDatabaseConnection>().OnWrite(), cancellationToken).ConfigureAwait(false);
         if (foreign.Count > 0)
             throw new TenancyException(
                 $"Database '{tenant.DatabaseName}' has objects of another login. Run these statements in this database as an administrator, and then run 'cell:prepare' again:\n"

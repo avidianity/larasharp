@@ -1,6 +1,5 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Database.Commands;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
@@ -61,10 +60,10 @@ public static class RuntimeCommands
         var attribute = command.Signature;
         if (attribute.SourceOnly && !source)
             return;
-        if (command.Type == typeof(MigrationsPublishCommand))
+        if (attribute.Name == "migrations:publish")
         {
             line.Register(attribute.Signature, description, context =>
-                CommandFailure.RunAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context), context.CancellationToken));
+                CommandFailure.RunAsync(() => InstalledDatabaseDrivers.PublishAsync(definition, root, context, command), context.CancellationToken));
             return;
         }
         var options = new CommandOptions(attribute.Aliases, attribute.Hidden, command.Type.IsAssignableTo(typeof(IIsolatableCommand)))

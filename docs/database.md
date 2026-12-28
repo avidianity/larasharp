@@ -318,3 +318,18 @@ In tests (`Larasharp.Testing`):
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 maintenance database (`CREATEDB` privilege) to run integration tests.
 The first test that needs the migrated tables prepares a template, each test works on its own copy and drops it, and the end of the run drops the template.
+
+## Migration history queries
+
+A driver can pass its `Larasharp.Framework.Database.PackageSql` to `Larasharp.Framework.Database.Migrations.MigrationSql`.
+Use the assembly and resource prefix of the driver, for example `new PackageSql("Example.Database", "sample", typeof(SampleDriver).Assembly, "Example.Sql")`.
+Embed these three resources using the driver's parameter syntax.
+
+- `Example.Sql.sample.bootstrap.sql` creates the history table if absent and takes no parameters.
+- `Example.Sql.sample.applied.sql` takes the row limit and returns rows ordered by migration name.
+  Its columns in order are name (string), checksum (string) and batch (32-bit integer).
+- `Example.Sql.sample.record.sql` inserts name, checksum and batch in that parameter order.
+
+Use `Read` for an additional query without parameters or `Text` for its SQL text.
+The dialect supplies any other queries it uses for locking, inspection or reset.
+See [SQL resources](modules.md#sql-resources) for package migrations published into the application.
