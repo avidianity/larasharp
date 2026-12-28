@@ -1,7 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Data.Sqlite;

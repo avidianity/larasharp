@@ -1,4 +1,6 @@
-namespace Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Mail.Contracts;
+
+namespace Larasharp.Framework.Mail;
 
 /// <summary>Fluent sending extensions for <see cref="IMailManager"/>.</summary>
 public static class MailManagerExtensions

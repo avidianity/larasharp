@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Foundation;

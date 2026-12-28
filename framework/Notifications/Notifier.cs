@@ -48,7 +48,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options) : INot
                 NotificationId = Guid.CreateVersion7(),
                 Instance = notification,
             };
-            await queue.DispatchAsync(job, dispatch, cancellationToken).ConfigureAwait(false);
+            await queue.Jobs.DispatchAsync(job, dispatch, cancellationToken).ConfigureAwait(false);
         }
     }
 

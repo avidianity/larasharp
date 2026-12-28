@@ -57,6 +57,15 @@ public sealed partial class SqlTests
         where !DriverNames.Databases.Contains(SqlFolder().Match(path).Groups["driver"].Value, StringComparer.Ordinal)
         select new Violation(path, path));
 
+    [Theory]
+    [InlineData("framework/Example/Sql/sqlite/read.sql", "sqlite")]
+    [InlineData("framework/Example/Sql/sqlite/migrations/1_create.sql", "sqlite")]
+    [InlineData("framework/Example/Queries/sqlite/read.sql", "")]
+    [InlineData("framework/Example/migrations/sqlite/1_create.sql", "")]
+    [InlineData("framework/Example/Other/Sql/sqlite/read.sql", "")]
+    public void FrameworkSqlRequiresTheFullPackagePath(string path, string expected) =>
+        Assert.Equal(expected, SqlFolder().Match(path).Groups["driver"].Value);
+
     [Fact]
     public void OnlyMigrationsCreateTables() => KnownViolations.Check("create-table",
         "only a migration creates a table, because the application may have no right to do it.",
@@ -94,7 +103,7 @@ public sealed partial class SqlTests
     public void ATableCountsOnlyInAStatement(string text, string expected) =>
         Assert.Equal(expected, string.Join(' ', FindTables(text, TableWithColumns())));
 
-    [GeneratedRegex(@"^(framework/[^/]+/Sql/(?<driver>[a-z]+)(/migrations(/tenant)?)?|(.+/)?[Mm]igrations/(?<driver>[a-z]+)|database/queries/(?<driver>[a-z]+))/[^/]+\.sql$",
+    [GeneratedRegex(@"^(framework/[^/]+/Sql/(?<driver>[a-z]+)(/migrations(/tenant)?)?|(?!framework/)(.+/)?[Mm]igrations/(?<driver>[a-z]+)|database/queries/(?<driver>[a-z]+))/[^/]+\.sql$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex SqlFolder();
 

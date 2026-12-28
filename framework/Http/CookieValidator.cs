@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Larasharp.Framework.Http.Contracts;
+namespace Larasharp.Framework.Http;
 
 internal static class CookieValidator
 {

@@ -1,6 +1,5 @@
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Encryption.Contracts;
-using Larasharp.Framework.Http.Contracts;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Larasharp.Framework.Http.Cookies;

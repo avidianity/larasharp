@@ -1,7 +1,7 @@
+using Larasharp.Framework.Foundation.Isolation;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Larasharp.Framework.Authentication.Contracts;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Authentication;

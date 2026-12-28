@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Foundation.Exceptions;

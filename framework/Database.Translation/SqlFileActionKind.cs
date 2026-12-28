@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Classifies what the translator did or would do for a target SQL file.</summary>
 public enum SqlFileActionKind

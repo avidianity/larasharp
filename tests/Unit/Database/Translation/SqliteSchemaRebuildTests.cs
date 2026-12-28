@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Targets;
 using Xunit;
 

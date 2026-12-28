@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Redis.Contracts;
+namespace Larasharp.Framework.Redis;
 
 /// <summary>Connection settings for a named Redis connection.</summary>
 public sealed record RedisConnectionOptions(

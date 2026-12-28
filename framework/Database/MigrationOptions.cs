@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Options controlling migration and seeding execution.</summary>
 public sealed record MigrationOptions(

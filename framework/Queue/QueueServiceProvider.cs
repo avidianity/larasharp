@@ -47,6 +47,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
         services.AddMemoryAtomicStore();
         services.AddSingleton(CreateQueueSetup);
         services.AddScoped(provider => new QueueManager(provider.GetRequiredService<QueueSetup>() with { Services = provider }));
+        services.TryAddScoped<IPackageJobs>(static provider => provider.GetRequiredService<QueueManager>().Jobs);
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)

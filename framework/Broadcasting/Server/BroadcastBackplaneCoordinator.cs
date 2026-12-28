@@ -1,5 +1,5 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 

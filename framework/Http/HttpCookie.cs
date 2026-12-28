@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Http.Contracts;
+namespace Larasharp.Framework.Http;
 
 /// <summary>Immutable representation of an outgoing HTTP cookie and its attributes.</summary>
 public sealed class HttpCookie

@@ -23,7 +23,7 @@ They stop honest mistakes, not a developer who wants to cheat.
 - `driver-names`, `driver-identifiers`: only the package of a driver contains its name, in text and in identifiers.
   The owners are in `DriverNames.cs`.
 - `driver-choices`: no code compares the name of a driver with an ordinary word such as `sync`.
-- `friend-assemblies`, `unused-friends`: a package shows its internals to no other package, and to no assembly that does not use them.
+- `friend-assemblies`, `unused-friends`: at most twelve pairs of framework packages share internals, and every entry must name a real use.
   These tests and `sql-constructors` read the built assemblies, so build the solution first.
 - `contracts`: a `Contracts` namespace holds interfaces, and the plain records and enums in their signatures.
 - `sql-loaders`, `sql-constructors`, `sql-folders`, `create-table`: the `Database` package loads all SQL (the constructor rule names the package, not the line), each file is in the folder of its driver, and only a migration creates a table.
@@ -49,7 +49,7 @@ A reviewer must notice them.
 - A default implementation in an interface, because an interface can then grow without breaking the drivers of others.
 - A type whose name ends in `HelperBase`, `Utils` or `Config`.
 - An unused internal constant for a friend, because the compiler copies its value.
-  `FriendAssemblyTests.cs` names the two friends that use only a constant.
+  No current friend relies on a constant alone.
 - Parsing of a setting in a file that neither reads `Raw` nor has the name of a settings reader.
 
 ## Compiler version

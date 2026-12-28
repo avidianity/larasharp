@@ -1,7 +1,7 @@
 using Larasharp.Framework.Foundation.Contracts;
 using System.Runtime.ExceptionServices;
 
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Isolation;
 
 /// <summary>Runs work with the services of a new scope, now or detached from its caller.</summary>
 public sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope isolation)

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;

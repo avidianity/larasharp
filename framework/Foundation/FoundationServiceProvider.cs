@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;

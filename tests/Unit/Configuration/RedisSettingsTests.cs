@@ -3,7 +3,6 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Redis;
-using Larasharp.Framework.Redis.Contracts;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;

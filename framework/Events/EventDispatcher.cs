@@ -250,7 +250,7 @@ public sealed class EventDispatcher : IEventDispatcher
             Delay = delay,
             AfterCommit = entry.AfterCommit,
         };
-        return queue.DispatchAsync(QueuedListenerJob.For(entry, value, backoff, retryUntil), options, cancellationToken);
+        return queue.Jobs.DispatchAsync(QueuedListenerJob.For(entry, value, backoff, retryUntil), options, cancellationToken);
     }
 
     private Task InvokeAsync(ListenerEntry entry, object value, CancellationToken cancellationToken) =>

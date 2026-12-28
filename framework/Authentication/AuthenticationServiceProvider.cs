@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Authorization;

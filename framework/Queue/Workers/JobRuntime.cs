@@ -49,6 +49,9 @@ internal sealed class JobRuntime(QueueSetup setup) : IPackageJobs
         return token => enter(() => callback(token));
     }
 
+    public Task<bool> DispatchAsync(Job job, DispatchOptions options, CancellationToken cancellationToken) =>
+        (Queue ?? throw new InvalidOperationException("Dispatch requires a queue manager.")).DispatchAsync(job, options, cancellationToken);
+
     internal QueueManager? Queue { get; set; }
 
     internal Task? DeferredWork { get; private set; }

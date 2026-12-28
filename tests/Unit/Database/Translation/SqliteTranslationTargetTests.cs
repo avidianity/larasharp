@@ -1,5 +1,5 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Parsing;
 using Larasharp.Framework.Database.Targets;
 using Xunit;

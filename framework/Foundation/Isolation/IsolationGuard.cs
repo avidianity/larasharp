@@ -1,7 +1,7 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Foundation.Exceptions;
 
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Isolation;
 
 /// <summary>Keeps an object with scoped keys or paths inside the isolation scope that created it.</summary>
 public sealed class IsolationGuard(IIsolationScope isolation, string subject)

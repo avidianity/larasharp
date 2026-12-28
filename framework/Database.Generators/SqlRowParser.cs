@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Database.Generators;
 
 internal static class SqlRowParser
 {
-    private const string SqlColumnMetadataName = "Larasharp.Framework.Database.Contracts.SqlColumnAttribute";
+    private const string SqlColumnMetadataName = "Larasharp.Framework.Database.SqlColumnAttribute";
 
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .WithMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseSpecialTypes);

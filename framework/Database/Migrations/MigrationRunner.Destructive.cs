@@ -1,5 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
-
 namespace Larasharp.Framework.Database.Migrations;
 
 public sealed partial class MigrationRunner

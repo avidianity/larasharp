@@ -1,6 +1,6 @@
 using System.Data;
 
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Controls transaction isolation and retry behavior for transient database failures.</summary>
 public sealed record TransactionOptions(

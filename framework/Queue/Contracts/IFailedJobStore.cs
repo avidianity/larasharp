@@ -33,7 +33,7 @@ public interface IFailedJobStore
     {
         ArgumentNullException.ThrowIfNull(job);
         var stored = await ListAsync(job.Id, cancellationToken).ConfigureAwait(false);
-        if (stored is not [var current] || !SameEntry(current, job))
+        if (stored is not [var current] || !PayloadJson.SameEntry(current, job))
             return false;
         return await ForgetAsync(job.Id, cancellationToken).ConfigureAwait(false) > 0;
     }
@@ -53,11 +53,4 @@ public interface IFailedJobStore
         ArgumentNullException.ThrowIfNull(work);
         return work(cancellationToken);
     }
-
-    private static bool SameEntry(FailedJob stored, FailedJob logged) =>
-        stored.Connection == logged.Connection
-        && stored.Queue == logged.Queue
-        && stored.Exception == logged.Exception
-        && stored.FailedAt == logged.FailedAt
-        && PayloadJson.Write(stored.Payload) == PayloadJson.Write(logged.Payload);
 }

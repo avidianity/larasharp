@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Isolation;
 
 /// <summary>
 /// An ambient value that belongs to the isolation scope that entered it.

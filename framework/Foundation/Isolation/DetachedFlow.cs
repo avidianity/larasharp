@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Isolation;
 
 /// <summary>Starts work that outlives its caller, without the caller's transaction, request, or isolation scope.</summary>
 public static class DetachedFlow

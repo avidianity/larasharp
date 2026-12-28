@@ -1,5 +1,4 @@
 using Google.Protobuf.Collections;
-using Larasharp.Framework.Database.Contracts;
 using PgSqlParser;
 using System.Text.RegularExpressions;
 

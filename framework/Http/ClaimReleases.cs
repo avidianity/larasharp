@@ -1,6 +1,6 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
-using Larasharp.Framework.Foundation;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 

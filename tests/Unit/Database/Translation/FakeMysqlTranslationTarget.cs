@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using PgSqlParser;
 

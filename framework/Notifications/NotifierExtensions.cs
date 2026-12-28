@@ -1,4 +1,6 @@
-namespace Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Notifications.Contracts;
+
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>Fluent on-demand routing extensions for <see cref="INotifier"/>.</summary>
 public static class NotifierExtensions

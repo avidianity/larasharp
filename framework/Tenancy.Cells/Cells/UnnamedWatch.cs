@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Isolation;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 

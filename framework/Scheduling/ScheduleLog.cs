@@ -1,6 +1,6 @@
 namespace Larasharp.Framework.Scheduling;
 
-internal static partial class JobsLog
+internal static partial class ScheduleLog
 {
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to prune expired scheduler locks and counters")]
     public static partial void SchedulePruneFailed(ILogger logger, Exception exception);

@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;

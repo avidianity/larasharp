@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Foundation;
 public sealed record RunningCommand(string Name)
 {
     /// <summary>Extracts a command name from its signature.</summary>
-    public static RunningCommand Of(string signature)
+    internal static RunningCommand Of(string signature)
     {
         ArgumentNullException.ThrowIfNull(signature);
         return new(signature.Split(' ', 2)[0]);

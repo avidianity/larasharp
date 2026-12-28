@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>A PostgreSQL migration or query file parsed once for translation to one or more targets.</summary>
 public sealed record ParsedSqlFile(

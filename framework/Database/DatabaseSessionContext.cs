@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Actor and request identity attached to a transactional database scope.</summary>
 public sealed record DatabaseSessionContext(string Actor, string RequestId)

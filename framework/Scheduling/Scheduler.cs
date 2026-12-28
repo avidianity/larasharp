@@ -253,7 +253,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
                 await job.RunAfterAsync(queue.Jobs.Services, queue.Jobs.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
                 await Worker.ReportSafelyAsync(queue.Jobs.Services, exceptions, queue.Jobs.Logger, "scheduler", exception, cancellationToken).ConfigureAwait(false);
-                JobsLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, exception);
+                ScheduleLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, exception);
                 runs.Add(new ScheduleRun(job.Name, tick, false, FailedReason));
                 if (cancellationToken.IsCancellationRequested)
                     return runs;
@@ -262,7 +262,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             if (run.Dispatched)
             {
                 SchedulingTelemetry.Executed(job.Name, queue.Jobs.Time.GetElapsedTime(started));
-                JobsLog.Scheduled(queue.Jobs.Logger, run.Name, tick);
+                ScheduleLog.Scheduled(queue.Jobs.Logger, run.Name, tick);
             }
             else
             {
@@ -277,7 +277,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     {
         SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
         await ScheduleObservability.NotifySkippedAsync(queue, job, run.Minute, run.Reason, cancellationToken).ConfigureAwait(false);
-        JobsLog.Skipped(queue.Jobs.Logger, run.Name, run.Minute, run.Reason);
+        ScheduleLog.Skipped(queue.Jobs.Logger, run.Name, run.Minute, run.Reason);
     }
 
     /// <summary>Says whether maintenance mode stops a task. A missed task is checked before it leaves the store.</summary>

@@ -1,5 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
-
 namespace Larasharp.Framework.Database;
 
 internal static class SqlDialectDirectory

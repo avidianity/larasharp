@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Drivers;
 
 namespace Larasharp.Tests.Unit.Database;

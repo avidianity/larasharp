@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>The translation result for one source file and one target dialect.</summary>
 public sealed record SqlTargetOutput(

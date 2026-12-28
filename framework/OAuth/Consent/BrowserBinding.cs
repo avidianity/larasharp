@@ -1,7 +1,6 @@
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Http;
-using Larasharp.Framework.Http.Contracts;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;

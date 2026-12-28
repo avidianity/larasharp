@@ -1,5 +1,4 @@
 using Larasharp.Framework.Redis;
-using Larasharp.Framework.Redis.Contracts;
 using Larasharp.Framework.Support;
 using StackExchange.Redis;
 using System.Diagnostics;

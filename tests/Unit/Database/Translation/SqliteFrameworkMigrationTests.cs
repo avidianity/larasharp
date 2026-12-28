@@ -1,6 +1,5 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Targets;
 using Larasharp.Framework.Database.Targets.Sqlite;
 using Larasharp.Tests.Support.Core;

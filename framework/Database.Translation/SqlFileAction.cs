@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Records the planned or applied outcome for a single target SQL file.</summary>
 public sealed record SqlFileAction(

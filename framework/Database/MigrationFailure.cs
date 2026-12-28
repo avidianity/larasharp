@@ -1,6 +1,6 @@
 using System.Data.Common;
 
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Identifies migration failures that commands can safely explain.</summary>
 public static class MigrationFailure

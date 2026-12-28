@@ -157,7 +157,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         var runtime = queue.Jobs;
         await Worker.ReportSafelyAsync(runtime.Services, exceptions, runtime.Logger, "scheduler", error, cancellationToken).ConfigureAwait(false);
         foreach (var job in jobs)
-            JobsLog.ScheduleFailed(runtime.Logger, scope is null ? job.Name : $"{job.Name} ({scope.Name})", tick, error);
+            ScheduleLog.ScheduleFailed(runtime.Logger, scope is null ? job.Name : $"{job.Name} ({scope.Name})", tick, error);
         return [.. jobs.Select(job => new ScheduleRun(job.Name, tick, false, Scheduler.FailedReason) { Scope = scope?.Name })];
     }
 }

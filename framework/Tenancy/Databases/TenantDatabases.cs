@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 

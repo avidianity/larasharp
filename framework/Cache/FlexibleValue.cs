@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Isolation;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Cache;

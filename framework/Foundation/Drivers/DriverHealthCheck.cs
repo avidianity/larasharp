@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Drivers;
 
 /// <summary>Adapts a package driver to a host health check.</summary>
 public sealed class DriverHealthCheck<T>(T driver) : IHealthCheck where T : class

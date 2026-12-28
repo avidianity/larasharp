@@ -23,7 +23,7 @@ public sealed class LogTransport(
             return NotificationTransports.SendMailAsync(mail, delivery, cancellationToken);
         if (delivery.Channel == Notification.Database)
             return NotificationTransports.SaveDatabaseAsync(store, delivery, time, cancellationToken);
-        JobsLog.Notification(logger, delivery.Notification, delivery.Channel);
+        NotificationLog.Notification(logger, delivery.Notification, delivery.Channel);
         return Task.FromResult(true);
     }
 }

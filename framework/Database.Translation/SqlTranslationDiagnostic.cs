@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Describes an unsupported construct or error found while translating a SQL file.</summary>
 public sealed record SqlTranslationDiagnostic(

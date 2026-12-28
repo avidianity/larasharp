@@ -1,4 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -15,7 +15,7 @@ public sealed class SqlRowGeneratorTests
     public void GeneratesISqlRowForRecordsStructsClassesAndNestedTypes()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
             using System;
 
             namespace Demo.Rows;
@@ -77,7 +77,7 @@ public sealed class SqlRowGeneratorTests
     public void GeneratesGlobalNamespaceTypeAndCompilesCleanly()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             [SqlRow]
             public sealed partial record GlobalRow(int Id, string Label);
@@ -92,7 +92,7 @@ public sealed class SqlRowGeneratorTests
     public void GeneratesDbDataReaderExtensionsCallsForGenericAndUlidMembers()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
             using Larasharp.Framework.Support;
 
             namespace Demo.Generic;
@@ -125,7 +125,7 @@ public sealed class SqlRowGeneratorTests
     public void ReportsDiagnosticsForNonPartialAndEmptyTypes()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Demo.Bad;
 
@@ -155,7 +155,7 @@ public sealed class SqlRowGeneratorTests
     public void HandlesCaseCollisionsGenericsInheritanceEscapingAndAmbiguousConstructors()
     {
         const string validSource = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Demo.Advanced;
 
@@ -209,7 +209,7 @@ public sealed class SqlRowGeneratorTests
         Assert.Contains("\"special\\r\\n\\t\\0\\\"\\\\col\"", derivedCode, StringComparison.Ordinal);
 
         const string ambiguousSource = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Demo.BadCtor;
 

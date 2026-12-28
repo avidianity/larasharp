@@ -1,5 +1,5 @@
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Encryption;
-using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Cookies;
 using Larasharp.Tests.Support.Http;
 using Xunit;

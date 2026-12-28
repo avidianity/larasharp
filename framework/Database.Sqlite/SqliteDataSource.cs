@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Connections;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;

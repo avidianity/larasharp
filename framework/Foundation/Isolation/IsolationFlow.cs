@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Isolation;
 
 /// <summary>
 /// Holds the isolation scope of each asynchronous flow for the values that <see cref="IsolatedFlow{T}"/> keeps apart.
@@ -29,7 +29,7 @@ public static class IsolationFlow
     }
 
     /// <summary>Gives the scope of an error to the error that replaces it.</summary>
-    public static void CopyScope(Exception error, Exception replacement)
+    internal static void CopyScope(Exception error, Exception replacement)
     {
         if (Failures.TryGetValue(error, out var scope))
             Failures.TryAdd(replacement, scope);

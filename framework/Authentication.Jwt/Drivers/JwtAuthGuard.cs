@@ -1,7 +1,7 @@
+using Larasharp.Framework.Foundation.Isolation;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Larasharp.Framework.Authentication.Contracts;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 

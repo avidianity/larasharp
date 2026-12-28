@@ -1,7 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Npgsql;

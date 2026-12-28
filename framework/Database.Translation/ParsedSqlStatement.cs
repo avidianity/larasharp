@@ -1,6 +1,6 @@
 using PgSqlParser;
 
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>A single parsed PostgreSQL statement with source location, parameters, and skip directives.</summary>
 public sealed record ParsedSqlStatement(

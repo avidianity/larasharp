@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
 using Npgsql;
 using System.Data.Common;
 using System.Net.Sockets;

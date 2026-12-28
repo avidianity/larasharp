@@ -19,7 +19,7 @@ internal static class ScheduleHooks
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                JobsLog.ScheduleFailed(logger, task, instant, error);
+                ScheduleLog.ScheduleFailed(logger, task, instant, error);
             }
         }
     }

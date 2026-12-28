@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics.CodeAnalysis;

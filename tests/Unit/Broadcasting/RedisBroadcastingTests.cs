@@ -1,3 +1,4 @@
+using Larasharp.Framework.Redis;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;

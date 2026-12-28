@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Database.Generators;
 [Generator]
 public sealed class SqlRowGenerator : IIncrementalGenerator
 {
-    private const string SqlRowMetadataName = "Larasharp.Framework.Database.Contracts.SqlRowAttribute";
+    private const string SqlRowMetadataName = "Larasharp.Framework.Database.SqlRowAttribute";
 
     private static readonly DiagnosticDescriptor NonPartialError = new(
         "LSDB001",

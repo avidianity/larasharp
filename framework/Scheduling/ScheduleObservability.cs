@@ -20,7 +20,7 @@ internal static class ScheduleObservability
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            JobsLog.ScheduleFailed(queue.Jobs.Logger, InterruptKey, queue.Jobs.Time.GetUtcNow(), error);
+            ScheduleLog.ScheduleFailed(queue.Jobs.Logger, InterruptKey, queue.Jobs.Time.GetUtcNow(), error);
             return null;
         }
     }
@@ -122,7 +122,7 @@ internal static class ScheduleObservability
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                JobsLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, error);
+                ScheduleLog.ScheduleFailed(queue.Jobs.Logger, job.Name, tick, error);
             }
         }
     }

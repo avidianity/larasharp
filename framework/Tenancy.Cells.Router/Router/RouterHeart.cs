@@ -1,4 +1,4 @@
-using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Tenancy.Cells;
 
 namespace Larasharp.Framework.Tenancy.Router;

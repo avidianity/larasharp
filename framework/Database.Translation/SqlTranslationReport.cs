@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Database.Contracts;
+namespace Larasharp.Framework.Database;
 
 /// <summary>Aggregates the outcome of a translation or check run across all targets.</summary>
 public sealed record SqlTranslationReport(

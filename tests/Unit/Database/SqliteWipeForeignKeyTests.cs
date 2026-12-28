@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database;
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
 using Larasharp.Tests.Support.Core;

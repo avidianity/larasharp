@@ -766,20 +766,20 @@ public sealed class CookieFeatureTests
     {
         private readonly CookieJar inner = new(new CookieDefaultsOptions { Secure = false });
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Make(
+        public Larasharp.Framework.Http.HttpCookie Make(
             string name, string value, TimeSpan? lifetime = null, string? path = null, string? domain = null,
             bool? secure = null, bool? httpOnly = null, SameSiteMode? sameSite = null) =>
             inner.Make(name, value, lifetime, path, domain, secure, httpOnly, sameSite);
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Forever(
+        public Larasharp.Framework.Http.HttpCookie Forever(
             string name, string value, string? path = null, string? domain = null,
             bool? secure = null, bool? httpOnly = null, SameSiteMode? sameSite = null) =>
             inner.Forever(name, value, path, domain, secure, httpOnly, sameSite);
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Forget(string name, string? path = null, string? domain = null) =>
+        public Larasharp.Framework.Http.HttpCookie Forget(string name, string? path = null, string? domain = null) =>
             inner.Forget(name, path, domain);
 
-        public void Queue(Larasharp.Framework.Http.Contracts.HttpCookie cookie) => inner.Queue(cookie);
+        public void Queue(Larasharp.Framework.Http.HttpCookie cookie) => inner.Queue(cookie);
 
         public void Queue(
             string name, string value, TimeSpan? lifetime = null, string? path = null, string? domain = null,
@@ -792,9 +792,9 @@ public sealed class CookieFeatureTests
 
         public bool HasQueued(string name, string? path = null) => inner.HasQueued(name, path);
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie? Queued(string name, string? path = null) => inner.Queued(name, path);
+        public Larasharp.Framework.Http.HttpCookie? Queued(string name, string? path = null) => inner.Queued(name, path);
 
-        public IReadOnlyList<Larasharp.Framework.Http.Contracts.HttpCookie> GetQueuedCookies() => inner.GetQueuedCookies();
+        public IReadOnlyList<Larasharp.Framework.Http.HttpCookie> GetQueuedCookies() => inner.GetQueuedCookies();
     }
 
     private sealed class ThrowAfterDisposeCookieJar : Larasharp.Framework.Http.Contracts.ICookieJar, IDisposable
@@ -804,7 +804,7 @@ public sealed class CookieFeatureTests
 
         public void Dispose() => disposed = true;
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Make(
+        public Larasharp.Framework.Http.HttpCookie Make(
             string name, string value, TimeSpan? lifetime = null, string? path = null, string? domain = null,
             bool? secure = null, bool? httpOnly = null, SameSiteMode? sameSite = null)
         {
@@ -812,7 +812,7 @@ public sealed class CookieFeatureTests
             return inner.Make(name, value, lifetime, path, domain, secure, httpOnly, sameSite);
         }
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Forever(
+        public Larasharp.Framework.Http.HttpCookie Forever(
             string name, string value, string? path = null, string? domain = null,
             bool? secure = null, bool? httpOnly = null, SameSiteMode? sameSite = null)
         {
@@ -820,13 +820,13 @@ public sealed class CookieFeatureTests
             return inner.Forever(name, value, path, domain, secure, httpOnly, sameSite);
         }
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie Forget(string name, string? path = null, string? domain = null)
+        public Larasharp.Framework.Http.HttpCookie Forget(string name, string? path = null, string? domain = null)
         {
             ThrowIfDisposed();
             return inner.Forget(name, path, domain);
         }
 
-        public void Queue(Larasharp.Framework.Http.Contracts.HttpCookie cookie)
+        public void Queue(Larasharp.Framework.Http.HttpCookie cookie)
         {
             ThrowIfDisposed();
             inner.Queue(cookie);
@@ -858,13 +858,13 @@ public sealed class CookieFeatureTests
             return inner.HasQueued(name, path);
         }
 
-        public Larasharp.Framework.Http.Contracts.HttpCookie? Queued(string name, string? path = null)
+        public Larasharp.Framework.Http.HttpCookie? Queued(string name, string? path = null)
         {
             ThrowIfDisposed();
             return inner.Queued(name, path);
         }
 
-        public IReadOnlyList<Larasharp.Framework.Http.Contracts.HttpCookie> GetQueuedCookies()
+        public IReadOnlyList<Larasharp.Framework.Http.HttpCookie> GetQueuedCookies()
         {
             ThrowIfDisposed();
             return inner.GetQueuedCookies();

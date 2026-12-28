@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
 using System.Globalization;
 using System.Security.Cryptography;

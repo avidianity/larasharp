@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using System.Data.Common;
 using System.Globalization;
 using System.Reflection;
-using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -26,7 +26,7 @@ public sealed class SqlRowGeneratorUnitTests
     public void IncrementalDriverCachesOutputsAcrossUnrelatedEditsAndRecomputesOnModelChange()
     {
         const string modelV1 = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Sample.Incremental;
 
@@ -35,7 +35,7 @@ public sealed class SqlRowGeneratorUnitTests
             """;
 
         const string modelV2 = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Sample.Incremental;
 
@@ -70,7 +70,7 @@ public sealed class SqlRowGeneratorUnitTests
     public void EmitsCompilableSourcesForGenericsNestedGenericsInheritanceCaseCollisionsAndEscapes()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Sample.Complex;
 
@@ -154,7 +154,7 @@ public sealed class SqlRowGeneratorUnitTests
     public void ReportsDiagnosticsWithAccurateLocationsAndIgnoresNonPublicConstructors()
     {
         const string source = """
-            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Database;
 
             namespace Sample.Diagnostics;
 

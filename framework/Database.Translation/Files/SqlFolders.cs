@@ -1,5 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
-
 namespace Larasharp.Framework.Database.Files;
 
 /// <summary>Locates the <c>migrations</c> and <c>queries</c> folders of each driver under one database folder.</summary>

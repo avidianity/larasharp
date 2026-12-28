@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Isolation;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using Larasharp.Framework.Broadcasting.Contracts;

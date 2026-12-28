@@ -1,8 +1,9 @@
+using Larasharp.Framework.Foundation.Isolation;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
-namespace Larasharp.Framework.Foundation;
+namespace Larasharp.Framework.Foundation.Drivers;
 
 /// <summary>Coordinates initialization and disposal of shared drivers.</summary>
 public sealed class DriverLifecycle
@@ -11,12 +12,16 @@ public sealed class DriverLifecycle
     private readonly Lock gate = new();
     private Task? setup;
 
+    private DriverLifecycle()
+    {
+    }
+
     /// <summary>Shares one initialization attempt among concurrent callers.</summary>
     public static Task InitializeAsync(object driver, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(driver);
         return driver is IInitializable initializable
-            ? Drivers.GetOrCreateValue(initializable).StartAsync(initializable, token)
+            ? Drivers.GetValue(initializable, static _ => new DriverLifecycle()).StartAsync(initializable, token)
             : Task.CompletedTask;
     }
 
