@@ -170,19 +170,19 @@ try
         ["LOG_DAILY_DAYS"] = "7", ["MAIL_MAILER"] = "log", ["RATE_LIMIT_PER_MINUTE"] = "60", ["OTEL_ENABLED"] = "false",
         ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
     };
-    var application = ApplicationOptions.FromEnvironment(tenancySettings).Configure(config =>
+    var application = SettingsStore.FromEnvironment(tenancySettings).Configure(config =>
     {
-        config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("SMOKE_MAILER", "array") });
-        config.Settings.Change<CookieDefaultsOptions>((cookies, _) => cookies with { Path = "/smoke" });
-        config.Settings.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
-        config.Settings.Change<HashingOptions>((hashing, _) => hashing with { Verify = false });
-        config.Settings.Change<BcryptOptions>((bcrypt, _) => bcrypt with { Rounds = 10 });
-        config.Settings.Change<ArgonOptions>((argon, _) => argon with { Time = 2 });
+        config.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("SMOKE_MAILER", "array") });
+        config.Change<CookieDefaultsOptions>((cookies, _) => cookies with { Path = "/smoke" });
+        config.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
+        config.Change<HashingOptions>((hashing, _) => hashing with { Verify = false });
+        config.Change<BcryptOptions>((bcrypt, _) => bcrypt with { Rounds = 10 });
+        config.Change<ArgonOptions>((argon, _) => argon with { Time = 2 });
     });
-    Assert(application.Settings.Get<MailSettings>().Mailer == "array" && application.Settings.Get<CookieDefaultsOptions>().Path == "/smoke" && application.Settings.Get<RateLimitOptions>().PerMinute == 120 && !application.Settings.Get<HashingOptions>().Verify && application.Settings.Get<BcryptOptions>().Rounds == 10 && application.Settings.Get<ArgonOptions>().Time == 2, "Settings failed");
+    Assert(application.Get<MailSettings>().Mailer == "array" && application.Get<CookieDefaultsOptions>().Path == "/smoke" && application.Get<RateLimitOptions>().PerMinute == 120 && !application.Get<HashingOptions>().Verify && application.Get<BcryptOptions>().Rounds == 10 && application.Get<ArgonOptions>().Time == 2, "Settings failed");
     var packages = Packages.All().Select(static provider => provider.GetType()).ToList();
     Assert(packages.Contains(typeof(OAuthServiceProvider)) && packages.IndexOf(typeof(TenancyServiceProvider)) < packages.IndexOf(typeof(CellsTenancyServiceProvider)), "Package list failed");
-    ServiceCollection TenancyServices(ApplicationOptions options)
+    ServiceCollection TenancyServices(SettingsStore options)
     {
         var services = new ServiceCollection();
         services.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(options)
@@ -212,7 +212,7 @@ try
     });
     Assert(used == "tenant:acme" && tenancy.Current is null, "Tenancy failed");
 
-    var cellServices = TenancyServices(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }));
+    var cellServices = TenancyServices(SettingsStore.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }));
     cellServices.AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
     Assert(await CellControl.RunAsync(["list"]) == 0, "Control tool failed");
     var cells = new CellsTenancyServiceProvider();

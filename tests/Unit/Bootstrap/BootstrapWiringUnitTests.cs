@@ -54,7 +54,7 @@ public sealed class BootstrapWiringUnitTests
         using var fixture = new Fixture();
         var dbPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         await File.AppendAllTextAsync(fixture.PathName, $"\nDB_PASSWORD={dbPassword}\n", Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
         builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions
@@ -83,7 +83,7 @@ public sealed class BootstrapWiringUnitTests
         Assert.Same(sp.GetRequiredService<IHashManager>(), app.Hash);
         Assert.Same(sp.GetRequiredService<IAuthManager>(), app.Auth);
         Assert.Same(sp.GetRequiredService<IProcessFactory>(), app.Process);
-        Assert.Same(sp.GetRequiredService<ApplicationOptions>(), app.Config);
+        Assert.Same(sp.GetRequiredService<SettingsStore>(), app.Config);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class BootstrapWiringUnitTests
     public async Task BootstrapServiceProviderHttpCodecsAndContractApplicationWireCleanly()
     {
         using var fixture = new Fixture();
-        var arrayOptions = ApplicationOptions.Load(fixture.PathName);
+        var arrayOptions = SettingsStore.Load(fixture.PathName);
         Assert.Throws<ArgumentNullException>(() => new BootstrapServiceProvider(arrayOptions).Register(null!));
 
         var arrayServices = new ServiceCollection();
@@ -199,7 +199,7 @@ public sealed class BootstrapWiringUnitTests
         }
 
         await File.AppendAllTextAsync(fixture.PathName, "\nCACHE_STORE=redis\nREDIS_CONNECTION=127.0.0.1:6379\n", Token);
-        var redisOptions = ApplicationOptions.Load(fixture.PathName);
+        var redisOptions = SettingsStore.Load(fixture.PathName);
         var redisServices = new ServiceCollection();
         redisServices.AddSingleton<TimeProvider>(new Clock());
         redisServices.AddOptions<HttpOptions>();

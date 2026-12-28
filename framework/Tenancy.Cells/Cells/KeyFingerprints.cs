@@ -1,3 +1,4 @@
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Configuration;
@@ -16,16 +17,16 @@ internal static class KeyFingerprints
     private const string OAuthSettings = "OAUTH_PRIVATE_KEY, OAUTH_NEXT_KEY, or OAUTH_PREVIOUS_KEYS";
 
     /// <summary>Lists the keys of each setting that has any, with the current key first.</summary>
-    internal static IEnumerable<(string Setting, IReadOnlyList<string> Fingerprints)> Of(ApplicationOptions options, JwtOptions? jwt = null, CellSettings? cell = null)
+    internal static IEnumerable<(string Setting, IReadOnlyList<string> Fingerprints)> Of(SettingsStore options, JwtOptions? jwt = null, CellSettings? cell = null)
     {
-        var storage = options.Settings.Get<StorageOptions>();
+        var storage = options.Get<StorageOptions>();
         (string Setting, IEnumerable<byte[]> Keys)[] all =
         [
-            ("APP_KEY", Texts([options.Encryption.Key, .. options.Encryption.PreviousKeys])),
+            ("APP_KEY", Texts([options.Get<EncryptionOptions>().Key, .. options.Get<EncryptionOptions>().PreviousKeys])),
             .. JwtKeys(options, jwt),
-            ("OAUTH_PRIVATE_KEY", OAuthKeys(cell ?? options.Settings.Get<CellSettings>())),
+            ("OAUTH_PRIVATE_KEY", OAuthKeys(cell ?? options.Get<CellSettings>())),
             ("FILESYSTEM_KEY", storage.FileKeyGenerated ? [] : Texts([storage.FileKey])),
-            ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Settings.Get<BroadcastOptions>().WebSocket.Secret])),
+            ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Get<BroadcastOptions>().WebSocket.Secret])),
         ];
         return all
             .Select(static item => (item.Setting, Fingerprints: (IReadOnlyList<string>)[.. item.Keys.Select(key => Fingerprint(item.Setting, key)).Distinct(StringComparer.Ordinal)]))
@@ -38,7 +39,7 @@ internal static class KeyFingerprints
     private static IEnumerable<byte[]> Texts(IEnumerable<Secret?> secrets) =>
         secrets.Where(static secret => secret is { IsEmpty: false }).Select(static secret => Encoding.UTF8.GetBytes(secret!.Reveal()));
 
-    private static IEnumerable<(string Setting, IEnumerable<byte[]> Keys)> JwtKeys(ApplicationOptions options, JwtOptions? registered)
+    private static IEnumerable<(string Setting, IEnumerable<byte[]> Keys)> JwtKeys(SettingsStore options, JwtOptions? registered)
     {
         var jwt = LoadJwt(options, registered);
         if (jwt.SigningKey is null)
@@ -48,11 +49,11 @@ internal static class KeyFingerprints
             : [("JWT_PRIVATE_KEY", [PublicKeyOf(jwt.SigningKey)])];
     }
 
-    private static JwtOptions LoadJwt(ApplicationOptions options, JwtOptions? registered)
+    private static JwtOptions LoadJwt(SettingsStore options, JwtOptions? registered)
     {
         try
         {
-            var jwt = registered ?? options.Settings.Get<JwtOptions>();
+            var jwt = registered ?? options.Get<JwtOptions>();
             jwt.Validate();
             return jwt;
         }

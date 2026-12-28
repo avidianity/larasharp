@@ -91,7 +91,7 @@ public sealed class HashManagerAndProviderTests
 
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=argon2id\nARGON_MEMORY=1024\nARGON_TIME=1\n", token);
-        var appOptions = ApplicationOptions.Load(fixture.PathName);
+        var appOptions = SettingsStore.Load(fixture.PathName);
 
         var configuredServices = new ServiceCollection();
         new ConfigurationServiceProvider(appOptions).Register(configuredServices);

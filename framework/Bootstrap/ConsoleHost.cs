@@ -91,13 +91,13 @@ public static class ConsoleHost
     internal static IHost Build(
         ApplicationDefinition definition,
         string root,
-        ApplicationOptions options,
+        SettingsStore options,
         CommandSignatureAttribute? command,
         bool reservesStandardOutput = false)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
-            EnvironmentName = options.App.Environment,
+            EnvironmentName = options.Get<AppOptions>().Environment,
             ContentRootPath = root,
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);

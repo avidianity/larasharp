@@ -1,3 +1,4 @@
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
@@ -26,9 +27,9 @@ namespace Larasharp.Framework.Bootstrap;
 /// </summary>
 internal static class MultiServerValidator
 {
-    public static void Validate(IServiceProvider services, ApplicationOptions options)
+    public static void Validate(IServiceProvider services, SettingsStore options)
     {
-        if (!options.App.MultiServer)
+        if (!options.Get<AppOptions>().MultiServer)
             return;
 
         List<Issue> issues = [];
@@ -47,9 +48,9 @@ internal static class MultiServerValidator
         throw error;
     }
 
-    private static void CheckStorage(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    private static void CheckStorage(IServiceProvider services, SettingsStore options, List<Issue> issues)
     {
-        if (options.Encryption.Key is null)
+        if (options.Get<EncryptionOptions>().Key is null)
         {
             issues.Add(new(
                 "APP_KEY",

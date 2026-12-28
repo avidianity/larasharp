@@ -2,9 +2,9 @@ namespace Larasharp.Framework.Configuration;
 
 public static class EnvironmentSelection
 {
-    public static ApplicationOptions Load(string root, bool allowSample = false)
+    public static SettingsStore Load(string root, bool allowSample = false)
     {
-        var processEnv = ApplicationOptions.ReadProcessEnvironment();
+        var processEnv = SettingsStore.ReadProcessEnvironment();
         var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
         var path = SelectFile(root, target);
 
@@ -12,10 +12,10 @@ public static class EnvironmentSelection
             return LoadWithoutFile(root, path, target, allowSample, processEnv);
 
         ValidateTargetConflict(path, target);
-        return ApplicationOptions.Load(path, processEnv);
+        return SettingsStore.Load(path, processEnv);
     }
 
-    private static ApplicationOptions LoadWithoutFile(
+    private static SettingsStore LoadWithoutFile(
         string root,
         string path,
         string? target,
@@ -23,10 +23,10 @@ public static class EnvironmentSelection
         Dictionary<string, string> processEnv)
     {
         if (processEnv.ContainsKey("APP_NAME"))
-            return ApplicationOptions.FromEnvironment(processEnv, "environment", Path.GetFullPath(root));
-        if (allowSample && target is null or "local" && File.Exists(ApplicationOptions.SamplePath(root)))
-            return ApplicationOptions.LoadLocalDefaults(root, processEnv);
-        return ApplicationOptions.Load(path, processEnv);
+            return SettingsStore.FromEnvironment(processEnv, "environment", Path.GetFullPath(root));
+        if (allowSample && target is null or "local" && File.Exists(SettingsStore.SamplePath(root)))
+            return SettingsStore.LoadLocalDefaults(root, processEnv);
+        return SettingsStore.Load(path, processEnv);
     }
 
     private static void ValidateTargetConflict(string path, string? target)
@@ -34,7 +34,7 @@ public static class EnvironmentSelection
         if (target is null)
             return;
         FileProtection.Check(path);
-        var fileData = ApplicationOptions.ReadFileRaw(path);
+        var fileData = SettingsStore.ReadFileRaw(path);
         if (fileData.TryGetValue("APP_ENV", out var fileEnv) && !string.IsNullOrWhiteSpace(fileEnv) && fileEnv != target)
             throw SettingsError.Of("APP_ENV", "conflicts with " + Path.GetFileName(path));
     }

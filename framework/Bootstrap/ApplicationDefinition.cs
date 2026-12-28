@@ -20,8 +20,8 @@ public sealed class ApplicationDefinition
     public Assembly ApplicationAssembly { get; }
     public Func<IEnumerable<IServiceProviderModule>>? ProvidersFactory { get; private set; }
     public Func<IEnumerable<IServiceProviderModule>>? PackagesFactory { get; private set; }
-    public Action<ApplicationOptionsBuilder>? ConfigureOptions { get; private set; }
-    public Action<HttpOptions, ApplicationOptions>? ConfigureHttp { get; private set; }
+    public Action<SettingsStore>? ConfigureOptions { get; private set; }
+    public Action<HttpOptions, SettingsStore>? ConfigureHttp { get; private set; }
     public OpenApiSettings OpenApi { get; private set; } = new("api", "current");
     public Action<WebApplication>? MapApiRoutes { get; private set; }
     public Action<Schedule>? RegisterConsoleRoutes { get; private set; }
@@ -50,21 +50,14 @@ public sealed class ApplicationDefinition
         return this;
     }
 
-    public ApplicationDefinition WithConfig(Action<ApplicationOptionsBuilder> configure)
+    public ApplicationDefinition WithConfig(Action<SettingsStore> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
         ConfigureOptions += configure;
         return this;
     }
 
-    public ApplicationDefinition WithConfig(Action<ApplicationOptionsBuilder, Env> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        ConfigureOptions += builder => configure(builder, builder.Vars);
-        return this;
-    }
-
-    public ApplicationDefinition WithHttp(Action<HttpOptions, ApplicationOptions> configure)
+    public ApplicationDefinition WithHttp(Action<HttpOptions, SettingsStore> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
         ConfigureHttp += configure;
@@ -127,7 +120,7 @@ public sealed class ApplicationDefinition
         CreateProviders().OfType<ICommandProvider>().SelectMany(static provider => provider.Commands),
         FrameworkProviders.Commands);
 
-    public ApplicationOptions LoadConfiguration(string root, bool allowSample = false) =>
+    public SettingsStore LoadConfiguration(string root, bool allowSample = false) =>
         EnvironmentFile.Load(root, ConfigureOptions, allowSample);
 
     public WebApplication CreateContract() => ApplicationHost.CreateContract(this);

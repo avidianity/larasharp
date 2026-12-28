@@ -26,7 +26,7 @@ public sealed class DatabaseSettingsTests
             $"ACME_FILE={file}\nDB_PORT=0\nDB_JOURNAL_MODE=custom\nDB_SYNCHRONOUS=custom\nDB_READ_HOSTS=replica\nDB_SSLMODE=Require\n",
             Token);
 
-        var options = ApplicationOptions.Load(Path.Combine(workspace.Root, ".env"));
+        var options = SettingsStore.Load(Path.Combine(workspace.Root, ".env"));
         var services = new ServiceCollection();
         services.AddLogging();
         var configuration = new ConfigurationServiceProvider(options);
@@ -84,7 +84,7 @@ public sealed class DatabaseSettingsTests
                 (key, value))
             : BaseEnv(("APP_ENV", "production"), ("DB_CONNECTION", "sqlite"), ("DB_DATABASE", ":memory:"), (key, value));
 
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(options));
         Assert.Equal(expected, error.Message);
     }
@@ -104,7 +104,7 @@ public sealed class DatabaseSettingsTests
             ("DB_USERNAME", "app"),
             (dbKey, dbValue));
 
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => StartAsync(options, includePackages: true));
         Assert.Equal(expected, error.Message);
     }
@@ -113,8 +113,8 @@ public sealed class DatabaseSettingsTests
     public async Task CodeChangeCanSupplyMissingPasswordBeforeCheck()
     {
         var env = BaseEnv(("APP_ENV", "production"), ("DB_HOST", "primary"), ("DB_PORT", "5432"), ("DB_DATABASE", "app"), ("DB_USERNAME", "app"));
-        var options = ApplicationOptions.FromEnvironment(env)
-            .Configure(config => config.Settings.Change<PostgresSettings>((pg, _) => pg with { Password = new("from-code") }));
+        var options = SettingsStore.FromEnvironment(env)
+            .Configure(config => config.Change<PostgresSettings>((pg, _) => pg with { Password = new("from-code") }));
 
         await StartAsync(options);
     }
@@ -133,7 +133,7 @@ public sealed class DatabaseSettingsTests
     [Fact]
     public void ConfigRepositoryHasNoDuplicateDatabaseKeys()
     {
-        var options = ApplicationOptions.FromEnvironment(BaseEnv(
+        var options = SettingsStore.FromEnvironment(BaseEnv(
             ("DB_CONNECTION", "pgsql"),
             ("DB_HOST", "primary"),
             ("DB_DATABASE", "app"),
@@ -149,7 +149,7 @@ public sealed class DatabaseSettingsTests
     [Fact]
     public async Task ProductionWithoutDefaultDriverRequiresDbConnection()
     {
-        var options = ApplicationOptions.FromEnvironment(BaseEnv(("APP_ENV", "production")));
+        var options = SettingsStore.FromEnvironment(BaseEnv(("APP_ENV", "production")));
         var services = new ServiceCollection();
         var configuration = new ConfigurationServiceProvider(options);
         configuration.Register(services);
@@ -192,11 +192,11 @@ public sealed class DatabaseSettingsTests
     [Fact]
     public async Task TenantConnectionsFollowApplicationDatabaseSettings()
     {
-        var options = ApplicationOptions.FromEnvironment(BaseEnv(
+        var options = SettingsStore.FromEnvironment(BaseEnv(
             ("DB_CONNECTION", "sqlite"),
             ("DB_DATABASE", "central.sqlite"),
             ("DB_SQLITE_DIR", "custom/tenants")))
-            .Configure(config => config.Settings.Change<SqliteSettings>((sqlite, _) => sqlite with { DatabaseDirectory = "code/tenants" }));
+            .Configure(config => config.Change<SqliteSettings>((sqlite, _) => sqlite with { DatabaseDirectory = "code/tenants" }));
 
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
@@ -256,9 +256,9 @@ public sealed class DatabaseSettingsTests
     }
 
     internal static Task StartAsync(Dictionary<string, string> env, bool includePackages = false) =>
-        StartAsync(ApplicationOptions.FromEnvironment(env), includePackages);
+        StartAsync(SettingsStore.FromEnvironment(env), includePackages);
 
-    internal static async Task StartAsync(ApplicationOptions options, bool includePackages = false, bool includeAcme = false)
+    internal static async Task StartAsync(SettingsStore options, bool includePackages = false, bool includeAcme = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();

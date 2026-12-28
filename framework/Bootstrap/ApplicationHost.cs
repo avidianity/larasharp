@@ -65,7 +65,7 @@ public static class ApplicationHost
             Args = args,
             ContentRootPath = root,
             ApplicationName = assembly.GetName().Name,
-            EnvironmentName = configuration?.App.Environment,
+            EnvironmentName = configuration?.Get<AppOptions>().Environment,
         });
         var services = builder.Services;
         var document = setup.OpenApi ?? definition.OpenApi;
@@ -101,7 +101,7 @@ public static class ApplicationHost
         options.ValidateScopes = context.HostingEnvironment.IsDevelopment();
     }
 
-    private static void ConfigureHttp(HttpOptions http, ApplicationOptions settings, ApplicationDefinition definition) =>
+    private static void ConfigureHttp(HttpOptions http, SettingsStore settings, ApplicationDefinition definition) =>
         definition.ConfigureHttp?.Invoke(http, settings);
 
     private static void MapRuntime(WebApplication app)

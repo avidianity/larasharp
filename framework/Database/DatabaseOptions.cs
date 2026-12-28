@@ -61,7 +61,7 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public static bool IsRequired(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var app = services.GetService<AppOptions>() ?? services.GetService<ApplicationOptions>()?.App;
+        var app = services.FindSettings<AppOptions>();
         return string.Equals(app?.Environment, "production", StringComparison.Ordinal)
             || services.RequiresSettings<DatabaseOptions>();
     }
@@ -70,8 +70,8 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<ApplicationOptions>() is { SampleSettings: { } sample } app)
-            CheckSample(services, app, sample);
+        if (services.GetService<SettingsStore>() is { } app)
+            app.CheckLocalDefaults(sample => CheckSample(services, app, sample));
 
         var required = IsRequired(services);
         var driverName = ResolveDriverName(services);
@@ -92,9 +92,9 @@ public sealed record DatabaseOptions(string? Driver = null) : ISettings<Database
         _ = resolved.ReadCentralSettings(services, "default", ResolveRoot(services));
     }
 
-    private void CheckSample(IServiceProvider services, ApplicationOptions app, SettingsStore sample)
+    private void CheckSample(IServiceProvider services, SettingsStore app, SettingsStore sample)
     {
-        var envDriver = NormalizeDriver(app.Settings.CreateEnv().OptionalString("DB_CONNECTION"));
+        var envDriver = NormalizeDriver(app.CreateEnv().OptionalString("DB_CONNECTION"));
         var sampleDriver = NormalizeDriver(sample.CreateEnv().OptionalString("DB_CONNECTION"));
         var driverName = (Driver != envDriver ? Driver : sampleDriver) ?? services.GetService<DefaultDatabaseDriver>()?.Name;
         if (driverName is not null

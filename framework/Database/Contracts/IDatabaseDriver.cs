@@ -43,7 +43,7 @@ public interface IDatabaseDriver
     bool IsConfigured(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var store = services.GetService<SettingsStore>() ?? services.GetService<ApplicationOptions>()?.Settings;
+        var store = services.GetService<SettingsStore>();
         return store is null || IsConfigured(store);
     }
 
@@ -55,7 +55,6 @@ public interface IDatabaseDriver
     {
         ArgumentNullException.ThrowIfNull(services);
         var env = services.GetService<SettingsStore>()?.CreateEnv()
-            ?? services.GetService<ApplicationOptions>()?.Settings.CreateEnv()
             ?? throw new InvalidOperationException("No settings store is registered.");
         return ReadSettings(env, connection, basePath);
     }

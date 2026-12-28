@@ -75,10 +75,10 @@ public sealed class TestApplicationTests
             app.Freeze(frozenAt);
             Assert.Equal(frozenAt, app.Clock.Now());
 
-            var options = app.Services.GetRequiredService<ApplicationOptions>();
-            Assert.Equal("Acme \"Billing\" #1", options.App.Name);
-            Assert.True(options.App.Debug);
-            Assert.Equal("Acme \"Billing\" #1", app.Services.GetRequiredService<IConfigRepository>().Get("app.name"));
+            var options = app.Services.GetRequiredService<SettingsStore>();
+            Assert.Equal("Acme \"Billing\" #1", options.Get<AppOptions>().Name);
+            Assert.True(options.Get<AppOptions>().Debug);
+            Assert.Equal("Acme \"Billing\" #1", app.Services.GetRequiredService<IConfigRepository>().Get("APP_NAME"));
             Assert.Equal("Acme \"Billing\" #1", app.Services.GetRequiredService<IConfiguration>()["APP_NAME"]);
             Assert.Equal("wired", app.Services.GetRequiredService<SampleDependency>().Label);
 

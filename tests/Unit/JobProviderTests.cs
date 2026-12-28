@@ -62,7 +62,7 @@ public sealed class JobProviderTests
     public async Task SecondaryRedisConnectsOnlyWhenRequested()
     {
         var services = Services();
-        new Framework.Redis.RedisServiceProvider(Events.EventDeferralTests.LocalOptions()).Register(services);
+        new Framework.Redis.RedisServiceProvider().Register(services);
         var unavailable = new IOException("Redis unavailable");
         services.AddSingleton<ConnectionMultiplexer>(_ => throw unavailable);
         await using var root = services.BuildServiceProvider(validateScopes: true);

@@ -38,14 +38,14 @@ public sealed class SettingsStoreTests
         try
         {
             using var fixture = new Larasharp.Tests.Support.Core.Fixture();
-            var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { ["SAMPLE_HOST"] = "caller" });
-            Assert.Equal("caller", options.Settings.Get<SampleSettings>().Host);
+            var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { ["SAMPLE_HOST"] = "caller" });
+            Assert.Equal("caller", options.Get<SampleSettings>().Host);
             options = options.Configure(static config =>
             {
-                Assert.Equal("caller", config.Vars.String("SAMPLE_HOST", ""));
-                config.Settings.Change<SampleSettings>(static (sample, env) => sample with { Host = env.String("SAMPLE_HOST", "") + "-changed" });
+                Assert.Equal("caller", config.CreateEnv().String("SAMPLE_HOST", ""));
+                config.Change<SampleSettings>(static (sample, env) => sample with { Host = env.String("SAMPLE_HOST", "") + "-changed" });
             });
-            Assert.Equal("caller-changed", options.Settings.Get<SampleSettings>().Host);
+            Assert.Equal("caller-changed", options.Get<SampleSettings>().Host);
             Assert.Equal("caller", options.Display["SAMPLE_HOST"]);
             Assert.Equal("redis", Store("redis").Get<SampleSettings>().Host);
         }
@@ -66,12 +66,16 @@ public sealed class SettingsStoreTests
         try
         {
             var options = EnvironmentSelection.Load(directory.FullName, allowSample: true)
-                .Configure(config => Assert.Equal("process", config.Env(key)));
+                .Configure(config => config.Change<AppOptions>((app, env) =>
+                {
+                    Assert.Equal("process", env.OptionalString(key));
+                    return app;
+                }));
             Assert.Equal(("process", ".env.example"), (options.Display[key], options.FileName));
 
-            var merged = ApplicationOptions.LoadLocalDefaults(directory.FullName,
+            var merged = SettingsStore.LoadLocalDefaults(directory.FullName,
                 new Dictionary<string, string> { ["APP_LOCALE"] = "fr", ["DB_PASSWORD"] = "private" });
-            Assert.Equal(("fr", true), (merged.App.Locale, merged.Settings.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured));
+            Assert.Equal(("fr", true), (merged.Get<AppOptions>().Locale, merged.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured));
         }
         finally
         {
@@ -114,11 +118,11 @@ public sealed class SettingsStoreTests
     public void DisplayHidesSecretsAndKnowsOnlySectionsInUse()
     {
         var store = Store("redis");
-        Assert.Null(store.Display("sample"));
+        Assert.Null(store.SectionDisplay("sample"));
         _ = store.Get<SampleSettings>();
-        Assert.Equal("***", store.Display("SAMPLE")!["SAMPLE_LOGIN"]);
-        Assert.Equal("redis", store.Display("sample")!["SAMPLE_HOST"]);
-        Assert.DoesNotContain("SAMPLE_PORT", store.Display("sample")!.Keys);
+        Assert.Equal("***", store.SectionDisplay("SAMPLE")!["SAMPLE_LOGIN"]);
+        Assert.Equal("redis", store.SectionDisplay("sample")!["SAMPLE_HOST"]);
+        Assert.DoesNotContain("SAMPLE_PORT", store.SectionDisplay("sample")!.Keys);
     }
 
     [Fact]
@@ -207,10 +211,10 @@ public sealed class SettingsStoreTests
     public void FactoryRegistrationOfSettingsFailsInsteadOfFallingBackToDefaults()
     {
         var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
-        var withOptionsFactory = new ServiceCollection().AddSingleton<ApplicationOptions>(_ => options);
+        var withOptionsFactory = new ServiceCollection().AddSingleton<SettingsStore>(_ => options);
         var optionsError = Assert.Throws<InvalidOperationException>(withOptionsFactory.AddSettings<SampleSettings>);
-        Assert.Contains("ApplicationOptions", optionsError.Message, StringComparison.Ordinal);
-        Assert.Contains("AddSingleton(options)", optionsError.Message, StringComparison.Ordinal);
+        Assert.Contains("SettingsStore", optionsError.Message, StringComparison.Ordinal);
+        Assert.Contains("AddSingleton(store)", optionsError.Message, StringComparison.Ordinal);
 
         var withStoreFactory = new ServiceCollection().AddSingleton<SettingsStore>(_ => Store("redis"));
         var storeError = Assert.Throws<InvalidOperationException>(withStoreFactory.AddSettings<SampleSettings>);
@@ -219,16 +223,16 @@ public sealed class SettingsStoreTests
     }
 
     [Fact]
-    public void AnOptionsInstanceIsEnoughWhenTheStoreComesFromAFactory()
+    public void ALateFactoryCanReturnTheSameInstance()
     {
         var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
         using var provider = new ServiceCollection()
             .AddSingleton(options)
-            .AddSingleton(static services => services.GetRequiredService<ApplicationOptions>().Settings)
             .AddSettings<SampleSettings>()
+            .AddSingleton(_ => options)
             .BuildServiceProvider();
 
-        Assert.Same(options.Settings, provider.GetRequiredService<SettingsStore>());
+        Assert.Same(options, provider.GetRequiredService<SettingsStore>());
         Assert.Equal("redis", provider.GetRequiredService<SampleSettings>().Host);
     }
 
@@ -249,10 +253,10 @@ public sealed class SettingsStoreTests
         var options = Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("SAMPLE_HOST=redis");
         var services = new ServiceCollection();
         if (storeFactory)
-            services.AddSingleton(options).AddSingleton(static _ => Store("other"));
+            services.AddSingleton(options).AddSettings<SampleSettings>().AddSingleton(static _ => Store("other"));
         else
-            services.AddSingleton(Store("other")).AddSingleton(_ => options);
-        using var provider = services.AddSettings<SampleSettings>().BuildServiceProvider();
+            services.AddSingleton(Store("other")).AddSettings<SampleSettings>().AddSingleton(_ => options);
+        using var provider = services.BuildServiceProvider();
         var error = Assert.Throws<InvalidOperationException>(provider.GetRequiredService<SampleSettings>);
         Assert.Contains("would read different settings", error.Message, StringComparison.Ordinal);
     }

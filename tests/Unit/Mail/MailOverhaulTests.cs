@@ -187,7 +187,7 @@ public sealed class MailOverhaulTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
+        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
         new MailServiceProvider().Register(services);
         await using var root = services.BuildServiceProvider(validateScopes: true);
         using var scope = root.CreateScope();

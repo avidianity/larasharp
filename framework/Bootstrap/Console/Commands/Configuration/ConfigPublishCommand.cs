@@ -25,19 +25,17 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand
             """),
         ["encryption"] = ("EncryptionConfig.cs", static ns => $$"""
             using Larasharp.Framework.Configuration;
+            using Larasharp.Framework.Encryption;
 
             namespace {{ns}}.Config;
 
             internal static class EncryptionConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config, Env env)
-                {
-                    config.Encryption = config.Encryption with
+                internal static void Configure(SettingsStore settings) =>
+                    settings.Change<EncryptionOptions>((encryption, env) => encryption with
                     {
-                        Cipher = env.String("APP_CIPHER", config.Encryption.Cipher),
-                        Key = env.OptionalSecret("APP_KEY") ?? config.Encryption.Key,
-                    };
-                }
+                        Cipher = env.String("APP_CIPHER", encryption.Cipher),
+                    });
             }
             """),
         ["hashing"] = ("HashingConfig.cs", static ns => $$"""

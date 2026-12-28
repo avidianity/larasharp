@@ -6,7 +6,6 @@ internal static class ConfigMasking
 
     private static readonly string[] ExactSensitiveKeys =
     [
-        "MAIL_PASSWORD", "SENDGRID_API_KEY", "APP_KEY", "APP_PREVIOUS_KEYS",
         "app.previous_keys",
     ];
 

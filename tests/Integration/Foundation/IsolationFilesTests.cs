@@ -46,7 +46,7 @@ public sealed class IsolationFilesTests
     private async Task FilesStayInTheirScopeAsync(IFilesystemDriver driver)
     {
         using var fixture = new Fixture();
-        var config = fixture.Config.Settings.Get<StorageOptions>();
+        var config = fixture.Config.Get<StorageOptions>();
         var services = new ServiceCollection().AddKeyedSingleton(config.Disk, driver).BuildServiceProvider();
         await using var lifetime = services.ConfigureAwait(true);
         var manager = new FilesystemManager(services, config, fixture.Clock, scope);

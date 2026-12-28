@@ -215,9 +215,9 @@ public sealed class ConsoleRuntimeFeaturesTests
         EnvironmentFile.Initialize(workspace.Root);
 
         var envPath = workspace.PathOf(".env");
-        var options = ApplicationOptions.Load(envPath);
-        Assert.NotNull(options.Encryption.Key);
-        Assert.Equal(32, Encrypter.ParseKey(options.Encryption.Key.Reveal()).Length);
+        var options = SettingsStore.Load(envPath);
+        Assert.NotNull(options.Get<EncryptionOptions>().Key);
+        Assert.Equal(32, Encrypter.ParseKey(options.Get<EncryptionOptions>().Key!.Reveal()).Length);
 
         // KeyGenerateCommand appends APP_KEY when .env has no APP_KEY entry.
         var withoutKey = string.Join('\n', (await File.ReadAllLinesAsync(envPath, token))
@@ -225,7 +225,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         workspace.WriteOwnerOnly(".env", withoutKey + "\n");
         using var keyOut = new StringWriter(CultureInfo.InvariantCulture);
         await new KeyGenerateCommand(workspace.Root).HandleAsync(new Arguments(), keyOut, token);
-        Assert.NotNull(ApplicationOptions.Load(envPath).Encryption.Key);
+        Assert.NotNull(SettingsStore.Load(envPath).Get<EncryptionOptions>().Key);
 
         // ConsoleHost wires Exceptions.Configure and links caller cancellation token.
         var hasExceptionConfig = false;

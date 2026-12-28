@@ -74,7 +74,7 @@ public sealed class CodeSettingsTests
     }
 
     /// <summary>Gives the settings of the sample file with other values on top.</summary>
-    internal static ApplicationOptions Load(string environment) => ApplicationOptions.LoadLocalDefaults(
+    internal static SettingsStore Load(string environment) => SettingsStore.LoadLocalDefaults(
         ProjectRoot.Find(AppContext.BaseDirectory),
         environment.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static line => line.Split('=', 2))
             .ToDictionary(static pair => pair[0], static pair => pair[1], StringComparer.Ordinal));
@@ -82,7 +82,7 @@ public sealed class CodeSettingsTests
     private static async Task<DatabaseConnectionOptions> ReadAsync(
         string environment, Action<SettingsStore> change, IDatabaseDriver? driver = null)
     {
-        var options = Load(environment).Configure(config => change(config.Settings));
+        var options = Load(environment).Configure(config => change(config));
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
         new DatabaseServiceProvider().Register(services);

@@ -193,7 +193,7 @@ public sealed class PusherBroadcastDriverTests
 
     private static ServiceProvider Build(Fixture fixture)
     {
-        var services = new ServiceCollection().AddSingleton(ApplicationOptions.Load(fixture.PathName));
+        var services = new ServiceCollection().AddSingleton(SettingsStore.Load(fixture.PathName));
         new BroadcastingServiceProvider().Register(services);
         new PusherBroadcastingServiceProvider().Register(services);
         return services.BuildServiceProvider();

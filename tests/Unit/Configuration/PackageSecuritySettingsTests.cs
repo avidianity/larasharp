@@ -32,8 +32,8 @@ public sealed class PackageSecuritySettingsTests
     public async Task StartupChecksFinalValuesAndLeavesUnusedPackagesOptional()
     {
         var options = EventDeferralTests.LocalOptions("JWT_TTL_MINUTES=0\nTENANCY_CACHE_SECONDS=-1");
-        options.Settings.Change<JwtOptions>((jwt, _) => jwt with { AccessTokenTtl = TimeSpan.FromMinutes(1) });
-        options.Settings.Change<TenancyOptions>((tenancy, _) => tenancy with { CacheLifetime = TimeSpan.Zero });
+        options.Change<JwtOptions>((jwt, _) => jwt with { AccessTokenTtl = TimeSpan.FromMinutes(1) });
+        options.Change<TenancyOptions>((tenancy, _) => tenancy with { CacheLifetime = TimeSpan.Zero });
         await StartAsync(options);
     }
 
@@ -121,7 +121,7 @@ public sealed class PackageSecuritySettingsTests
         await File.AppendAllTextAsync(fixture.PathName, $"\n{environment}\n", TestContext.Current.CancellationToken);
         using var output = new StringWriter();
         var console = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
-            .WithConfig(static config => Larasharp.App.Config.AuthConfig.Configure(config.Settings))
+            .WithConfig(static config => Larasharp.App.Config.AuthConfig.Configure(config))
             .WithPackages(static () => [new TenancyServiceProvider()])
             .CreateConsole(fixture.Root);
         var exit = await console.RunAsync(["config:show", section], output, output, input: null, TestContext.Current.CancellationToken);
@@ -129,7 +129,7 @@ public sealed class PackageSecuritySettingsTests
         Assert.Contains(expected, output.ToString(), StringComparison.Ordinal);
     }
 
-    private static async Task StartAsync(ApplicationOptions options, Action<IServiceCollection>? register = null, bool cells = false)
+    private static async Task StartAsync(SettingsStore options, Action<IServiceCollection>? register = null, bool cells = false)
     {
         var services = new ServiceCollection();
         var configuration = new ConfigurationServiceProvider(options);

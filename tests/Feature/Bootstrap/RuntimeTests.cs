@@ -25,9 +25,9 @@ public sealed class RuntimeTests : IDisposable
     public async Task OverridingOriginDoesNotExposeOriginalUrl(string suffix)
     {
         TestEnvFile.Write(Root, new Dictionary<string, string> { ["FILESYSTEM_URL"] = "https://example.org/files/" + suffix });
-        Assert.Equal("***", new ConfigRepository(ApplicationOptions.Load(PathName)).Masked()["FILESYSTEM_URL"]);
+        Assert.Equal("***", new ConfigRepository(SettingsStore.Load(PathName)).Masked()["FILESYSTEM_URL"]);
         var line = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
-            .WithConfig(config => config.Settings.Change<StorageOptions>((storage, _) =>
+            .WithConfig(config => config.Change<StorageOptions>((storage, _) =>
                 storage with { Origin = new Uri("https://example.org/public/") })).CreateConsole(Root);
         foreach (var args in new string[][] { ["config:show"], ["config:show", "filesystem"], ["config:show", "FILESYSTEM_URL"] })
         {
@@ -72,9 +72,9 @@ public sealed class RuntimeTests : IDisposable
         Assert.Throws<FileNotFoundException>(() => EnvironmentFile.Load(Root));
         Assert.Equal(0, await line.RunAsync(["about"], output, error));
         Assert.Equal(0, await line.RunAsync(["env:init"], output, error));
-        var key = ApplicationOptions.Load(PathName).Settings.Get<StorageOptions>().FileKey.Reveal();
+        var key = SettingsStore.Load(PathName).Get<StorageOptions>().FileKey.Reveal();
         Assert.Equal(1, await line.RunAsync(["env:init"], output, error));
-        Assert.Equal(key, ApplicationOptions.Load(PathName).Settings.Get<StorageOptions>().FileKey.Reveal());
+        Assert.Equal(key, SettingsStore.Load(PathName).Get<StorageOptions>().FileKey.Reveal());
         Assert.Equal(0, await line.RunAsync(["cache:clear"], output, error));
         Assert.Equal(0, await line.RunAsync(["cache:prune"], output, error));
         Assert.Contains("0 expired cache entries deleted.", output.ToString(), StringComparison.Ordinal);
@@ -157,7 +157,7 @@ public sealed class RuntimeTests : IDisposable
         var content = (await File.ReadAllLinesAsync(PathName, token)).Where(row => !row.StartsWith("DB_", StringComparison.Ordinal)).ToArray();
         await File.WriteAllLinesAsync(PathName, content, token);
         var localOptions = EnvironmentFile.Load(Root);
-        Assert.False(localOptions.Settings.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured);
+        Assert.False(localOptions.Get<Larasharp.Framework.Database.PostgresSettings>().IsConfigured);
         var text = await File.ReadAllTextAsync(PathName, token);
         await File.WriteAllTextAsync(PathName, text.Replace("APP_ENV=local", "APP_ENV=production", StringComparison.Ordinal), token);
         var prodOptions = EnvironmentFile.Load(Root);
@@ -279,9 +279,9 @@ public sealed class RuntimeTests : IDisposable
         var sample = Path.Combine(Root, ".env.example");
         File.Delete(sample);
 
-        Assert.Equal(sample, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.LoadLocalDefaults(Root)).FileName);
-        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.ReadFileRaw(PathName)).FileName);
-        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.Load(PathName)).FileName);
+        Assert.Equal(sample, Assert.Throws<FileNotFoundException>(() => SettingsStore.LoadLocalDefaults(Root)).FileName);
+        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => SettingsStore.ReadFileRaw(PathName)).FileName);
+        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => SettingsStore.Load(PathName)).FileName);
     }
 
     [Fact]

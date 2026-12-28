@@ -23,12 +23,12 @@ internal sealed class DownCommand(string root) : RuntimeCommand
             Message: arguments.Get("message"),
             ActivatedAt: DateTimeOffset.UtcNow);
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+        if (string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
             {
                 var mode = services.GetRequiredService<IMaintenanceMode>();
-                EnsureSharedCacheMaintenance(mode, options.App.MultiServer);
+                EnsureSharedCacheMaintenance(mode, options.Get<AppOptions>().MultiServer);
                 return mode.ActivateAsync(payload, token);
             }, Declaration, cancellationToken).ConfigureAwait(false);
         }

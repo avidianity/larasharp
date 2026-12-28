@@ -29,7 +29,7 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
 
     private string ResolveDriver()
     {
-        ApplicationOptions? options = null;
+        SettingsStore? options = null;
         try
         {
             options = Definition.LoadConfiguration(root);
@@ -37,17 +37,17 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
         catch (Exception error) when (InstalledDatabaseDrivers.IsSettingsProblem(error))
         {
         }
-        var configured = options is null ? ReadEnvironmentDriver() : options.Settings.Get<DatabaseOptions>().Driver;
+        var configured = options is null ? ReadEnvironmentDriver() : options.Get<DatabaseOptions>().Driver;
         return RequireInstalled(configured);
     }
 
     private string? ReadEnvironmentDriver()
     {
-        var processEnv = ApplicationOptions.ReadProcessEnvironment();
+        var processEnv = SettingsStore.ReadProcessEnvironment();
         if (TryGetNonEmpty(processEnv, "DB_CONNECTION") is { } fromProcess)
             return fromProcess;
         var path = SelectFallbackEnvironmentFile(processEnv);
-        return path is null ? null : TryGetNonEmpty(ApplicationOptions.ReadFileRaw(path), "DB_CONNECTION");
+        return path is null ? null : TryGetNonEmpty(SettingsStore.ReadFileRaw(path), "DB_CONNECTION");
     }
 
     private string? SelectFallbackEnvironmentFile(Dictionary<string, string> processEnv)

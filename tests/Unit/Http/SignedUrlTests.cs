@@ -22,7 +22,7 @@ public sealed class SignedUrlTests
         IReadOnlyList<Secret>? previousKeys = null,
         string[]? defaultIgnored = null,
         TimeProvider? timeProvider = null,
-        ApplicationOptions? applicationOptions = null) =>
+        SettingsStore? applicationOptions = null) =>
         new(
             new SignedUrlOptions
             {
@@ -317,7 +317,7 @@ public sealed class SignedUrlTests
         ]);
         var tempFile = workspace.WriteOwnerOnly("signed-url.env", env);
 
-        var appOptions = ApplicationOptions.Load(tempFile);
+        var appOptions = SettingsStore.Load(tempFile);
         var fromAppOptions = new SignedUrlGenerator(new SignedUrlOptions(), applicationOptions: appOptions);
         var signedWithCurrent = fromAppOptions.Sign("https://example.com/fallback");
         Assert.True(fromAppOptions.HasValidSignature(signedWithCurrent));

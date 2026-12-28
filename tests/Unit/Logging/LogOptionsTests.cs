@@ -33,7 +33,7 @@ public sealed class LogOptionsTests
             ["LOG_SLACK_WEBHOOK_URL"] = "https://hooks.slack.com/services/T000/B000/topsecret",
         });
         var log = store.Get<LogOptions>();
-        Assert.Equal("***", store.Display("logging")!["LOG_SLACK_WEBHOOK_URL"]);
+        Assert.Equal("***", store.SectionDisplay("logging")!["LOG_SLACK_WEBHOOK_URL"]);
 
         using var services = new ServiceCollection().BuildServiceProvider();
         Assert.Equal("LOG_CHANNEL is required.",

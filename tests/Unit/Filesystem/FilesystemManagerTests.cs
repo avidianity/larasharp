@@ -18,7 +18,7 @@ public sealed class FilesystemManagerTests
         services.AddSingleton(fixture.Clock);
         var module = new FilesystemServiceProvider();
         module.Register(services);
-        services.AddFilesystemDriver<MemoryStorage>(fixture.Config.Settings.Get<StorageOptions>().Disk);
+        services.AddFilesystemDriver<MemoryStorage>(fixture.Config.Get<StorageOptions>().Disk);
         var backend = new RetryDisk();
         services.AddKeyedSingleton<IFilesystemDriver>("scratch", backend);
         using var provider = services.BuildServiceProvider();
@@ -73,7 +73,7 @@ public sealed class FilesystemManagerTests
     {
         using var fixture = new Fixture();
         using var content = new ForwardOnlyStream(new byte[length]);
-        var disk = new StorageDisk(new StreamDriver(content), fixture.Config.Settings.Get<StorageOptions>().FileOrigin, new byte[32], fixture.Clock.Now);
+        var disk = new StorageDisk(new StreamDriver(content), fixture.Config.Get<StorageOptions>().FileOrigin, new byte[32], fixture.Clock.Now);
         Assert.Equal(length, await disk.SizeAsync("asset", TestContext.Current.CancellationToken));
         Assert.True(content.AsyncDisposed);
     }
@@ -83,7 +83,7 @@ public sealed class FilesystemManagerTests
     {
         using var fixture = new Fixture();
         var token = TestContext.Current.CancellationToken;
-        var disk = new StorageDisk(new DefaultInterfaceDriver(), fixture.Config.Settings.Get<StorageOptions>().FileOrigin, new byte[32], fixture.Clock.Now);
+        var disk = new StorageDisk(new DefaultInterfaceDriver(), fixture.Config.Get<StorageOptions>().FileOrigin, new byte[32], fixture.Clock.Now);
         using var pub = new MemoryStream([1, 2]);
         await disk.PutAsync("pub", pub, Visibility.Public, token);
         using var priv = new MemoryStream([3, 4]);

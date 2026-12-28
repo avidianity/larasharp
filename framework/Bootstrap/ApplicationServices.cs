@@ -36,5 +36,5 @@ public sealed class ApplicationServices(IServiceProvider services)
     public IHashManager Hash => services.GetRequiredService<IHashManager>();
     public IAuthManager Auth => services.GetRequiredService<IAuthManager>();
     public IProcessFactory Process => services.GetRequiredService<IProcessFactory>();
-    public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
+    public SettingsStore Config => services.GetRequiredService<SettingsStore>();
 }

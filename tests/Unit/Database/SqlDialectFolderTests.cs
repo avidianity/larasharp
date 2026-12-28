@@ -220,8 +220,8 @@ public sealed class SqlDialectFolderTests
                 "RATE_LIMIT_PER_MINUTE=60",
                 "OTEL_ENABLED=false",
                 "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
-            var loaded = ApplicationOptions.Load(Path.Combine(ws.Root, ".env"));
-            Assert.Equal("sqlite", loaded.Settings.Get<DatabaseOptions>().Driver);
+            var loaded = SettingsStore.Load(Path.Combine(ws.Root, ".env"));
+            Assert.Equal("sqlite", loaded.Get<DatabaseOptions>().Driver);
         }
     }
 

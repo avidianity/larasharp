@@ -21,7 +21,7 @@ internal sealed class McpHttpGate
         this.server = server;
         Resource = resource;
         origins = new HashSet<string>(server.AllowedOrigins, StringComparer.OrdinalIgnoreCase);
-        address = services.GetService<ApplicationOptions>()?.App.Url;
+        address = services.FindSettings<AppOptions>()?.Url;
         application = services.GetService<IScopedApplication>();
     }
 

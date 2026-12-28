@@ -45,12 +45,12 @@ public sealed class CookieOptionsTests
     public async Task DefaultsSecureFlagBasedOnEnvironmentAndDoesNotSeedLegacyRepositoryKeys(string environment, bool expectedSecure)
     {
         using var fixture = await CreateFixtureForEnvironmentAsync(environment, TestContext.Current.CancellationToken);
-        var options = ApplicationOptions.Load(fixture.PathName);
-        var cookies = options.Settings.Get<CookieDefaultsOptions>();
+        var options = SettingsStore.Load(fixture.PathName);
+        var cookies = options.Get<CookieDefaultsOptions>();
         Assert.Equal("/", cookies.Path);
         Assert.Null(cookies.Domain);
         Assert.Null(cookies.Secure);
-        Assert.Equal(expectedSecure, cookies.EffectiveSecure(options.App.Environment));
+        Assert.Equal(expectedSecure, cookies.EffectiveSecure(options.Get<AppOptions>().Environment));
         Assert.True(cookies.HttpOnly);
         Assert.Equal("lax", cookies.SameSite);
 
@@ -64,16 +64,16 @@ public sealed class CookieOptionsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nCOOKIE_PATH=/api\nCOOKIE_DOMAIN=.example.test\nCOOKIE_SECURE=true\nCOOKIE_HTTP_ONLY=false\nCOOKIE_SAME_SITE=None\n", TestContext.Current.CancellationToken);
 
-        var options = ApplicationOptions.Load(fixture.PathName);
-        var cookies = options.Settings.Get<CookieDefaultsOptions>();
+        var options = SettingsStore.Load(fixture.PathName);
+        var cookies = options.Get<CookieDefaultsOptions>();
         Assert.Equal(("/api", ".example.test", true, false, "none"), (cookies.Path, cookies.Domain, cookies.Secure, cookies.HttpOnly, cookies.SameSite));
 
-        var overridden = options.Configure(builder => builder.Settings.Change<CookieDefaultsOptions>((current, _) => current with
+        var overridden = options.Configure(builder => builder.Change<CookieDefaultsOptions>((current, _) => current with
         {
             SameSite = "strict",
             HttpOnly = true,
         }));
-        var updated = overridden.Settings.Get<CookieDefaultsOptions>();
+        var updated = overridden.Get<CookieDefaultsOptions>();
         Assert.Equal(("strict", true), (updated.SameSite, updated.HttpOnly));
     }
 
@@ -85,7 +85,7 @@ public sealed class CookieOptionsTests
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\n" + line + "\n", TestContext.Current.CancellationToken);
-        Assert.Equal(expected, ApplicationOptions.Load(fixture.PathName).Settings.Get<CookieDefaultsOptions>().SameSite);
+        Assert.Equal(expected, SettingsStore.Load(fixture.PathName).Get<CookieDefaultsOptions>().SameSite);
     }
 
     [Fact]
@@ -108,19 +108,19 @@ public sealed class CookieOptionsTests
 
         foreach (var (key, value, expected) in invalidCases)
         {
-            var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value });
-            using var services = new ServiceCollection().AddSingleton(options.App).BuildServiceProvider();
-            Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => options.Settings.Get<CookieDefaultsOptions>().Check(services)).Message);
+            var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value });
+            using var services = new ServiceCollection().AddSingleton(options.Get<AppOptions>()).BuildServiceProvider();
+            Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => options.Get<CookieDefaultsOptions>().Check(services)).Message);
         }
 
-        var prodOptions = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
+        var prodOptions = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["APP_ENV"] = "production",
             ["DB_PASSWORD"] = "super-secret-password",
             ["COOKIE_SECURE"] = "false",
             ["COOKIE_SAME_SITE"] = "none",
         });
-        using var prodServices = new ServiceCollection().AddSingleton(prodOptions.App).BuildServiceProvider();
-        Assert.Equal("COOKIE_SAME_SITE", Assert.Throws<InvalidDataException>(() => prodOptions.Settings.Get<CookieDefaultsOptions>().Check(prodServices)).Message);
+        using var prodServices = new ServiceCollection().AddSingleton(prodOptions.Get<AppOptions>()).BuildServiceProvider();
+        Assert.Equal("COOKIE_SAME_SITE", Assert.Throws<InvalidDataException>(() => prodOptions.Get<CookieDefaultsOptions>().Check(prodServices)).Message);
     }
 }

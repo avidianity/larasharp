@@ -51,18 +51,18 @@ public sealed class ConfigFeaturesTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, "\nLOG_MyChannel_LEVEL=error\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal(Severity.Error, options.Settings.Get<LogOptions>().LevelFor("mychannel"));
+        var options = SettingsStore.Load(fixture.PathName);
+        Assert.Equal(Severity.Error, options.Get<LogOptions>().LevelFor("mychannel"));
         Assert.Equal("error", options.Display["LOG_MyChannel_LEVEL"]);
 
         using var invalid = new Fixture();
         File.AppendAllText(invalid.PathName, "\nLOG_MyChannel_LEVEL=garbage\n");
         Assert.StartsWith("LOG_MyChannel_LEVEL must be one of:", Assert.Throws<InvalidDataException>(() =>
-            ApplicationOptions.Load(invalid.PathName).Settings.Get<LogOptions>()).Message, StringComparison.Ordinal);
+            SettingsStore.Load(invalid.PathName).Get<LogOptions>()).Message, StringComparison.Ordinal);
 
         using var colliding = new Fixture();
         File.AppendAllText(colliding.PathName, "\nLOG_AUDIT_LEVEL=warning\nLOG_audit_LEVEL=error\n");
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(colliding.PathName).Settings.Get<LogOptions>());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.Load(colliding.PathName).Get<LogOptions>());
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class ConfigFeaturesTests
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName,
             "\nAPP_DEBUG=true\nAPP_URL=https://api.example.test\nAPP_TIMEZONE=UTC\nAPP_LOCALE=fr\nAPP_FALLBACK_LOCALE=en\n");
-        var app = ApplicationOptions.Load(fixture.PathName).App;
+        var app = SettingsStore.Load(fixture.PathName).Get<AppOptions>();
         Assert.True(app.Debug);
         Assert.Equal("https://api.example.test/", app.Url?.AbsoluteUri);
         Assert.Equal("UTC", app.Timezone);
@@ -91,7 +91,7 @@ public sealed class ConfigFeaturesTests
 
         using var badTz = new Fixture();
         File.AppendAllText(badTz.PathName, "\nAPP_TIMEZONE=Not/A_Real_Zone_12345\n");
-        Assert.Equal("APP_TIMEZONE", Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badTz.PathName)).Message);
+        Assert.Equal("APP_TIMEZONE", Assert.Throws<InvalidDataException>(() => SettingsStore.Load(badTz.PathName).Get<AppOptions>()).Message);
     }
 
     [Fact]
@@ -100,15 +100,15 @@ public sealed class ConfigFeaturesTests
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName,
             "\nCUSTOM_PORT=8080\nCUSTOM_RATE=0.75\nCUSTOM_FLAG=true\nCUSTOM_LIST=alpha, beta, gamma\nSTRIPE_SECRET=sk_live_123\nAPP_KEY=" + EnvEncryption.GenerateKey() + "\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
         using var provider = services.BuildServiceProvider();
         var config = provider.GetRequiredService<IConfigRepository>();
 
-        Assert.True(config.Has("app.name"));
+        Assert.True(config.Has("APP_NAME"));
         Assert.False(config.Has("missing.key"));
-        Assert.Equal("Larasharp", config.String("app.name"));
+        Assert.Equal("Larasharp", config.String("APP_NAME"));
         Assert.Equal("fallback", config.String("missing.key", "fallback"));
         Assert.Equal(8080, config.Integer("CUSTOM_PORT"));
         Assert.Equal(90, config.Integer("missing.int", 90));
@@ -158,9 +158,9 @@ public sealed class ConfigFeaturesTests
         Assert.Throws<InvalidOperationException>(() => config.String("missing.key"));
         Assert.Throws<InvalidOperationException>(() => config.String("num.val"));
         Assert.Throws<InvalidOperationException>(() => config.Integer("missing.int"));
-        Assert.Throws<InvalidOperationException>(() => config.Integer("app.name"));
+        Assert.Throws<InvalidOperationException>(() => config.Integer("APP_NAME"));
         Assert.Throws<InvalidOperationException>(() => config.Float("missing.float"));
-        Assert.Throws<InvalidOperationException>(() => config.Float("app.name"));
+        Assert.Throws<InvalidOperationException>(() => config.Float("APP_NAME"));
         Assert.Throws<InvalidOperationException>(() => config.Float("nan.dbl"));
         Assert.Throws<InvalidOperationException>(() => config.Float("nan.flt"));
         Assert.Throws<InvalidOperationException>(() => config.Boolean("missing.bool"));
@@ -190,7 +190,7 @@ public sealed class ConfigFeaturesTests
         Assert.Equal("***", masked["sec.val"]);
         Assert.Equal("a,b", masked["list.val"]);
         Assert.Equal("false", masked["bool.false"]);
-        Assert.Equal("Larasharp", masked["app.name"]);
+        Assert.Equal("Larasharp", masked["APP_NAME"]);
         Assert.NotEmpty(config.All());
 
         var standalone = new ConfigRepository([new KeyValuePair<string, object?>("k", "v")]);
@@ -234,7 +234,7 @@ public sealed class ConfigFeaturesTests
 
         var decryptedPath = EnvEncryption.DecryptFile(root, encrypted.Key);
         Assert.Equal(original, File.ReadAllText(decryptedPath));
-        Assert.Equal(fixture.Config.App.Name, ApplicationOptions.Load(decryptedPath).App.Name);
+        Assert.Equal(fixture.Config.Get<AppOptions>().Name, SettingsStore.Load(decryptedPath).Get<AppOptions>().Name);
         Assert.Throws<IOException>(() => EnvEncryption.EncryptFile(root, key: encrypted.Key, force: false));
         Assert.Throws<IOException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, force: false));
 

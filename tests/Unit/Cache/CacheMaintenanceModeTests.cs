@@ -446,12 +446,13 @@ public sealed class CacheMaintenanceModeTests
                 ["MAINTENANCE_DRIVER"] = "cache",
             });
             var envPath = Path.Combine(temp.FullName, ".env");
-            var options = ApplicationOptions.Load(envPath);
-            Assert.Equal("cache", options.App.MaintenanceDriver);
-            Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(envPath, new Dictionary<string, string>(StringComparer.Ordinal)
+            var options = SettingsStore.Load(envPath);
+            Assert.Equal("cache", options.Get<AppOptions>().MaintenanceDriver);
+            using var provider = new ServiceCollection().BuildServiceProvider();
+            Assert.Throws<InvalidDataException>(() => SettingsStore.Load(envPath, new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["MAINTENANCE_DRIVER"] = "invalid",
-            }));
+            }).Get<AppOptions>().Check(provider));
         }
         finally
         {

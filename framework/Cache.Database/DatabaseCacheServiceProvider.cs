@@ -27,7 +27,7 @@ public sealed class DatabaseCacheServiceProvider : IServiceProviderModule
                 ? files.CentralReach : null,
             provider =>
             {
-                var app = provider.GetRequiredService<ApplicationOptions>().App;
+                var app = provider.RequireSettings<AppOptions>();
                 return new CacheAtomicStore(provider.GetRequiredKeyedService<ICacheDriver>(DriverKey),
                     provider.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}");
             }));

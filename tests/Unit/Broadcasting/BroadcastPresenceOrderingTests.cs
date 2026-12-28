@@ -147,7 +147,7 @@ public sealed class BroadcastPresenceOrderingTests
                 BROADCAST_WEBSOCKET_KEY=hung-key
                 BROADCAST_WEBSOCKET_SECRET=hung-secret
                 """, Token);
-            var options = ApplicationOptions.Load(fixture.PathName);
+            var options = SettingsStore.Load(fixture.PathName);
             await using var app = BroadcastTestHost.BuildWebSocketHost(options, BroadcastTestHost.RegisterChatChannel, hungBackplane);
             await app.StartAsync(Token);
             var (baseAddress, wsUri) = BroadcastTestHost.GetServerEndpoints(app, "hung-key");
@@ -176,7 +176,7 @@ public sealed class BroadcastPresenceOrderingTests
                 BROADCAST_WEBSOCKET_KEY=healthy-key
                 BROADCAST_WEBSOCKET_SECRET=healthy-secret
                 """, Token);
-            var options = ApplicationOptions.Load(fixture.PathName);
+            var options = SettingsStore.Load(fixture.PathName);
             await using var app = BroadcastTestHost.BuildWebSocketHost(options, BroadcastTestHost.RegisterChatChannel, recordingBackplane);
             await app.StartAsync(Token);
             var (baseAddress, wsUri) = BroadcastTestHost.GetServerEndpoints(app, "healthy-key");

@@ -38,13 +38,13 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
         services.AddScoped(provider => provider.GetRequiredService<CacheManager>().Store());
         services.TryAddSingleton<IMaintenanceMode>(provider =>
         {
-            var options = provider.GetRequiredService<ApplicationOptions>();
-            if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+            var options = provider.GetRequiredService<SettingsStore>();
+            if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
                 return new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory);
             var clock = provider.GetRequiredService<Clock>();
             return new CacheMaintenanceMode(
                 DefaultDriver(provider),
-                options.App.KeyScope,
+                options.Get<AppOptions>().KeyScope,
                 clock.Now,
                 provider.GetService<TimeProvider>() ?? clock,
                 logger: provider.GetService<ILogger<CacheMaintenanceMode>>());
@@ -68,7 +68,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
 
     private static CacheAtomicStore CreateAtomics(IServiceProvider provider, ICacheDriver driver)
     {
-        var app = provider.GetService<ApplicationOptions>()?.App;
+        var app = provider.FindSettings<AppOptions>();
         return new CacheAtomicStore(driver, provider.GetService<TimeProvider>() ?? TimeProvider.System, $"{app?.Name}:{app?.Environment}");
     }
 

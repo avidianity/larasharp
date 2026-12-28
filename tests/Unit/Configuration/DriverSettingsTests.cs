@@ -57,15 +57,15 @@ public sealed class DriverSettingsTests
         using var fixture = new Fixture();
         var options = fixture.Config.Configure(builder =>
         {
-            builder.Settings.Change<CacheOptions>((_, _) => new(cache));
-            builder.Settings.Change<QueueOptions>((_, _) => new(queue));
-            builder.Settings.Change<RedisOptions>((_, _) => new(new Secret("localhost")));
+            builder.Change<CacheOptions>((_, _) => new(cache));
+            builder.Change<QueueOptions>((_, _) => new(queue));
+            builder.Change<RedisOptions>((_, _) => new(new Secret("localhost")));
         });
         using var provider = Build(options);
         ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken);
         var registrations = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
         Assert.Equal(checks, registrations.Count(check => check.Name == "redis"));
-        using var missing = Build(options.Configure(builder => builder.Settings.Change<RedisOptions>((_, _) => new(null))));
+        using var missing = Build(options.Configure(builder => builder.Change<RedisOptions>((_, _) => new(null))));
         if (checks == 0)
             ConfigurationServiceProvider.CheckSettings(missing, TestContext.Current.CancellationToken);
         else
@@ -99,7 +99,7 @@ public sealed class DriverSettingsTests
     public void UnavailableNamedQueuesIgnoreTheirSettings(string key, string value)
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { [key] = value });
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { [key] = value });
         using var provider = Build(options);
         ConfigurationServiceProvider.CheckSettings(provider, TestContext.Current.CancellationToken);
     }
@@ -111,7 +111,7 @@ public sealed class DriverSettingsTests
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(Options("sqlite"), includePackages: true));
         Assert.StartsWith("DB_QUEUE_RETRY_AFTER", error.Message, StringComparison.Ordinal);
 
-        static ApplicationOptions Options(string driver) => ApplicationOptions.FromEnvironment(DatabaseSettingsTests.BaseEnv(
+        static SettingsStore Options(string driver) => SettingsStore.FromEnvironment(DatabaseSettingsTests.BaseEnv(
             ("DB_CONNECTION", driver), ("DB_DATABASE", ":memory:"), ("ACME_FILE", ":memory:"), ("DB_QUEUE_RETRY_AFTER", "0")));
     }
 
@@ -123,8 +123,8 @@ public sealed class DriverSettingsTests
         using var fixture = new Fixture();
         var options = fixture.Config.Configure(builder =>
         {
-            builder.Settings.Change<CacheOptions>((_, _) => new("redis"));
-            builder.Settings.Change<RedisOptions>((_, _) => new(new Secret(connection)));
+            builder.Change<CacheOptions>((_, _) => new("redis"));
+            builder.Change<RedisOptions>((_, _) => new(new Secret(connection)));
         });
         using var provider = Build(options);
         var error = Assert.Throws<InvalidDataException>(() =>
@@ -177,7 +177,7 @@ public sealed class DriverSettingsTests
     public void TheRepositoryHonorsASecretReadAfterRegistration()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { ["REDIS_CONNECTION"] = "private-host" });
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { ["REDIS_CONNECTION"] = "private-host" });
         using var provider = Build(options);
         Assert.Equal("***", provider.GetRequiredService<ConfigRepository>().Masked()["REDIS_CONNECTION"]);
     }
@@ -188,9 +188,9 @@ public sealed class DriverSettingsTests
         using var fixture = new Fixture();
         var options = fixture.Config.Configure(builder =>
         {
-            builder.Settings.Change<CacheOptions>((_, _) => new("sample"));
-            builder.Settings.Change<QueueOptions>((_, _) => new("sample"));
-            builder.Settings.Change<SampleSettings>((_, _) => new("sample", 42, null));
+            builder.Change<CacheOptions>((_, _) => new("sample"));
+            builder.Change<QueueOptions>((_, _) => new("sample"));
+            builder.Change<SampleSettings>((_, _) => new("sample", 42, null));
         });
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
@@ -220,11 +220,11 @@ public sealed class DriverSettingsTests
             Task.FromResult<CacheEntry?>(null);
     }
 
-    private static ServiceProvider Build(ApplicationOptions options)
+    private static ServiceProvider Build(SettingsStore options)
     {
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
-        new RedisServiceProvider(options).Register(services);
+        new RedisServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         new DatabaseQueueServiceProvider().Register(services);

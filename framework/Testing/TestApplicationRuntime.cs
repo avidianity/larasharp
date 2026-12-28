@@ -42,7 +42,7 @@ internal static class TestApplicationRuntime
                 .AddInMemoryCollection(builder.Env.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)))
                 .Build();
             services.AddSingleton<IConfiguration>(configuration);
-            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(rootPath, options.App.Name));
+            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(rootPath, options.Get<AppOptions>().Name));
             services.AddLogging(logging => logging.ClearProviders());
             RegisterServices(builder, services, options, rootPath, fakes, includeHttpHost: false);
             provider = services.BuildServiceProvider(validateScopes: true);
@@ -142,7 +142,7 @@ internal static class TestApplicationRuntime
     private static void RegisterServices(
         TestApplicationBuilder builder,
         IServiceCollection services,
-        ApplicationOptions options,
+        SettingsStore options,
         string rootPath,
         TestApplicationFakes fakes,
         bool includeHttpHost)
@@ -155,6 +155,7 @@ internal static class TestApplicationRuntime
         services.TryAddSingleton(MessageCatalog.Load(rootPath));
         services.TryAddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, run) => run());
 
+        services.AddSingleton(options);
         new FoundationServiceProvider().Register(services);
         new ConfigurationServiceProvider(options).Register(services);
         new ContextServiceProvider().Register(services);
@@ -207,14 +208,14 @@ internal static class TestApplicationRuntime
         });
     }
 
-    private static ApplicationOptions LoadOptions(string rootPath, Dictionary<string, string> env)
+    private static SettingsStore LoadOptions(string rootPath, Dictionary<string, string> env)
     {
         var envPath = Path.Combine(rootPath, ".env");
         var content = new StringBuilder();
         foreach (var (key, value) in env)
             content.Append(key).Append('=').AppendLine(FormatEnvValue(value));
         FileProtection.WriteOwnerOnly(envPath, content.ToString(), overwrite: true);
-        return ApplicationOptions.Load(envPath);
+        return SettingsStore.Load(envPath);
     }
 
     private static string FormatEnvValue(string value)

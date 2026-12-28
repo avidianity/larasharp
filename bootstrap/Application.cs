@@ -15,19 +15,18 @@ internal static class Application
         ApplicationDefinition.Create(typeof(Application).Assembly)
             .WithPackages(Packages.All)
             .WithProviders(Providers.All)
-            .WithConfig((config, env) =>
+            .WithConfig(config =>
             {
-                AppConfig.Configure(config, env);
-                AuthConfig.Configure(config.Settings);
-                CacheConfig.Configure(config.Settings);
-                CookiesConfig.Configure(config.Settings);
-                DatabaseConfig.Configure(config.Settings);
-                FilesystemsConfig.Configure(config.Settings);
-                HttpConfig.Configure(config.Settings);
-                LoggingConfig.Configure(config.Settings);
-                MailConfig.Configure(config.Settings);
-                QueueConfig.Configure(config.Settings);
-                ServicesConfig.Configure(config, env);
+                AppConfig.Configure(config);
+                AuthConfig.Configure(config);
+                CacheConfig.Configure(config);
+                CookiesConfig.Configure(config);
+                DatabaseConfig.Configure(config);
+                FilesystemsConfig.Configure(config);
+                HttpConfig.Configure(config);
+                LoggingConfig.Configure(config);
+                MailConfig.Configure(config);
+                QueueConfig.Configure(config);
             })
             .WithOpenApi(OpenApiConfig.Document)
             .WithRouting(

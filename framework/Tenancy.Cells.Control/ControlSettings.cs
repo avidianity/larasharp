@@ -35,10 +35,10 @@ internal sealed record ControlSettings
         if (File.Exists(path))
         {
             FileProtection.Check(path);
-            values = new(ApplicationOptions.ReadFileRaw(path), StringComparer.Ordinal);
+            values = new(SettingsStore.ReadFileRaw(path), StringComparer.Ordinal);
         }
 
-        foreach (var (name, value) in ApplicationOptions.ReadProcessEnvironment())
+        foreach (var (name, value) in SettingsStore.ReadProcessEnvironment())
             values[name] = value;
         return From(values);
     }

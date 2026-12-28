@@ -15,7 +15,7 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
         services.AddSettings<TelemetryOptions>();
         services.TryAddSingleton(provider =>
         {
-            var app = provider.GetService<AppOptions>() ?? provider.GetRequiredService<ApplicationOptions>().App;
+            var app = provider.RequireSettings<AppOptions>();
             var options = provider.GetRequiredService<TelemetryOptions>();
             var settings = provider.GetService<TelemetrySettings>();
             return new TelemetryProvider(

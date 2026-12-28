@@ -25,7 +25,7 @@ internal static class BroadcastTestHost
         }));
 
     internal static WebApplication BuildWebSocketHost(
-        ApplicationOptions options,
+        SettingsStore options,
         Action<IBroadcastChannelRegistry> configureChannels,
         IBroadcastBackplane? backplane = null)
     {

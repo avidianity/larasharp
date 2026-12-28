@@ -33,7 +33,7 @@ public sealed class DatabaseSampleAndDataSourceTests
         env["DB_CONNECTION"] = winner;
         var services = new ServiceCollection();
         services.AddLogging();
-        var config = new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env));
+        var config = new ConfigurationServiceProvider(SettingsStore.FromEnvironment(env));
         config.Register(services);
         new DatabaseServiceProvider().Register(services);
 
@@ -73,9 +73,9 @@ public sealed class DatabaseSampleAndDataSourceTests
             ("DB_PASSWORD", "secret"));
         if (mode == "env")
             env["DB_CONNECTION"] = "pgsql";
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         if (mode == "code")
-            options = options.Configure(config => config.Settings.Change<DatabaseOptions>((db, _) => db with { Driver = "pgsql" }));
+            options = options.Configure(config => config.Change<DatabaseOptions>((db, _) => db with { Driver = "pgsql" }));
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -122,7 +122,7 @@ public sealed class DatabaseSampleAndDataSourceTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env)).Register(services);
+        new ConfigurationServiceProvider(SettingsStore.FromEnvironment(env)).Register(services);
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         return services;
@@ -151,9 +151,9 @@ public sealed class DatabaseSampleAndDataSourceTests
             + (inCode ? "" : $"DB_CONNECTION={driver}\n");
         await File.WriteAllTextAsync(Path.Combine(workspace.Root, ".env.example"), sample, token);
 
-        var options = ApplicationOptions.LoadLocalDefaults(workspace.Root);
+        var options = SettingsStore.LoadLocalDefaults(workspace.Root);
         if (inCode)
-            options = options.Configure(config => config.Settings.Change<DatabaseOptions>((db, _) => db with { Driver = driver }));
+            options = options.Configure(config => config.Change<DatabaseOptions>((db, _) => db with { Driver = driver }));
 
         var services = new ServiceCollection();
         services.AddLogging();

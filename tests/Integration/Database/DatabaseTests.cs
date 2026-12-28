@@ -210,7 +210,7 @@ public sealed class DatabaseTests
             Token).ConfigureAwait(true);
         var services = new ServiceCollection();
         services.AddLogging();
-        new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new ConfigurationServiceProvider(SettingsStore.Load(fixture.PathName)).Register(services);
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);

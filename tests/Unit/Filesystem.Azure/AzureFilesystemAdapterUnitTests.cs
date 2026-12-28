@@ -22,7 +22,7 @@ public sealed class AzureFilesystemAdapterUnitTests
     {
         using var fixture = new Fixture();
         var services = new ServiceCollection().AddSingleton(fixture.Config).AddSingleton(fixture.Clock);
-        fixture.Config.Settings.Change<AzureStorageOptions>((_, _) => new(new(connection), null));
+        fixture.Config.Change<AzureStorageOptions>((_, _) => new(new(connection), null));
         new FilesystemServiceProvider().Register(services);
         new AzureFilesystemServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
@@ -55,7 +55,7 @@ public sealed class AzureFilesystemAdapterUnitTests
         Assert.Equal("AZURE_STORAGE_CONNECTION is required.", error.Message);
 
         await File.AppendAllTextAsync(fixture.PathName, "\nFILESYSTEM_DISK=azure\n", Token);
-        var settings = ApplicationOptions.Load(fixture.PathName).Settings;
+        var settings = SettingsStore.Load(fixture.PathName);
         using var selected = new ServiceCollection().AddSingleton(settings.Get<StorageOptions>()).BuildServiceProvider();
         Assert.Equal("AZURE_STORAGE_CONNECTION is required.", Assert.Throws<InvalidDataException>(() =>
             settings.Get<AzureStorageOptions>().Check(selected)).Message);

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using System.Security.Cryptography;
 using Larasharp.App.Bootstrap;
 using Larasharp.App.Config;
@@ -190,7 +191,7 @@ public sealed class ContainerIntegrityTests
         var options = definition.LoadConfiguration(workspace.Root);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
-            EnvironmentName = options.App.Environment,
+            EnvironmentName = options.Get<AppOptions>().Environment,
             ContentRootPath = workspace.Root,
         });
         builder.ConfigureContainer(new DefaultServiceProviderFactory(StrictValidation));
@@ -219,7 +220,7 @@ public sealed class ContainerIntegrityTests
         Assert.Equal(CommandExitCodes.Success, exitCode);
 
         var standalone = new ServiceCollection();
-        standalone.AddSingleton<IHostEnvironment>(new StaticHostEnvironment(workspace.Root, options.App.Environment));
+        standalone.AddSingleton<IHostEnvironment>(new StaticHostEnvironment(workspace.Root, options.Get<AppOptions>().Environment));
         FrameworkProviders.Register(standalone, options, definition, [new ConsoleServiceProvider(definition.ApplicationAssembly)]);
         standalone.AddSingleton<Action<ExceptionConfiguration>>(Application.ConfigureExceptions);
         await using var provider = standalone.BuildServiceProvider(StrictValidation);
@@ -237,7 +238,7 @@ public sealed class ContainerIntegrityTests
             Args = ["--Logging:Console:LogLevel:Default=None"],
             ContentRootPath = root,
             ApplicationName = assembly.GetName().Name,
-            EnvironmentName = configuration.App.Environment,
+            EnvironmentName = configuration.Get<AppOptions>().Environment,
         });
         builder.Host.UseDefaultServiceProvider(options =>
         {

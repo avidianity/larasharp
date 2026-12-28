@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Gives addresses of the application a hostname of the current tenant, because the configured host finds no tenant.</summary>
 internal sealed class TenantApplication(
-    TenancyManager tenancy, TenancyOptions options, IHttpContextAccessor requests, ApplicationOptions? application = null) : IScopedApplication
+    TenancyManager tenancy, TenancyOptions options, IHttpContextAccessor requests, SettingsStore? application = null) : IScopedApplication
 {
     /// <summary>The install command also copies the history functions, which the migration of a package can need.</summary>
     internal const string NextStep = "For the tenant migrations, run 'tenant:install' and then 'tenant:migrate'.";
@@ -57,5 +57,5 @@ internal sealed class TenantApplication(
         || address.IdnHost == hostname
         || options.IsCentralHost(address.IdnHost)
         || options.IsSharedHost(address.IdnHost)
-        || string.Equals(address.IdnHost, application?.App.Url?.IdnHost, StringComparison.Ordinal);
+        || string.Equals(address.IdnHost, application?.Get<AppOptions>().Url?.IdnHost, StringComparison.Ordinal);
 }

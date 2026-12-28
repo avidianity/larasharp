@@ -22,8 +22,8 @@ public sealed class AppInstanceTests
     {
         using var fixture = new Fixture();
 
-        Assert.Equal("", fixture.Config.App.Instance);
-        Assert.Equal("Larasharp:local", fixture.Config.App.KeyScope);
+        Assert.Equal("", fixture.Config.Get<AppOptions>().Instance);
+        Assert.Equal("Larasharp:local", fixture.Config.Get<AppOptions>().KeyScope);
         Assert.DoesNotContain("APP_INSTANCE", fixture.Config.Display.Keys);
     }
 
@@ -38,7 +38,7 @@ public sealed class AppInstanceTests
     [InlineData("a234567890123456789012345678901x")]
     public void RefusesNamesThatAreNotSafeInKeys(string instance)
     {
-        var error = Assert.Throws<InvalidDataException>(() => Options(instance));
+        var error = Assert.Throws<InvalidDataException>(() => Options(instance).Get<AppOptions>());
         Assert.Equal("APP_INSTANCE", error.Message);
     }
 
@@ -46,15 +46,15 @@ public sealed class AppInstanceTests
     [InlineData("ab")]
     [InlineData("cell-2")]
     [InlineData("a23456789012345678901234567890x")]
-    public void AcceptsSafeNames(string instance) => Assert.Equal(instance, Options(instance).App.Instance);
+    public void AcceptsSafeNames(string instance) => Assert.Equal(instance, Options(instance).Get<AppOptions>().Instance);
 
     [Fact]
     public void ApplicationCodeThatReplacesTheOptionsCannotLoseTheInstance()
     {
-        var options = Options("cell-a").Configure(config => config.App = new AppOptions("Renamed", "testing"));
+        var options = Options("cell-a").Configure(config => config.Change<AppOptions>((_, _) => new AppOptions("Renamed", "testing")));
 
-        Assert.Equal("cell-a", options.App.Instance);
-        Assert.Equal("Renamed:testing@cell-a", options.App.KeyScope);
+        Assert.Equal("cell-a", options.Get<AppOptions>().Instance);
+        Assert.Equal("Renamed:testing@cell-a", options.Get<AppOptions>().KeyScope);
     }
 
     [Fact]
@@ -84,11 +84,11 @@ public sealed class AppInstanceTests
         Assert.Equal([prefix + "news", prefix + RedisBroadcastBackplane.DefaultChannel], redis.Published.Select(item => item.Channel));
     }
 
-    private static ApplicationOptions Options(string instance, string extra = "")
+    private static SettingsStore Options(string instance, string extra = "")
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\nAPP_INSTANCE={instance}\n{extra}");
-        return ApplicationOptions.Load(fixture.PathName);
+        return SettingsStore.Load(fixture.PathName);
     }
 
     private static async Task<string[]> CacheScopesAsync(string instance)

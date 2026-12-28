@@ -20,11 +20,11 @@ public sealed class EncryptionConfigAndProviderTests
     public async Task ReadsEncryptionOptionsNormalizesCipherAndMasksSecrets()
     {
         using var defaultsFixture = new Fixture();
-        var defaults = ApplicationOptions.Load(defaultsFixture.PathName);
-        Assert.Null(defaults.Encryption.Key);
-        Assert.Empty(defaults.Encryption.PreviousKeys);
-        Assert.Equal("AES-256-GCM", defaults.Encryption.Cipher);
-        Assert.Equal("AES-256-GCM", new ConfigRepository(defaults).String("app.cipher"));
+        var defaults = SettingsStore.Load(defaultsFixture.PathName);
+        Assert.Null(defaults.Get<EncryptionOptions>().Key);
+        Assert.Empty(defaults.Get<EncryptionOptions>().PreviousKeys);
+        Assert.Equal("AES-256-GCM", defaults.Get<EncryptionOptions>().Cipher);
+        Assert.False(new ConfigRepository(defaults).Has("app.cipher"));
 
         var primaryKey = Encrypter.GenerateFormattedKey("AES-128-CBC");
         var prevOne = Encrypter.GenerateFormattedKey("AES-128-CBC");
@@ -38,26 +38,26 @@ public sealed class EncryptionConfigAndProviderTests
             APP_PREVIOUS_KEYS={prevOne}, {prevTwo}
             """, Token);
 
-        var options = ApplicationOptions.Load(configuredFixture.PathName);
-        Assert.Equal("AES-128-CBC", options.Encryption.Cipher);
-        Assert.Equal(primaryKey, options.Encryption.Key!.Reveal());
-        Assert.Equal(2, options.Encryption.PreviousKeys.Count);
-        Assert.Equal(prevOne, options.Encryption.PreviousKeys[0].Reveal());
-        Assert.Equal(prevTwo, options.Encryption.PreviousKeys[1].Reveal());
+        var options = SettingsStore.Load(configuredFixture.PathName);
+        Assert.Equal("AES-128-CBC", options.Get<EncryptionOptions>().Cipher);
+        Assert.Equal(primaryKey, options.Get<EncryptionOptions>().Key!.Reveal());
+        Assert.Equal(2, options.Get<EncryptionOptions>().PreviousKeys.Count);
+        Assert.Equal(prevOne, options.Get<EncryptionOptions>().PreviousKeys[0].Reveal());
+        Assert.Equal(prevTwo, options.Get<EncryptionOptions>().PreviousKeys[1].Reveal());
         Assert.Equal("***", options.Display["APP_KEY"]);
         Assert.Equal("***", options.Display["APP_PREVIOUS_KEYS"]);
 
         var repo = new ConfigRepository(options);
-        Assert.Equal("AES-128-CBC", repo.String("app.cipher"));
-        Assert.Equal(primaryKey, repo.Secret("app.key").Reveal());
+        Assert.Equal("aes-128-cbc", repo.String("APP_CIPHER"));
+        Assert.Equal(primaryKey, Assert.IsType<Framework.Support.Secret>(repo.Get("APP_KEY")).Reveal());
         var masked = repo.Masked();
         Assert.Equal("***", masked["APP_KEY"]);
         Assert.Equal("***", masked["APP_PREVIOUS_KEYS"]);
-        Assert.Equal("***", masked["app.key"]);
+        Assert.False(repo.Has("app.key"));
 
         using var cbc256Fixture = new Fixture();
         await File.AppendAllTextAsync(cbc256Fixture.PathName, "\nAPP_CIPHER=AES-256-CBC\nAPP_KEY=" + Encrypter.GenerateFormattedKey("AES-256-CBC") + "\n", Token);
-        Assert.Equal("AES-256-CBC", ApplicationOptions.Load(cbc256Fixture.PathName).Encryption.Cipher);
+        Assert.Equal("AES-256-CBC", SettingsStore.Load(cbc256Fixture.PathName).Get<EncryptionOptions>().Cipher);
     }
 
     [Theory]
@@ -72,7 +72,7 @@ public sealed class EncryptionConfigAndProviderTests
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\n" + extraLines + "\n", Token);
-        var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
+        var error = Assert.Throws<InvalidDataException>(() => SettingsStore.Load(fixture.PathName).Get<EncryptionOptions>());
         Assert.Equal(expectedSetting, error.Message);
     }
 
@@ -87,7 +87,7 @@ public sealed class EncryptionConfigAndProviderTests
         await File.AppendAllTextAsync(configured.PathName, $"\nAPP_KEY={newKey}\nAPP_PREVIOUS_KEYS={oldKey}\n", Token);
 
         var oldPayload = new Encrypter(Encrypter.ParseKey(oldKey)).EncryptString("rotated-value");
-        using (var provider = BuildProvider(ApplicationOptions.Load(configured.PathName)))
+        using (var provider = BuildProvider(SettingsStore.Load(configured.PathName)))
         {
             var encrypter = provider.GetRequiredService<IEncrypter>();
             Assert.Equal("rotated-value", encrypter.DecryptString(oldPayload));
@@ -96,7 +96,7 @@ public sealed class EncryptionConfigAndProviderTests
         }
 
         using var localFixture = new Fixture();
-        using (var localProvider = BuildProvider(ApplicationOptions.Load(localFixture.PathName)))
+        using (var localProvider = BuildProvider(SettingsStore.Load(localFixture.PathName)))
         {
             var first = localProvider.GetRequiredService<IEncrypter>();
             var second = localProvider.GetRequiredService<IEncrypter>();
@@ -108,7 +108,7 @@ public sealed class EncryptionConfigAndProviderTests
         var testingContent = (await File.ReadAllTextAsync(testingFixture.PathName, Token))
             .Replace("APP_ENV=local", "APP_ENV=testing", StringComparison.Ordinal);
         await File.WriteAllTextAsync(testingFixture.PathName, testingContent, Token);
-        using (var testingProvider = BuildProvider(ApplicationOptions.Load(testingFixture.PathName)))
+        using (var testingProvider = BuildProvider(SettingsStore.Load(testingFixture.PathName)))
         {
             var encrypter = testingProvider.GetRequiredService<IEncrypter>();
             Assert.Equal("testing", encrypter.DecryptString(encrypter.EncryptString("testing")));
@@ -122,7 +122,7 @@ public sealed class EncryptionConfigAndProviderTests
                 .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=strong-prod-password", StringComparison.Ordinal)
                 .Replace("FILESYSTEM_KEY=change-me", "FILESYSTEM_KEY=" + new string('a', 64), StringComparison.Ordinal);
             await File.WriteAllTextAsync(envFixture.PathName, content, Token);
-            using var provider = BuildProvider(ApplicationOptions.Load(envFixture.PathName));
+            using var provider = BuildProvider(SettingsStore.Load(envFixture.PathName));
             Assert.Throws<MissingAppKeyException>(() => provider.GetRequiredService<IEncrypter>());
         }
     }
@@ -133,7 +133,7 @@ public sealed class EncryptionConfigAndProviderTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nAPP_KEY=" + Encrypter.GenerateFormattedKey() + "\n", Token);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
+        FrameworkProviders.Register(builder.Services, SettingsStore.Load(fixture.PathName), Application.Configure(), []);
         using var host = builder.Build();
         await host.StartAsync(Token);
 
@@ -182,7 +182,7 @@ public sealed class EncryptionConfigAndProviderTests
         probe.AssertNoneContain(secretPlaintext, encrypted, keyBase64);
     }
 
-    private static ServiceProvider BuildProvider(ApplicationOptions options)
+    private static ServiceProvider BuildProvider(SettingsStore options)
     {
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);

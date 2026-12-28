@@ -32,7 +32,7 @@ public sealed class LoggingTests
         log.WithStatus(201);
         log.WithContext("unknown", 201);
         log.WithContext("operation", "local");
-        log.WithContext("credential", fixture.Config.Settings.Get<PostgresSettings>().Password);
+        log.WithContext("credential", fixture.Config.Get<PostgresSettings>().Password);
         log.WithContext("requestBody", "payload");
         foreach (var severity in Enum.GetValues<Severity>())
             await log.WriteAsync(severity, "sample", token);
@@ -213,8 +213,8 @@ public sealed class LoggingTests
     private static async Task<Log> CreateLogWithSettingsAsync(Fixture fixture, string settings, CancellationToken token)
     {
         await File.AppendAllTextAsync(fixture.PathName, settings, token).ConfigureAwait(false);
-        var config = ApplicationOptions.Load(fixture.PathName);
-        return new Log(config.Settings.Get<LogOptions>(), fixture.Clock, fixture.Files, new("id", "build", "client", null));
+        var config = SettingsStore.Load(fixture.PathName);
+        return new Log(config.Get<LogOptions>(), fixture.Clock, fixture.Files, new("id", "build", "client", null));
     }
 
     private static async Task<string> PailAcrossRolloverAsync(
@@ -260,7 +260,7 @@ public sealed class LoggingTests
         var token = TestContext.Current.CancellationToken;
         await File.AppendAllTextAsync(fixture.PathName, "\nLOG_CHANNEL=single\n", token);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
+        FrameworkProviders.Register(builder.Services, SettingsStore.Load(fixture.PathName), Application.Configure(), []);
         using var host = builder.Build();
         using var scope = host.Services.CreateScope();
         var log = scope.ServiceProvider.GetRequiredService<Log>();

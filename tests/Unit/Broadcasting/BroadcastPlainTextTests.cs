@@ -141,7 +141,7 @@ public sealed class BroadcastPlainTextTests
         ServiceProvider Build()
         {
             var services = new ServiceCollection();
-            new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+            new ConfigurationServiceProvider(SettingsStore.Load(fixture.PathName)).Register(services);
             module.Register(services);
             return services.BuildServiceProvider();
         }
@@ -213,7 +213,7 @@ public sealed class BroadcastPlainTextTests
         internal World(bool withEncryption)
         {
             File.AppendAllText(fixture.PathName, $"\nBROADCAST_ENCRYPTION_MASTER_KEY={Convert.ToBase64String(new byte[32])}\n");
-            var options = ApplicationOptions.Load(fixture.PathName);
+            var options = SettingsStore.Load(fixture.PathName);
             var clock = new Clock();
             var services = new ServiceCollection()
                 .AddSingleton(options)

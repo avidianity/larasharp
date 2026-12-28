@@ -34,8 +34,7 @@ public sealed class RedisSettingsTests
         var builder = TestApplication.Create().WithEnv("BROADCAST_CONNECTION", "redis").WithEnv("REDIS_CONNECTION", connection)
             .ConfigureServices(services =>
             {
-                var options = (ApplicationOptions)services.Last(item => item.ServiceType == typeof(ApplicationOptions)).ImplementationInstance!;
-                new RedisServiceProvider(options).Register(services);
+                new RedisServiceProvider().Register(services);
                 new RedisBroadcastingServiceProvider().Register(services);
             });
         var error = Assert.Throws<InvalidDataException>(() => builder.Build());
@@ -55,7 +54,7 @@ public sealed class RedisSettingsTests
         var standalone = new ConfigRepository([new(key, value)]);
         Assert.Equal(expected, standalone.Masked()[key]);
         var variables = new Dictionary<string, string> { [key] = value };
-        var loaded = new ConfigRepository(ApplicationOptions.Load(fixture.PathName, variables));
+        var loaded = new ConfigRepository(SettingsStore.Load(fixture.PathName, variables));
         Assert.Equal(expected, loaded.Masked()[key]);
     }
 
@@ -65,13 +64,13 @@ public sealed class RedisSettingsTests
     public void StandaloneRedisProviderOffersSettingsToDrivers(string key)
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>
         {
             [key] = "redis",
             ["REDIS_CONNECTION"] = "localhost",
         });
-        var services = new ServiceCollection();
-        new RedisServiceProvider(options).Register(services);
+        var services = new ServiceCollection().AddSingleton(options);
+        new RedisServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();

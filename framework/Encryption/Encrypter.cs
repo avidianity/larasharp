@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption.Contracts;
 using System.Security.Cryptography;
 using System.Text;
@@ -72,7 +71,7 @@ public sealed class Encrypter : IEncrypter
     public static byte[] ParseKey(string encodedKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(encodedKey);
-        return EncryptionEnvironmentReader.TryParseKey(encodedKey, out var bytes)
+        return EncryptionOptions.TryParseKey(encodedKey, out var bytes)
             ? bytes
             : throw new ArgumentException("Encryption key must be a valid non-empty base64 or hex key.", nameof(encodedKey));
     }

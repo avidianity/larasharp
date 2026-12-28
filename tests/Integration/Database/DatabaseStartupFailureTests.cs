@@ -108,7 +108,7 @@ public sealed class DatabaseStartupFailureTests
         var services = new ServiceCollection();
         using var log = new LogCapture();
         services.AddLogging(builder => builder.AddProvider(log));
-        new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new ConfigurationServiceProvider(SettingsStore.Load(fixture.PathName)).Register(services);
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         new Larasharp.Framework.Cache.DatabaseCacheServiceProvider().Register(services);

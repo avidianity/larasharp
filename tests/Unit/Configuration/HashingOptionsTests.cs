@@ -22,13 +22,13 @@ public sealed class HashingOptionsTests
     public void UsesPackageDefaultsAndDoesNotSeedLegacyRepositoryKeys()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var config = new ConfigRepository(options);
         Assert.All(LegacyHashingKeys, key => Assert.False(config.Has(key)));
 
-        Assert.Equal(new HashingOptions(), options.Settings.Get<HashingOptions>());
-        Assert.Equal(new BcryptOptions(), options.Settings.Get<BcryptOptions>());
-        Assert.Equal(new ArgonOptions(), options.Settings.Get<ArgonOptions>());
+        Assert.Equal(new HashingOptions(), options.Get<HashingOptions>());
+        Assert.Equal(new BcryptOptions(), options.Get<BcryptOptions>());
+        Assert.Equal(new ArgonOptions(), options.Get<ArgonOptions>());
     }
 
     [Fact]
@@ -38,10 +38,10 @@ public sealed class HashingOptionsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=argon2id\nHASH_VERIFY=false\nBCRYPT_ROUNDS=10\nBCRYPT_LIMIT=72\nARGON_MEMORY=32768\nARGON_THREADS=2\nARGON_TIME=3\n", token);
 
-        var options = ApplicationOptions.Load(fixture.PathName);
-        var hashing = options.Settings.Get<HashingOptions>();
-        var bcrypt = options.Settings.Get<BcryptOptions>();
-        var argon = options.Settings.Get<ArgonOptions>();
+        var options = SettingsStore.Load(fixture.PathName);
+        var hashing = options.Get<HashingOptions>();
+        var bcrypt = options.Get<BcryptOptions>();
+        var argon = options.Get<ArgonOptions>();
 
         Assert.Equal(("argon2id", false), (hashing.Driver, hashing.Verify));
         Assert.Equal((10, (bool?)null, (int?)72), (bcrypt.Rounds, bcrypt.Verify, bcrypt.Limit));
@@ -49,7 +49,7 @@ public sealed class HashingOptionsTests
 
         using var argonFixture = new Fixture();
         await File.AppendAllTextAsync(argonFixture.PathName, "\nHASH_DRIVER=argon2i\n", token);
-        Assert.Equal("argon2i", ApplicationOptions.Load(argonFixture.PathName).Settings.Get<HashingOptions>().Driver);
+        Assert.Equal("argon2i", SettingsStore.Load(argonFixture.PathName).Get<HashingOptions>().Driver);
     }
 
     [Theory]
@@ -72,7 +72,7 @@ public sealed class HashingOptionsTests
         var token = TestContext.Current.CancellationToken;
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\n" + line + "\n", token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var error = await Assert.ThrowsAsync<InvalidDataException>(async () =>
         {
             var services = new ServiceCollection();
@@ -122,7 +122,7 @@ public sealed class HashingOptionsTests
         var token = TestContext.Current.CancellationToken;
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nBCRYPT_ROUNDS=13\nCOOKIE_SAME_SITE=strict\nCOOKIE_PATH=/app\n", token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         var services = new ServiceCollection().AddSingleton(options);
         new HashingServiceProvider().Register(services);

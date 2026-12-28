@@ -185,9 +185,9 @@ public sealed partial class SharedHttpTests
     });
 
     private static ICacheDriver Driver(WebApplication app) =>
-        app.Services.GetRequiredKeyedService<ICacheDriver>(app.Service<ApplicationOptions>().Settings.Get<CacheOptions>().Store);
+        app.Services.GetRequiredKeyedService<ICacheDriver>(app.Service<SettingsStore>().Get<CacheOptions>().Store);
 
-    private static string Prefix(WebApplication app) => HttpCacheKeys.Prefix(app.Service<ApplicationOptions>().App);
+    private static string Prefix(WebApplication app) => HttpCacheKeys.Prefix(app.Service<SettingsStore>().Get<AppOptions>());
 
     private static async Task<TimeSpan> RemainingTtlAsync(WebApplication app, string key) =>
         (await Driver(app).ExecuteAsync(new(Prefix(app) + "claim", key, CacheVerb.Get), TestApi.Cancellation).ConfigureAwait(true))!.Remaining;
@@ -208,7 +208,7 @@ public sealed partial class SharedHttpTests
                 services.AddSingleton<IThrottleStore>(new MemoryThrottleStore(TimeProvider.System));
             services.AddSingleton(config);
             if (store == "redis")
-                new RedisServiceProvider(config).Register(services);
+                new RedisServiceProvider().Register(services);
             else
                 new DatabaseServiceProvider().Register(services);
             new BootstrapServiceProvider(config).Register(services);
@@ -235,11 +235,11 @@ public sealed partial class SharedHttpTests
         }
     }
 
-    private static async Task<ApplicationOptions> LoadStoreConfigAsync(Fixture fixture, string store, string address)
+    private static async Task<SettingsStore> LoadStoreConfigAsync(Fixture fixture, string store, string address)
     {
         var name = Guid.NewGuid().ToString("N");
         var settings = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation).ConfigureAwait(true))
-            .Replace("APP_NAME=" + fixture.Config.App.Name, "APP_NAME=" + name, StringComparison.Ordinal)
+            .Replace("APP_NAME=" + fixture.Config.Get<AppOptions>().Name, "APP_NAME=" + name, StringComparison.Ordinal)
             .Replace("CACHE_STORE=array", "CACHE_STORE=" + (store == "sqlite" ? "database" : store), StringComparison.Ordinal);
         if (store == "redis")
         {
@@ -261,12 +261,12 @@ public sealed partial class SharedHttpTests
                 $"DB_PASSWORD={builder.Password}");
             await File.WriteAllTextAsync(fixture.PathName, settings + "\n" + lines, TestApi.Cancellation).ConfigureAwait(true);
         }
-        return ApplicationOptions.Load(fixture.PathName);
+        return SettingsStore.Load(fixture.PathName);
     }
 
-    private static async Task ClearRedisAsync(ConnectionMultiplexer connection, ApplicationOptions config)
+    private static async Task ClearRedisAsync(ConnectionMultiplexer connection, SettingsStore config)
     {
-        var prefix = HttpCacheKeys.Prefix(config.App);
+        var prefix = HttpCacheKeys.Prefix(config.Get<AppOptions>());
         var server = connection.GetServers()[0];
         await foreach (var key in server.KeysAsync(pattern: "framework:*:" + prefix + "*").ConfigureAwait(true))
             await connection.GetDatabase().KeyDeleteAsync(key).ConfigureAwait(true);

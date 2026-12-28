@@ -203,7 +203,8 @@ public sealed class RedisTests
             .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=" + RedisAddress, StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, settings, Token).ConfigureAwait(true);
         var services = new ServiceCollection();
-        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        services.AddSingleton(SettingsStore.Load(fixture.PathName));
+        new RedisServiceProvider().Register(services);
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await using var providerLifetime = provider.ConfigureAwait(true);
         using var scope = provider.CreateScope();

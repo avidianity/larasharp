@@ -76,14 +76,23 @@ public sealed class MailSettingsTests : IDisposable
         Assert.Equal((1, message), await RunAsync(new BootProbe(), ["schedule:list"]).ConfigureAwait(true));
     }
 
-    [Fact]
-    public async Task AboutAcceptsTheOwnTransportOfTheApplication()
+    [Theory]
+    [InlineData(true, "mail: acme")]
+    [InlineData(false, "mail: ***")]
+    public async Task AboutAcceptsTheOwnTransportOfTheApplication(bool named, string expected)
     {
         WriteEnv(("MAIL_MAILER", "acme"));
-        var own = new BootProbe(static services => services.AddSingleton<IMailTransport>(new ArrayMailTransport()));
+        var own = new BootProbe(services =>
+        {
+            services.AddSingleton<IMailTransport>(new ArrayMailTransport());
+            if (named)
+                services.AddKeyedSingleton<IMailTransport>("acme", new ArrayMailTransport());
+        });
         var (exit, output) = await RunAsync(own, ["about"]).ConfigureAwait(true);
         Assert.Equal(0, exit);
-        Assert.Contains("mail: acme", output, StringComparison.Ordinal);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+        if (!named)
+            Assert.DoesNotContain("acme", output, StringComparison.Ordinal);
         Assert.False(own.IsBooted);
     }
 
@@ -109,10 +118,10 @@ public sealed class MailSettingsTests : IDisposable
         await StartAsync(static services => MailFake.Register(services));
     }
 
-    internal static void Check(ApplicationOptions options)
+    internal static void Check(SettingsStore options)
     {
-        using var services = new ServiceCollection().AddSingleton(options.App).BuildServiceProvider();
-        options.Settings.Get<MailSettings>().Check(services);
+        using var services = new ServiceCollection().AddSingleton(options.Get<AppOptions>()).BuildServiceProvider();
+        options.Get<MailSettings>().Check(services);
     }
 
     private void WriteEnv(params (string Key, string Value)[] settings) =>

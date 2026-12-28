@@ -20,9 +20,9 @@ public sealed class JwtOptionsTests
         var token = TestContext.Current.CancellationToken;
         var baseEnv = await File.ReadAllTextAsync(fixture.PathName, token);
 
-        var defaultOptions = ApplicationOptions.Load(fixture.PathName);
+        var defaultOptions = SettingsStore.Load(fixture.PathName);
         Assert.Equal("null", Guard(defaultOptions));
-        var defaultJwt = defaultOptions.Settings.Get<JwtOptions>();
+        var defaultJwt = defaultOptions.Get<JwtOptions>();
         Assert.Null(defaultJwt.SigningKey);
         Assert.Equal(JwtAlgorithm.HS256, defaultJwt.Algorithm);
 
@@ -41,7 +41,7 @@ public sealed class JwtOptionsTests
             """;
         await File.WriteAllTextAsync(fixture.PathName, envWithJwt, token);
 
-        var appOptions = ApplicationOptions.Load(fixture.PathName);
+        var appOptions = SettingsStore.Load(fixture.PathName);
         Assert.Equal("jwt", Guard(appOptions));
 
         var config = new ConfigRepository(appOptions);
@@ -50,7 +50,7 @@ public sealed class JwtOptionsTests
         Assert.Equal("***", masked["JWT_PREVIOUS_SECRETS"]);
         Assert.False(config.Has("auth.defaults.guard"));
 
-        var loadedFromApp = appOptions.Settings.Get<JwtOptions>();
+        var loadedFromApp = appOptions.Get<JwtOptions>();
         Assert.Equal(JwtAlgorithm.HS256, loadedFromApp.Algorithm);
         Assert.NotNull(loadedFromApp.SigningKey);
         Assert.Equal("key-1", loadedFromApp.SigningKey.KeyId);
@@ -66,19 +66,19 @@ public sealed class JwtOptionsTests
         Assert.Equal("key-1", loadedFromRepo.SigningKey?.KeyId);
 
         await File.WriteAllTextAsync(fixture.PathName, baseEnv + "\nAUTH_GUARD=api-key\n", token);
-        Assert.Equal("api-key", Guard(ApplicationOptions.Load(fixture.PathName)));
+        Assert.Equal("api-key", Guard(SettingsStore.Load(fixture.PathName)));
 
         using var verifyOnlyRsa = RSA.Create(2048);
         var verifyOnlyPem = verifyOnlyRsa.ExportSubjectPublicKeyInfoPem().Replace("\n", "\\n", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, baseEnv + $"\nJWT_ALGORITHM=RS256\nJWT_PUBLIC_KEY=\"{verifyOnlyPem}\"\n", token);
-        Assert.Equal("jwt", Guard(ApplicationOptions.Load(fixture.PathName)));
+        Assert.Equal("jwt", Guard(SettingsStore.Load(fixture.PathName)));
 
         await File.WriteAllTextAsync(fixture.PathName, baseEnv + "\nAUTH_GUARD=invalid guard!\n", token);
         using var provider = new ServiceCollection().BuildServiceProvider();
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName).Settings.Get<AuthOptions>().Check(provider));
+        Assert.Throws<InvalidDataException>(() => SettingsStore.Load(fixture.PathName).Get<AuthOptions>().Check(provider));
     }
 
-    private static string Guard(ApplicationOptions options)
+    private static string Guard(SettingsStore options)
     {
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
@@ -188,7 +188,7 @@ public sealed class JwtOptionsTests
 
         using var fixture = new Fixture();
         var appServices = new ServiceCollection();
-        appServices.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+        appServices.AddSingleton(SettingsStore.Load(fixture.PathName));
         new AuthenticationServiceProvider().Register(appServices);
         new JwtAuthenticationServiceProvider().Register(appServices);
         await using var appProvider = appServices.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

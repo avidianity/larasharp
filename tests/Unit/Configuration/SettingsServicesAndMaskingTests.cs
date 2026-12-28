@@ -39,7 +39,7 @@ public sealed class SettingsServicesAndMaskingTests
         Assert.Equal("sqlite", withStore.RequireSettings<DatabaseOptions>().Driver);
 
         var withOptionsServices = new ServiceCollection();
-        withOptionsServices.AddSingleton(ApplicationOptions.FromEnvironment(DatabaseSettingsTests.BaseEnv(("DB_CONNECTION", "pgsql"))));
+        withOptionsServices.AddSingleton(SettingsStore.FromEnvironment(DatabaseSettingsTests.BaseEnv(("DB_CONNECTION", "pgsql"))));
         using var withOptions = withOptionsServices.BuildServiceProvider();
         Assert.Equal("pgsql", withOptions.RequireSettings<DatabaseOptions>().Driver);
     }

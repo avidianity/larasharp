@@ -43,7 +43,7 @@ public sealed class EchoInteropTests
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES=4096
             BROADCAST_ENCRYPTION_MASTER_KEY={MasterKeyBase64}
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var unknownKeyAttempts = 0;
         var socketCtsMap = new ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal);
 
@@ -96,7 +96,7 @@ public sealed class EchoInteropTests
     }
 
     private static WebApplication BuildInteropHost(
-        ApplicationOptions options,
+        SettingsStore options,
         ConcurrentDictionary<string, CancellationTokenSource> socketCtsMap,
         Action recordUnknownKey,
         Func<int> getUnknownKeyAttempts,
@@ -147,7 +147,7 @@ public sealed class EchoInteropTests
         return app;
     }
 
-    private static async Task<IResult> HandleNumericPresenceAuthAsync(HttpContext context, ApplicationOptions options)
+    private static async Task<IResult> HandleNumericPresenceAuthAsync(HttpContext context, SettingsStore options)
     {
         if (context.User.Identity?.IsAuthenticated != true)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -180,7 +180,7 @@ public sealed class EchoInteropTests
                 ["name"] = context.User.Identity.Name,
             },
         };
-        var webSocket = options.Settings.Get<BroadcastOptions>().WebSocket;
+        var webSocket = options.Get<BroadcastOptions>().WebSocket;
         var auth = BroadcastSigning.Authorize(
             webSocket.Key,
             webSocket.Secret,

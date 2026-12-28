@@ -13,6 +13,7 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<EncryptionOptions>();
         services.AddTelemetrySource(EncryptionTelemetry.SourceName);
         services.TryAddSingleton<IEncrypter>(static provider =>
         {
@@ -25,8 +26,8 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
 
     private static Encrypter CreateEncrypter(IServiceProvider provider)
     {
-        var options = provider.GetRequiredService<ApplicationOptions>();
-        var encryption = options.Encryption;
+        var options = provider.RequireSettings<AppOptions>();
+        var encryption = provider.RequireSettings<EncryptionOptions>();
         var primaryKey = ResolvePrimaryKey(options, encryption);
         var previousKeys = ParsePreviousKeys(encryption);
         try
@@ -41,12 +42,12 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
         }
     }
 
-    private static byte[] ResolvePrimaryKey(ApplicationOptions options, EncryptionOptions encryption)
+    private static byte[] ResolvePrimaryKey(AppOptions options, EncryptionOptions encryption)
     {
         if (encryption.Key is not null)
             return Encrypter.ParseKey(encryption.Key.Reveal());
 
-        if (options.App.IsLocal || options.App.IsTesting)
+        if (options.IsLocal || options.IsTesting)
             return Encrypter.GenerateKey(encryption.Cipher);
 
         throw new MissingAppKeyException("No application encryption key has been specified. Run 'key:generate' or set APP_KEY.");

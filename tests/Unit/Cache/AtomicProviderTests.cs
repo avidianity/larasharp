@@ -46,7 +46,7 @@ public sealed class AtomicProviderTests
     {
         var services = new ServiceCollection();
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["QUEUE_CONNECTION"] = queue,
             ["CACHE_STORE"] = cache,
@@ -60,7 +60,7 @@ public sealed class AtomicProviderTests
         new CacheServiceProvider().Register(services);
         var queueProvider = new QueueServiceProvider();
         queueProvider.Register(services);
-        new RedisServiceProvider(options).Register(services);
+        new RedisServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         if (redis == "queue")
             new RedisQueueServiceProvider().Register(services);

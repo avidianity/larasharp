@@ -17,7 +17,7 @@ public sealed class CacheManagerTests
         services.AddSingleton(fixture.Config);
         services.AddSingleton(fixture.Clock);
         using var custom = new CustomCache();
-        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Settings.Get<CacheOptions>().Store, custom);
+        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Get<CacheOptions>().Store, custom);
         var module = new CacheServiceProvider();
         module.Register(services);
         services.AddCacheDriver<ArrayCache>("scratch");

@@ -15,7 +15,6 @@ using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
-using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling;
@@ -26,7 +25,7 @@ using Microsoft.Extensions.Options;
 namespace Larasharp.Framework.Bootstrap;
 
 public sealed class BootstrapServiceProvider(
-    ApplicationOptions options,
+    SettingsStore options,
     Action<Schedule>? registerSchedule = null,
     bool validateMultiServer = true) : IServiceProviderModule, ICommandProvider
 {
@@ -61,7 +60,7 @@ public sealed class BootstrapServiceProvider(
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        HttpServiceProvider.RegisterSettings(services);
+
         new DatabaseCacheServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new AzureFilesystemServiceProvider().Register(services);
@@ -78,8 +77,8 @@ public sealed class BootstrapServiceProvider(
 
         services.TryAddSingleton<HttpCacheShutdown>();
         services.AddHostedService(provider => provider.GetRequiredService<HttpCacheShutdown>());
-        var prefix = HttpCacheKeys.Prefix(options.App);
-        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Settings.Get<CacheOptions>().Store);
+        var prefix = HttpCacheKeys.Prefix(options.Get<AppOptions>());
+        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Get<CacheOptions>().Store);
         services.TryAddSingleton<IThrottleStore>(provider =>
         {
             var driver = Driver(provider);

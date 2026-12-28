@@ -48,13 +48,13 @@ public sealed class KeyGenerateCommandTests : IDisposable
         Assert.DoesNotContain("base64:", first.Output, StringComparison.Ordinal);
         FileProtection.Check(envPath);
 
-        var firstKey = ApplicationOptions.Load(envPath).Encryption.Key!.Reveal();
+        var firstKey = SettingsStore.Load(envPath).Get<EncryptionOptions>().Key!.Reveal();
         Assert.StartsWith("base64:", firstKey, StringComparison.Ordinal);
         Assert.Equal(32, Encrypter.ParseKey(firstKey).Length);
 
         // Running again in local replaces existing APP_KEY in place without duplicating it.
         Assert.Equal(0, (await InvokeAsync("key:generate")).Exit);
-        var secondKey = ApplicationOptions.Load(envPath).Encryption.Key!.Reveal();
+        var secondKey = SettingsStore.Load(envPath).Get<EncryptionOptions>().Key!.Reveal();
         Assert.NotEqual(firstKey, secondKey);
         var envLines = await File.ReadAllLinesAsync(envPath, Token);
         Assert.Single(envLines, line => line.StartsWith("APP_KEY=", StringComparison.Ordinal));
@@ -66,10 +66,10 @@ public sealed class KeyGenerateCommandTests : IDisposable
         FileProtection.WriteOwnerOnly(envPath, prodContent, overwrite: true);
 
         Assert.Equal(1, (await InvokeAsync("key:generate")).Exit);
-        Assert.Equal(secondKey, ApplicationOptions.Load(envPath).Encryption.Key!.Reveal());
+        Assert.Equal(secondKey, SettingsStore.Load(envPath).Get<EncryptionOptions>().Key!.Reveal());
 
         Assert.Equal(0, (await InvokeAsync("key:generate", "--force")).Exit);
-        var forcedKey = ApplicationOptions.Load(envPath).Encryption.Key!.Reveal();
+        var forcedKey = SettingsStore.Load(envPath).Get<EncryptionOptions>().Key!.Reveal();
         Assert.NotEqual(secondKey, forcedKey);
 
         // Empty APP_KEY= in production can be populated without --force.
@@ -77,7 +77,7 @@ public sealed class KeyGenerateCommandTests : IDisposable
             .Replace("APP_KEY=" + forcedKey, "APP_KEY=", StringComparison.Ordinal);
         FileProtection.WriteOwnerOnly(envPath, emptyProd, overwrite: true);
         Assert.Equal(0, (await InvokeAsync("key:generate")).Exit);
-        Assert.NotNull(ApplicationOptions.Load(envPath).Encryption.Key);
+        Assert.NotNull(SettingsStore.Load(envPath).Get<EncryptionOptions>().Key);
     }
 
     [Fact]
@@ -92,9 +92,9 @@ public sealed class KeyGenerateCommandTests : IDisposable
         Assert.Equal(16, Encrypter.ParseKey(show.Output.Trim()).Length);
 
         Assert.Equal(0, (await InvokeAsync("key:generate")).Exit);
-        var loaded = ApplicationOptions.Load(envPath);
-        Assert.Equal("AES-128-GCM", loaded.Encryption.Cipher);
-        Assert.Equal(16, Encrypter.ParseKey(loaded.Encryption.Key!.Reveal()).Length);
+        var loaded = SettingsStore.Load(envPath);
+        Assert.Equal("AES-128-GCM", loaded.Get<EncryptionOptions>().Cipher);
+        Assert.Equal(16, Encrypter.ParseKey(loaded.Get<EncryptionOptions>().Key!.Reveal()).Length);
 
         var overrideResult = await InvokeAsync("key:generate", "--show", "--cipher=AES-256-CBC");
         Assert.Equal(0, overrideResult.Exit);

@@ -121,10 +121,10 @@ public sealed class RedisBroadcastingTests
         Assert.Contains(redis.Published, item => item.Message.Contains("Ping", StringComparison.Ordinal));
         await hub.DisposeAsync();
 
-        // Verify IRedisManager + ApplicationOptions resolution path.
+        // Verify IRedisManager + SettingsStore resolution path.
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nBROADCAST_CONNECTION=redis\nREDIS_CONNECTION=localhost:6379\nBROADCAST_REDIS_CONNECTION=broadcast\nBROADCAST_REDIS_PREFIX=mgr:\n", Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var fakeManager = new FakeRedisManager(redis);
         await using var fakeManagerLifetime = fakeManager.ConfigureAwait(false);
         var managerServices = new ServiceCollection();

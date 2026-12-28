@@ -34,7 +34,7 @@ public sealed class RedisQueueServiceProvider : IServiceProviderModule
 
     private static RedisScriptStore CreateAtomics(IServiceProvider services)
     {
-        var app = services.GetRequiredService<ApplicationOptions>().App;
+        var app = services.RequireSettings<AppOptions>();
         return new RedisScriptStore(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
             services.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}");
     }

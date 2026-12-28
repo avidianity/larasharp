@@ -281,13 +281,13 @@ public sealed class EventDeferralTests
         services.AddSingleton<Journal>();
         services.AddSingleton<HashSet<int>>();
         var options = LocalOptions(extra);
-        services.AddSingleton(options).AddSingleton(options.Settings);
+        services.AddSingleton(options);
         new QueueServiceProvider().Register(services);
         new EventServiceProvider().Register(services);
         return services;
     }
 
-    internal static ApplicationOptions LocalOptions(string extra = "")
+    internal static SettingsStore LocalOptions(string extra = "")
     {
         var root = ProjectRoot.Find(AppContext.BaseDirectory);
         var directory = Directory.CreateTempSubdirectory();
@@ -295,7 +295,7 @@ public sealed class EventDeferralTests
         {
             var defaults = File.ReadAllText(Path.Combine(root, ".env.example"));
             File.WriteAllText(Path.Combine(directory.FullName, ".env.example"), defaults + "\nREDIS_CONNECTION=localhost\n" + extra);
-            return ApplicationOptions.LoadLocalDefaults(directory.FullName);
+            return SettingsStore.LoadLocalDefaults(directory.FullName);
         }
         finally
         {

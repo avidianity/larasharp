@@ -2,7 +2,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Redis.Contracts;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
 using StackExchange.Redis.KeyspaceIsolation;
@@ -11,27 +10,21 @@ namespace Larasharp.Framework.Redis;
 
 public sealed class RedisServiceProvider : IServiceProviderModule
 {
-    private readonly ApplicationOptions options;
-
-    public RedisServiceProvider(ApplicationOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        this.options = options;
-    }
-
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(RedisTelemetry.ActivitySourceName);
-        services.TryAddSingleton(options.Settings);
+        if (!services.HasSettings())
+            return;
         services.AddSettings<RedisOptions>();
         if (services.Settings<RedisOptions>().Connection is not { IsEmpty: false } connection)
             return;
         var connectionString = connection.Reveal();
+        var app = services.Settings<AppOptions>();
         services.AddAtomicStore(new AtomicStoreCandidate(4, _ => StoreReach.Everywhere, provider =>
             new RedisScriptStore(() => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
-                provider.GetRequiredService<TimeProvider>(), $"{options.App.Name}:{options.App.Environment}")));
-        var prefix = $"application:{options.App.Name}:{options.App.Environment}:";
+                provider.GetRequiredService<TimeProvider>(), $"{app.Name}:{app.Environment}")));
+        var prefix = $"application:{app.Name}:{app.Environment}:";
         services.AddSingleton(_ => RedisOptions.Connect(connectionString));
         services.AddSingleton<IConnectionMultiplexer>(provider => provider.GetRequiredService<ConnectionMultiplexer>());
         services.AddSingleton(provider => new RedisManager(

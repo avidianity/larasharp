@@ -74,7 +74,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
 
     private static QueueSetup CreateQueueSetup(IServiceProvider provider)
     {
-        var options = provider.GetRequiredService<ApplicationOptions>();
+        var options = provider.GetRequiredService<SettingsStore>();
         var time = provider.GetRequiredService<TimeProvider>();
         var backends = provider.GetServices<IQueueBackend>().ToArray();
         var connections = provider.GetServices<QueueConnection>().ToList();
@@ -102,7 +102,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule, IComm
             JobIsolation = provider.GetService<IJobIsolation>() ?? new UnscopedJobs(),
             RunInScope = action => RunJobAsync(provider, action),
             Router = provider.GetRequiredService<QueueRouter>(),
-            Instance = options.App.Instance,
+            Instance = options.Get<AppOptions>().Instance,
         };
     }
 

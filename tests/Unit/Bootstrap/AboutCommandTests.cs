@@ -21,6 +21,37 @@ public sealed class AboutCommandTests : IDisposable
     public void Dispose() => workspace.Delete(true);
 
     [Fact]
+    public async Task ConsoleOnlyHostRunsWithoutAnHttpRateLimit()
+    {
+        WriteEnv(("RATE_LIMIT_PER_MINUTE", ""), ("QUEUE_CONNECTION", "sync"));
+        var probe = new StartProbe(static _ => { });
+        var (exit, output) = await RunAsync(probe, "about");
+        Assert.True(exit == 0, output);
+        var (worker, log) = await RunAsync(probe, "queue:work", "--once", "--sleep=0");
+        Assert.True(worker == 0, log);
+    }
+
+    [Theory]
+    [InlineData("DB_CONNECTION")]
+    [InlineData("AUTH_GUARD")]
+    [InlineData("MAINTENANCE_DRIVER")]
+    public async Task UnknownDriverNamesStayPrivate(string key)
+    {
+        WriteEnv((key, "privateValue"));
+        var probe = new StartProbe(static _ => { });
+        foreach (var command in new string[][] { ["config:show", key], ["about"], ["about", "--json"] })
+        {
+            var (exit, output) = await RunAsync(probe, command);
+            Assert.DoesNotContain("privateValue", output, StringComparison.Ordinal);
+            if (command[0] == "config:show")
+            {
+                Assert.Equal(0, exit);
+                Assert.Contains($"{key}=***", output, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
     public async Task BroadcastSelectionDoesNotConnectDuringAbout()
     {
         WriteEnv(("BROADCAST_CONNECTION", "redis"), ("REDIS_CONNECTION", "127.0.0.1:1,connectTimeout=100,connectRetry=1"));

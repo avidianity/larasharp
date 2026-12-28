@@ -55,7 +55,7 @@ public sealed class BroadcastWithoutReflectionTests
             fixture.PathName,
             $"\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_KEY=key\nBROADCAST_WEBSOCKET_SECRET=secret\nBROADCAST_ENCRYPTION_MASTER_KEY={Convert.ToBase64String(new byte[32])}\n",
             Token);
-        await using var app = BroadcastTestHost.BuildWebSocketHost(ApplicationOptions.Load(fixture.PathName), BroadcastTestHost.RegisterChatChannel);
+        await using var app = BroadcastTestHost.BuildWebSocketHost(SettingsStore.Load(fixture.PathName), BroadcastTestHost.RegisterChatChannel);
         await app.StartAsync(Token);
         using var http = new HttpClient { BaseAddress = BroadcastTestHost.GetServerEndpoints(app, "key").BaseAddress };
 

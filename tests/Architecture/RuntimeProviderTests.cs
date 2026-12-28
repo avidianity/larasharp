@@ -31,7 +31,7 @@ public sealed class RuntimeProviderTests
             ValidateOnBuild = true,
         }));
         var services = builder.Services;
-        FrameworkProviders.Register(services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
+        FrameworkProviders.Register(services, SettingsStore.Load(fixture.PathName), Application.Configure(), []);
         services.AddCacheDriver<ArrayCache>("custom");
         services.AddKeyedSingleton<IMailTransport, MailFake>("custom");
         using var host = builder.Build();

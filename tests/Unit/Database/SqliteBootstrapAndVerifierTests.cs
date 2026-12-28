@@ -41,9 +41,9 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     public void ConfigurationAcceptsSqliteWithoutHostOrPasswordAndRejectsUnsupportedOptions()
     {
         var env = BaseSqliteEnv();
-        var options = ApplicationOptions.FromEnvironment(env);
-        var db = options.Settings.Get<DatabaseOptions>();
-        var sqlite = options.Settings.Get<SqliteSettings>();
+        var options = SettingsStore.FromEnvironment(env);
+        var db = options.Get<DatabaseOptions>();
+        var sqlite = options.Get<SqliteSettings>();
         Assert.True(sqlite.IsConfigured);
         Assert.Equal("sqlite", db.Driver);
         Assert.Equal("database/app.sqlite", sqlite.Database);
@@ -52,16 +52,16 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.Equal("wal", sqlite.JournalMode);
         Assert.Equal("normal", sqlite.Synchronous);
 
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_READ_HOSTS", "replica")).Settings.Get<SqliteSettings>().ToConnectionOptions());
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SSLMODE", "Require")).Settings.Get<SqliteSettings>().ToConnectionOptions());
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_JOURNAL_MODE", "BOGUS")).Settings.Get<SqliteSettings>().ToConnectionOptions());
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")).Settings.Get<SqliteSettings>().ToConnectionOptions());
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")).Settings.Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.FromEnvironment(With(env, "DB_READ_HOSTS", "replica")).Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.FromEnvironment(With(env, "DB_SSLMODE", "Require")).Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.FromEnvironment(With(env, "DB_JOURNAL_MODE", "BOGUS")).Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")).Get<SqliteSettings>().ToConnectionOptions());
+        Assert.Throws<InvalidDataException>(() => SettingsStore.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")).Get<SqliteSettings>().ToConnectionOptions());
 
-        Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Settings.Get<CacheOptions>().Store);
+        Assert.Equal("database", SettingsStore.FromEnvironment(With(env, "CACHE_STORE", "database")).Get<CacheOptions>().Store);
 
-        var configured = ApplicationOptions.FromEnvironment(With(env, "QUEUE_CONNECTION", "database"));
-        Assert.Equal("database", configured.Settings.Get<QueueOptions>().Connection);
+        var configured = SettingsStore.FromEnvironment(With(env, "QUEUE_CONNECTION", "database"));
+        Assert.Equal("database", configured.Get<QueueOptions>().Connection);
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     public async Task SqliteWithRedisQueueLogsStartupWarningAndQueueFailedReportsNoStore()
     {
         var env = With(With(BaseSqliteEnv(), "QUEUE_CONNECTION", "redis"), "REDIS_CONNECTION", "localhost:6379");
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         var logs = new List<string>();
         var services = new ServiceCollection();
         services.AddSingleton(options);
@@ -377,7 +377,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.True(File.Exists(Path.Combine(workspace.Root, "database", "app.sqlite")));
 
         // Health check executes SELECT 1 on SQLite cleanly.
-        var prodOptions = ApplicationOptions.FromEnvironment(With(BaseSqliteEnv(), "APP_ENV", "production")
+        var prodOptions = SettingsStore.FromEnvironment(With(BaseSqliteEnv(), "APP_ENV", "production")
             .Concat([new KeyValuePair<string, string>("DB_DATABASE", Path.Combine(workspace.Root, "database", "app.sqlite"))])
             .GroupBy(pair => pair.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.Ordinal));

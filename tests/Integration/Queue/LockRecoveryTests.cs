@@ -23,7 +23,7 @@ public sealed class LockRecoveryTests
     {
         await using var lifetime = manager.ConfigureAwait(false);
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["QUEUE_CONNECTION"] = "sync",
             ["CACHE_STORE"] = row == "13" ? "database" : "array",

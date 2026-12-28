@@ -15,7 +15,7 @@ public sealed class ConfigurationTests
         using var fixture = new Fixture();
         var content = File.ReadAllText(fixture.PathName);
         File.WriteAllText(fixture.PathName, content.Replace("/files/", "/private/downloads/", StringComparison.Ordinal));
-        Assert.Equal("/private/downloads/", ApplicationOptions.Load(fixture.PathName).Settings.Get<StorageOptions>().FileOrigin.AbsolutePath);
+        Assert.Equal("/private/downloads/", SettingsStore.Load(fixture.PathName).Get<StorageOptions>().FileOrigin.AbsolutePath);
     }
 
     [Theory]
@@ -27,7 +27,7 @@ public sealed class ConfigurationTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{key}={level}\n");
-        var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>());
+        var error = Assert.Throws<InvalidDataException>(() => SettingsStore.Load(fixture.PathName).Get<LogOptions>());
         Assert.Equal($"{key} must be one of: Emergency, Alert, Critical, Error, Warning, Notice, Info, Debug.", error.Message);
     }
 
@@ -36,25 +36,25 @@ public sealed class ConfigurationTests
     {
         using var fixture = new Fixture();
         var path = fixture.PathName;
-        var postgres = fixture.Config.Settings.Get<PostgresSettings>();
+        var postgres = fixture.Config.Get<PostgresSettings>();
         Assert.Equal("***", fixture.Config.Display["DB_PASSWORD"]);
         Assert.Equal("change-me", postgres.Password.Reveal());
         var invalid = File.ReadAllText(path).Replace("DB_PORT=5432", "DB_PORT=0", StringComparison.Ordinal);
         File.WriteAllText(path, invalid);
-        var invalidOptions = ApplicationOptions.Load(path);
+        var invalidOptions = SettingsStore.Load(path);
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(invalidOptions).Register(services);
         new DatabaseServiceProvider().Register(services);
         new PostgresDatabaseServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
-        Assert.Contains("DB_PORT", Assert.Throws<InvalidDataException>(() => invalidOptions.Settings.Get<PostgresSettings>().Check(provider)).Message, StringComparison.Ordinal);
+        Assert.Contains("DB_PORT", Assert.Throws<InvalidDataException>(() => invalidOptions.Get<PostgresSettings>().Check(provider)).Message, StringComparison.Ordinal);
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.OtherRead);
-            Assert.Throws<UnauthorizedAccessException>(() => ApplicationOptions.Load(path));
+            Assert.Throws<UnauthorizedAccessException>(() => SettingsStore.Load(path));
         }
         File.Delete(path);
-        Assert.Throws<FileNotFoundException>(() => ApplicationOptions.Load(path));
+        Assert.Throws<FileNotFoundException>(() => SettingsStore.Load(path));
     }
 
     [Theory]

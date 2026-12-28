@@ -88,5 +88,5 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
 
     /// <summary>Reads the name of the cell from the settings, which are registered before the providers.</summary>
     private static string NameOf(IServiceCollection services) =>
-        (services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions))?.ImplementationInstance as ApplicationOptions)?.App.Instance ?? "";
+        (services.LastOrDefault(static service => service.ServiceType == typeof(SettingsStore))?.ImplementationInstance as SettingsStore)?.Get<AppOptions>().Instance ?? "";
 }

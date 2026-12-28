@@ -18,7 +18,7 @@ internal abstract class DatabaseCommand(IServiceProvider services) : ICommand
 
     public async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
-        var app = services.GetService<AppOptions>() ?? services.GetRequiredService<ApplicationOptions>().App;
+        var app = services.RequireSettings<AppOptions>();
         var database = services.GetRequiredService<DatabaseOptions>();
         var driverName = database.ResolveDriverName(services);
         services.CheckDriver<IDatabaseDriver>("DB_CONNECTION", driverName ?? "");

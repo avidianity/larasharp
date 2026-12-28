@@ -106,10 +106,10 @@ internal sealed class McpProtectedResource
         if (pattern.Contains('{', StringComparison.Ordinal))
             throw new InvalidOperationException($"The MCP server '{server.Name}' uses OAuth, so its route cannot have parameters.");
         // Contract builds and in-process test hosts have no application options, so no client uses this origin.
-        var options = services.GetService<ApplicationOptions>();
+        var options = services.FindSettings<AppOptions>();
         var origin = options is null
             ? ContractOrigin
-            : options.App.Url?.AbsoluteUri
+            : options.Url?.AbsoluteUri
                 ?? throw new InvalidOperationException($"The MCP server '{server.Name}' uses OAuth. Set APP_URL or call Resource(...).");
         return new Uri(origin.TrimEnd('/') + "/" + pattern.Trim('/'));
     }

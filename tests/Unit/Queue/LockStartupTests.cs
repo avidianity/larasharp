@@ -41,7 +41,7 @@ public sealed class LockStartupTests
     public async Task MissingPackageNamesTheSetting(string setting, string value)
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [setting] = value,
             ["DB_PASSWORD"] = "test",
@@ -62,11 +62,11 @@ public sealed class LockStartupTests
     public void MissingServerNamesTheSetting(string setting, string value, string missing)
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName,
+        var options = SettingsStore.Load(fixture.PathName,
             new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = value, [missing] = "", ["DB_CONNECTION"] = "pgsql" });
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
-        new RedisServiceProvider(options).Register(services);
+        new RedisServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         new DatabaseCacheServiceProvider().Register(services);
@@ -84,7 +84,7 @@ public sealed class LockStartupTests
     public async Task MissingDatabasePasswordStopsTheStartup(string setting)
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName,
+        var options = SettingsStore.Load(fixture.PathName,
             new Dictionary<string, string>(StringComparer.Ordinal) { [setting] = "database", ["DB_PASSWORD"] = "", ["DB_CONNECTION"] = "pgsql" });
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(options, includePackages: true)).ConfigureAwait(true);
         Assert.Contains("DB_PASSWORD", error.Message, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public sealed class LockStartupTests
     public async Task NamedConnectionFailsAtBootEvenWithExplicitStore()
     {
         using var fixture = new Fixture();
-        var services = new ServiceCollection().AddSingleton(ApplicationOptions.Load(fixture.PathName))
+        var services = new ServiceCollection().AddSingleton(SettingsStore.Load(fixture.PathName))
             .AddSingleton(TimeProvider.System).AddLogging().AddSingleton<JobRegistry>();
         var queue = new QueueServiceProvider();
         queue.Register(services);

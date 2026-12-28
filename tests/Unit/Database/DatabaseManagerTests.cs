@@ -264,9 +264,9 @@ public sealed class DatabaseManagerTests
             DB_TIMEOUT=15
             DB_MAX_POOL_SIZE=30
             """, Token).ConfigureAwait(true);
-        var appOptions = ApplicationOptions.Load(fixture.PathName);
-        var dbOptions = appOptions.Settings.Get<DatabaseOptions>();
-        var pgSettings = appOptions.Settings.Get<PostgresSettings>();
+        var appOptions = SettingsStore.Load(fixture.PathName);
+        var dbOptions = appOptions.Get<DatabaseOptions>();
+        var pgSettings = appOptions.Get<PostgresSettings>();
         Assert.Equal("pgsql", dbOptions.Driver);
         Assert.Equal(["replica1.local", "replica2.local"], pgSettings.ReadHosts);
         Assert.False(pgSettings.Sticky);
@@ -324,7 +324,7 @@ public sealed class DatabaseManagerTests
             DB_PASSWORD=secret-pass
             """, Token).ConfigureAwait(true);
         var customServices = new ServiceCollection();
-        new ConfigurationServiceProvider(ApplicationOptions.Load(customFixture.PathName)).Register(customServices);
+        new ConfigurationServiceProvider(SettingsStore.Load(customFixture.PathName)).Register(customServices);
         new DatabaseServiceProvider().Register(customServices);
         new PostgresDatabaseServiceProvider().Register(customServices);
         new SqliteDatabaseServiceProvider().Register(customServices);

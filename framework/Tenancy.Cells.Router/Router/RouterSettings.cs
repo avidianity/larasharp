@@ -22,11 +22,11 @@ internal sealed record RouterSettings(
     internal static RouterSettings Read(string root)
     {
         var path = Path.Combine(root, ".env");
-        var values = ApplicationOptions.ReadProcessEnvironment();
+        var values = SettingsStore.ReadProcessEnvironment();
         if (!File.Exists(path))
             return From(values);
         FileProtection.Check(path);
-        foreach (var (name, value) in ApplicationOptions.ReadFileRaw(path))
+        foreach (var (name, value) in SettingsStore.ReadFileRaw(path))
             values.TryAdd(name, value);
         return From(values);
     }

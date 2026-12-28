@@ -35,7 +35,7 @@ public sealed class DatabaseReviewTests
             : DatabaseSettingsTests.BaseEnv(("DB_PORT", "bad"), ("DB_PASSWORD", "secret"), ("DB_DATABASE", ":memory:"));
         var services = new ServiceCollection();
         services.AddLogging();
-        var config = new ConfigurationServiceProvider(ApplicationOptions.FromEnvironment(env));
+        var config = new ConfigurationServiceProvider(SettingsStore.FromEnvironment(env));
         config.Register(services);
         new DatabaseServiceProvider().Register(services);
         if (postgresFirst)
@@ -70,11 +70,11 @@ public sealed class DatabaseReviewTests
         if (port is not null)
             env["DB_PORT"] = port;
 
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         var checkError = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(options));
         Assert.Equal("DB_PORT is required.", checkError.Message);
 
-        var connError = Assert.Throws<InvalidDataException>(() => options.Settings.Get<PostgresSettings>().ToConnectionOptions());
+        var connError = Assert.Throws<InvalidDataException>(() => options.Get<PostgresSettings>().ToConnectionOptions());
         Assert.Equal("DB_PORT is required.", connError.Message);
     }
 
@@ -118,13 +118,13 @@ public sealed class DatabaseReviewTests
             ("DB_USERNAME", "app"),
             ("DB_PASSWORD", "secret"),
             ("DB_SSLMODE", "Password=leaktest"));
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
 
         var checkError = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(options));
         Assert.Contains("DB_SSLMODE", checkError.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("leaktest", checkError.Message, StringComparison.Ordinal);
 
-        var connError = Assert.Throws<InvalidDataException>(() => options.Settings.Get<PostgresSettings>().ToConnectionOptions());
+        var connError = Assert.Throws<InvalidDataException>(() => options.Get<PostgresSettings>().ToConnectionOptions());
         Assert.Contains("DB_SSLMODE", connError.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("leaktest", connError.Message, StringComparison.Ordinal);
     }
@@ -136,19 +136,19 @@ public sealed class DatabaseReviewTests
         var firstStore = new SettingsStore(raw);
         _ = firstStore.CreateEnv().Secret("ACME_VALUE");
         _ = firstStore.Get<PlainAcmeSettings>();
-        Assert.Equal("***", firstStore.Display("acme")!["ACME_VALUE"]);
+        Assert.Equal("***", firstStore.SectionDisplay("acme")!["ACME_VALUE"]);
 
         var secondStore = new SettingsStore(raw);
         _ = secondStore.Get<PlainAcmeSettings>();
         _ = secondStore.CreateEnv().Secret("ACME_VALUE");
-        Assert.Equal("***", secondStore.Display("acme")!["ACME_VALUE"]);
+        Assert.Equal("***", secondStore.SectionDisplay("acme")!["ACME_VALUE"]);
     }
 
     [Fact]
     public async Task ProductionCheckValidatesThirdPartyDriverWithoutIsConfiguredOverride()
     {
         var env = DatabaseSettingsTests.BaseEnv(("APP_ENV", "production"), ("DB_CONNECTION", "acme"));
-        var options = ApplicationOptions.FromEnvironment(env);
+        var options = SettingsStore.FromEnvironment(env);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(options, includeAcme: true));
         Assert.Contains("ACME_FILE", error.Message, StringComparison.Ordinal);
     }
@@ -178,7 +178,7 @@ public sealed class DatabaseReviewTests
             ? DatabaseSettingsTests.BaseEnv(("DB_CONNECTION", "pgsql"), ("DB_HOST", "primary"), ("DB_PORT", "5432"), ("DB_DATABASE", "app"), ("DB_USERNAME", "app"), ("DB_PASSWORD", "secret"), ("DB_TIMEOUT", "0"))
             : DatabaseSettingsTests.BaseEnv(("DB_CONNECTION", "sqlite"), ("DB_DATABASE", ":memory:"), ("DB_TIMEOUT", "0"));
 
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(ApplicationOptions.FromEnvironment(env)));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => DatabaseSettingsTests.StartAsync(SettingsStore.FromEnvironment(env)));
         Assert.Equal("DB_TIMEOUT must be a number from 1 to 3600.", error.Message);
     }
 

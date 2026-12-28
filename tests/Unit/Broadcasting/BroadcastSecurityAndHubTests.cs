@@ -193,7 +193,7 @@ public sealed class BroadcastSecurityAndHubTests
     public async Task AuthEndpointEnforcesThrottlingRejectsInvalidSocketAndMalformedFormBodies()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();

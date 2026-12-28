@@ -116,7 +116,7 @@ public sealed class AcmePackageSqlTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        new ConfigurationServiceProvider(ApplicationOptions.Load(workspace.PathOf(".env"))).Register(services);
+        new ConfigurationServiceProvider(SettingsStore.Load(workspace.PathOf(".env"))).Register(services);
         new DatabaseServiceProvider().Register(services);
         foreach (var package in packages)
             package.Register(services);

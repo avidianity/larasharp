@@ -21,6 +21,8 @@ internal sealed class DriverCatalog(IServiceCollection services)
 
     public string MaskDisplay(string key, string value)
     {
+        if (key == "MAINTENANCE_DRIVER")
+            return AppOptions.IsMaintenanceDriver(value) ? value : ConfigMasking.Hidden;
         var driverSetting = services
             .Where(static descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == typeof(Setting))
             .Select(static descriptor => descriptor.ImplementationInstance as Setting)
@@ -30,7 +32,7 @@ internal sealed class DriverCatalog(IServiceCollection services)
         var known = driverSetting.List
             ? value.Split(',', StringSplitOptions.TrimEntries).All(IsKnown)
             : IsKnown(value);
-        return known ? value : ConfigMasking.Hidden;
+        return known ? ConfigMasking.MaskUrl(value) : ConfigMasking.Hidden;
 
         bool IsKnown(string candidate) => candidate == driverSetting.Fallback
             || DriverPackages.Find(driverSetting.Name, candidate) is not null || IsRegistered(driverSetting.DriverType, candidate)

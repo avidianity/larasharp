@@ -195,7 +195,7 @@ public sealed class AuthManagerTests
 
         using var fixture = new Fixture();
         await RunWithProviderAsync(
-            services => services.AddSingleton(ApplicationOptions.Load(fixture.PathName)),
+            services => services.AddSingleton(SettingsStore.Load(fixture.PathName)),
             (_, scopeProvider) => Assert.Equal("null", scopeProvider.GetRequiredService<IAuthManager>().DefaultGuard));
         await RunWithProviderAsync(services =>
         {
@@ -211,7 +211,7 @@ public sealed class AuthManagerTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddRouting();
-        services.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+        services.AddSingleton(SettingsStore.Load(fixture.PathName));
         new Larasharp.Framework.Foundation.FoundationServiceProvider().Register(services);
         new CacheServiceProvider().Register(services);
         new AuthorizationServiceProvider().Register(services);

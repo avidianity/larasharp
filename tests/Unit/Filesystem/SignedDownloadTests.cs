@@ -19,7 +19,7 @@ public sealed class SignedDownloadTests
         var updated = (await File.ReadAllTextAsync(fixture.PathName, token))
             .Replace("FILESYSTEM_URL=https://localhost/files/", "FILESYSTEM_URL=" + origin, StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, updated, token);
-        var options = ApplicationOptions.Load(fixture.PathName).Settings.Get<StorageOptions>();
+        var options = SettingsStore.Load(fixture.PathName).Get<StorageOptions>();
         var disk = new StorageDisk(new MemoryStorage(), options.FileOrigin, new byte[32], () => DateTimeOffset.UnixEpoch);
         using var content = new MemoryStream(Encoding.UTF8.GetBytes(payload));
         await disk.PutAsync("docs/report.txt", content, Visibility.Private, token);
@@ -42,13 +42,13 @@ public sealed class SignedDownloadTests
     public async Task DownloadReturnsNotFoundForInvalidPath()
     {
         using var fixture = new Fixture();
-        var disk = new StorageDisk(new MemoryStorage(), fixture.Config.Settings.Get<StorageOptions>().FileOrigin, new byte[32], () => DateTimeOffset.UnixEpoch);
+        var disk = new StorageDisk(new MemoryStorage(), fixture.Config.Get<StorageOptions>().FileOrigin, new byte[32], () => DateTimeOffset.UnixEpoch);
         var context = new DefaultHttpContext();
         context.Request.Path = "/files/bad%20name";
         using var body = new MemoryStream();
         context.Response.Body = body;
 
-        await SignedDownload.DownloadAsync(context, disk, fixture.Config.Settings.Get<StorageOptions>());
+        await SignedDownload.DownloadAsync(context, disk, fixture.Config.Get<StorageOptions>());
 
         Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
     }

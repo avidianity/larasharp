@@ -48,5 +48,5 @@ internal sealed class DatabaseQueueBackend : IQueueBackend
         };
 
     private static string QueuePrefix(IServiceProvider services) =>
-        services.GetService<ApplicationOptions>()?.App.Instance is { Length: > 0 } instance ? instance + ":" : "";
+        services.FindSettings<AppOptions>()?.Instance is { Length: > 0 } instance ? instance + ":" : "";
 }

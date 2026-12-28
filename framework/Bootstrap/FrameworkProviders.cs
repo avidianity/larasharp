@@ -31,7 +31,7 @@ public static class FrameworkProviders
 {
     public static void Register(
         IServiceCollection services,
-        ApplicationOptions? options,
+        SettingsStore? options,
         ApplicationDefinition definition,
         IEnumerable<IServiceProviderModule> additional,
         bool validateMultiServer = true)
@@ -41,6 +41,8 @@ public static class FrameworkProviders
         ArgumentNullException.ThrowIfNull(additional);
         var registry = new ProviderRegistry();
         services.AddSingleton(new ApplicationAssembly(definition.ApplicationAssembly));
+        if (options is not null)
+            services.AddSingleton(options);
         registry.Register(services, new FoundationServiceProvider());
         if (options is not null)
         {
@@ -51,8 +53,9 @@ public static class FrameworkProviders
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
-                new DatabaseServiceProvider(), new RedisServiceProvider(options),
+                new DatabaseServiceProvider(), new RedisServiceProvider(),
                 new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer));
+            Http.Bootstrap.HttpServiceProvider.RegisterSettings(services, definition.MapApiRoutes is not null);
             registry.Register(services, CreateFeatures(definition.RegisterBroadcastChannels));
         }
         registry.Register(services, additional);
@@ -94,7 +97,7 @@ public static class FrameworkProviders
     ];
 
     /// <summary>Lets every provider read its settings without building a host, because only the providers know their sections.</summary>
-    internal static DriverCatalog ReadSettings(ApplicationOptions options, ApplicationDefinition definition)
+    internal static DriverCatalog ReadSettings(SettingsStore options, ApplicationDefinition definition)
     {
         var services = new ServiceCollection();
         Register(services, options, definition, []);

@@ -36,23 +36,23 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
         var sections = ParseSections(arguments.Get("only"));
-        var (maintenance, guard, database) = await InspectAsync(options, sections.Contains("environment"), output.ErrorWriter, cancellationToken).ConfigureAwait(false);
+        var (maintenance, drivers) = await InspectAsync(options, sections.Contains("environment"), output.ErrorWriter, cancellationToken).ConfigureAwait(false);
         var writer = output.Writer;
         if (arguments.Has("json"))
         {
-            await writer.WriteLineAsync(FormatJson(options, maintenance, guard, database, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.WriteLineAsync(FormatJson(options, maintenance, drivers, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await writer.WriteLineAsync($"{ConfigMasking.MaskUrl(options.App.Name)} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await writer.WriteLineAsync($"{ConfigMasking.MaskUrl(options.Get<AppOptions>().Name)} ({options.Get<AppOptions>().Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("environment"))
             await WriteSectionAsync(writer, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("drivers"))
-            await WriteSectionAsync(writer, "Drivers", DriverEntries(options, guard, database), cancellationToken).ConfigureAwait(false);
+            await WriteSectionAsync(writer, "Drivers", drivers, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Checks the settings and reads the maintenance state. The host is built but never started, so no provider boots and no worker runs.</summary>
-    private async Task<(string Maintenance, string Guard, string Database)> InspectAsync(ApplicationOptions options, bool readsState, TextWriter error, CancellationToken cancellationToken)
+    private async Task<(string Maintenance, KeyValuePair<string, string>[] Drivers)> InspectAsync(SettingsStore options, bool readsState, TextWriter error, CancellationToken cancellationToken)
     {
         using var host = ConsoleHost.Build(Definition, root, options, Declaration);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
@@ -61,11 +61,13 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         var database = databaseOptions.IsConfigured(host.Services)
             ? databaseOptions.ResolveDriverName(host.Services) ?? "unconfigured"
             : "unconfigured";
+        var catalog = host.Services.GetRequiredService<DriverCatalog>();
+        var drivers = Drivers(options, guard, database, catalog);
         if (!readsState)
-            return (Unknown, guard, database);
-        if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
-            return (StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false)), guard, database);
-        return (await ReadSharedStateAsync(host.Services, options.Settings.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), guard, database);
+            return (Unknown, drivers);
+        if (!string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
+            return (StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false)), drivers);
+        return (await ReadSharedStateAsync(host.Services, options.Get<CacheOptions>().Store, error, cancellationToken).ConfigureAwait(false), drivers);
     }
 
     /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
@@ -85,7 +87,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
         }
 
-        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{DriverLabel(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{services.GetRequiredService<DriverCatalog>().MaskDisplay("CACHE_STORE", store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return Unknown;
     }
 
@@ -119,37 +121,33 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         return selected;
     }
 
-    private static KeyValuePair<string, string>[] EnvironmentEntries(ApplicationOptions options, string maintenance) =>
+    private static KeyValuePair<string, string>[] EnvironmentEntries(SettingsStore options, string maintenance) =>
     [
-        new("name", ConfigMasking.MaskUrl(options.App.Name)),
-        new("environment", options.App.Environment),
-        .. options.App.Instance.Length == 0 ? Array.Empty<KeyValuePair<string, string>>() : [new("instance", ConfigMasking.MaskUrl(options.App.Instance))],
+        new("name", ConfigMasking.MaskUrl(options.Get<AppOptions>().Name)),
+        new("environment", options.Get<AppOptions>().Environment),
+        .. options.Get<AppOptions>().Instance.Length == 0 ? Array.Empty<KeyValuePair<string, string>>() : [new("instance", ConfigMasking.MaskUrl(options.Get<AppOptions>().Instance))],
         new("file", options.FileName),
-        new("debug", options.App.Debug ? "enabled" : "disabled"),
-        new("timezone", options.App.Timezone),
-        new("locale", options.App.Locale),
+        new("debug", options.Get<AppOptions>().Debug ? "enabled" : "disabled"),
+        new("timezone", options.Get<AppOptions>().Timezone),
+        new("locale", options.Get<AppOptions>().Locale),
+        new("fallback_locale", options.Get<AppOptions>().FallbackLocale),
+        new("log_level", options.Get<LogOptions>().DefaultLevel.ToString()),
         new("maintenance", maintenance),
     ];
 
-    /// <summary>The name of a driver can hold a login by mistake.</summary>
-    private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options, string guard, string database) =>
-        [.. Drivers(options, guard, database).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskUrl(entry.Value)))];
-
-    private static string DriverLabel(string name) => DriverName.IsValid(name) ? name : ConfigMasking.Hidden;
-
-    private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options, string guard, string database) =>
+    private static KeyValuePair<string, string>[] Drivers(SettingsStore options, string guard, string database, DriverCatalog catalog) =>
     [
-        new("database", database),
-        new("cache", DriverLabel(options.Settings.Get<CacheOptions>().Store)),
-        new("queue", DriverLabel(options.Settings.Get<QueueOptions>().Connection)),
-        new("filesystem", options.Settings.Get<StorageOptions>().Disk),
-        new("mail", options.Settings.Get<MailSettings>().Mailer),
-        new("notifications", options.Settings.Get<NotificationSettings>().Transport),
-        new("broadcasting", options.Settings.Get<BroadcastOptions>().Default),
-        new("auth", guard),
-        new("logging", options.Settings.Get<LogOptions>().Channel),
-        new("maintenance", options.App.MaintenanceDriver),
-        new("telemetry", options.Settings.Get<TelemetryOptions>().Enabled ? "enabled" : "disabled"),
+        new("database", database == "unconfigured" ? database : catalog.MaskDisplay("DB_CONNECTION", database)),
+        new("cache", catalog.MaskDisplay("CACHE_STORE", options.Get<CacheOptions>().Store)),
+        new("queue", catalog.MaskDisplay("QUEUE_CONNECTION", options.Get<QueueOptions>().Connection)),
+        new("filesystem", catalog.MaskDisplay("FILESYSTEM_DISK", options.Get<StorageOptions>().Disk)),
+        new("mail", catalog.MaskDisplay("MAIL_MAILER", options.Get<MailSettings>().Mailer)),
+        new("notifications", catalog.MaskDisplay("NOTIFICATION_TRANSPORT", options.Get<NotificationSettings>().Transport)),
+        new("broadcasting", catalog.MaskDisplay("BROADCAST_CONNECTION", options.Get<BroadcastOptions>().Default)),
+        new("auth", catalog.MaskDisplay("AUTH_GUARD", guard)),
+        new("logging", catalog.MaskDisplay("LOG_CHANNEL", options.Get<LogOptions>().Channel)),
+        new("maintenance", catalog.MaskDisplay("MAINTENANCE_DRIVER", options.Get<AppOptions>().MaintenanceDriver)),
+        new("telemetry", options.Get<TelemetryOptions>().Enabled ? "enabled" : "disabled"),
     ];
 
     private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)
@@ -159,7 +157,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             await output.WriteLineAsync($"  {key}: {value}".AsMemory(), token).ConfigureAwait(false);
     }
 
-    private static string FormatJson(ApplicationOptions options, string maintenance, string guard, string database, HashSet<string> sections)
+    private static string FormatJson(SettingsStore options, string maintenance, KeyValuePair<string, string>[] drivers, HashSet<string> sections)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -168,7 +166,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
             if (sections.Contains("environment"))
                 WriteJsonSection(writer, "environment", EnvironmentEntries(options, maintenance));
             if (sections.Contains("drivers"))
-                WriteJsonSection(writer, "drivers", DriverEntries(options, guard, database));
+                WriteJsonSection(writer, "drivers", drivers);
             writer.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.WrittenSpan);

@@ -38,7 +38,7 @@ public static partial class McpEndpoint
     {
         if (server.Guards.Count == 0
             && !server.AllowsAnonymous
-            && services.GetService<ApplicationOptions>() is { App: { IsLocal: false, IsTesting: false } }
+            && services.FindSettings<AppOptions>() is { IsLocal: false, IsTesting: false }
             && services.GetService<ILoggerFactory>()?.CreateLogger(McpTelemetry.SourceName) is { } logger)
             Open(logger, server.Name, route);
     }

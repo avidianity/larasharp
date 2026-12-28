@@ -86,14 +86,12 @@ public sealed class RedisTelemetryAndProviderTests
     [Fact]
     public async Task ServiceProviderValidatesRegistersAndHealthCheckReportsStatus()
     {
-        Assert.Throws<ArgumentNullException>(() => new RedisServiceProvider(null!));
-
         using var fixture = new Fixture();
-        var noRedisOptions = ApplicationOptions.Load(fixture.PathName);
-        var providerWithoutRedis = new RedisServiceProvider(noRedisOptions);
+        var noRedisOptions = SettingsStore.Load(fixture.PathName);
+        var providerWithoutRedis = new RedisServiceProvider();
         Assert.Throws<ArgumentNullException>(() => providerWithoutRedis.Register(null!));
 
-        var emptyServices = new ServiceCollection();
+        var emptyServices = new ServiceCollection().AddSingleton(noRedisOptions);
         providerWithoutRedis.Register(emptyServices);
         // An application can open its own connection, so the package offers its telemetry without the setting.
         Assert.Equal(new TelemetrySource("Larasharp.Redis"), Assert.Single(emptyServices, entry => entry.ServiceType == typeof(TelemetrySource)).ImplementationInstance);
@@ -104,7 +102,8 @@ public sealed class RedisTelemetryAndProviderTests
         await File.WriteAllTextAsync(fixture.PathName, env, Token).ConfigureAwait(true);
 
         var configuredServices = new ServiceCollection();
-        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(configuredServices);
+        configuredServices.AddSingleton(SettingsStore.Load(fixture.PathName));
+        new RedisServiceProvider().Register(configuredServices);
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(ConnectionMultiplexer));
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(IConnectionMultiplexer));
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisManager));
@@ -142,13 +141,15 @@ public sealed class RedisTelemetryAndProviderTests
             .Replace("QUEUE_CONNECTION=sync", "QUEUE_CONNECTION=redis", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, queueRedisEnv, Token).ConfigureAwait(true);
         var queueServices = new ServiceCollection();
-        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(queueServices);
+        queueServices.AddSingleton(SettingsStore.Load(fixture.PathName));
+        new RedisServiceProvider().Register(queueServices);
         Assert.Contains(queueServices, d => d.ServiceType == typeof(IRedisConnection));
 
         var redisOnlyEnv = queueRedisEnv.Replace("QUEUE_CONNECTION=redis", "QUEUE_CONNECTION=sync", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, redisOnlyEnv, Token).ConfigureAwait(true);
         var redisOnlyServices = new ServiceCollection();
-        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(redisOnlyServices);
+        redisOnlyServices.AddSingleton(SettingsStore.Load(fixture.PathName));
+        new RedisServiceProvider().Register(redisOnlyServices);
         Assert.Contains(redisOnlyServices, d => d.ServiceType == typeof(IRedisConnection));
 
         // Health check healthy, unhealthy, and cancelled paths

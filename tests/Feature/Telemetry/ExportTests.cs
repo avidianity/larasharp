@@ -158,7 +158,7 @@ public sealed class ExportTests
             .Replace("APP_ENV=local", "APP_ENV=testing", StringComparison.Ordinal)
             .Replace("OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317", $"OTEL_EXPORTER_OTLP_ENDPOINT={collector.Urls.Single()}", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, content, TestApi.Cancellation);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var collection = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(collection);
         var module = new TelemetryServiceProvider();

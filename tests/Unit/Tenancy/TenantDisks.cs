@@ -23,7 +23,7 @@ internal static class TenantDisks
             TestContext.Current.CancellationToken).ConfigureAwait(true);
         var services = TenancyServices.Build(configure: collection =>
         {
-            collection.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+            collection.AddSingleton(SettingsStore.Load(fixture.PathName));
             collection.AddSingleton<Clock>();
             new FilesystemServiceProvider().Register(collection);
             collection.AddKeyedSingleton("local", driver);

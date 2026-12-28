@@ -50,7 +50,7 @@ public sealed class HashFakeTests
     public void ConfigurationRefusesTheFake()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(
+        var options = SettingsStore.Load(
             fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal) { ["HASH_DRIVER"] = "fake" });
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);
@@ -58,7 +58,7 @@ public sealed class HashFakeTests
         new BcryptHashingServiceProvider().Register(services);
         new Argon2HashingServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
-        var error = Assert.ThrowsAny<InvalidDataException>(() => options.Settings.Get<HashingOptions>().Check(provider));
+        var error = Assert.ThrowsAny<InvalidDataException>(() => options.Get<HashingOptions>().Check(provider));
         Assert.Contains("HASH_DRIVER", error.Message, StringComparison.Ordinal);
     }
 

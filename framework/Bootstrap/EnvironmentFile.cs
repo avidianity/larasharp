@@ -7,9 +7,9 @@ namespace Larasharp.Framework.Bootstrap;
 /// <summary>Loads and initializes project <c>.env</c> files with owner-only permissions.</summary>
 public static class EnvironmentFile
 {
-    public static ApplicationOptions Load(
+    public static SettingsStore Load(
         string root,
-        Action<ApplicationOptionsBuilder>? configure = null,
+        Action<SettingsStore>? configure = null,
         bool allowSample = false) =>
         NameMissing(root, () => EnvironmentSelection.Load(root, allowSample), ", or set APP_NAME and the other settings in the process environment").Configure(configure);
 
@@ -23,7 +23,7 @@ public static class EnvironmentFile
         catch (FileNotFoundException cause)
         {
             var name = Path.GetFileName(cause.FileName);
-            var create = name == ".env" && ProjectRoot.IsSource(root) && File.Exists(ApplicationOptions.SamplePath(root)) ? "Create it with 'env:init'" : "Create it";
+            var create = name == ".env" && ProjectRoot.IsSource(root) && File.Exists(SettingsStore.SamplePath(root)) ? "Create it with 'env:init'" : "Create it";
             var error = new FileNotFoundException(
                 $"The configuration file '{name}' is missing. {create}{alternative}.", cause.FileName, cause);
             error.Data["larasharp.config.safe"] = true;

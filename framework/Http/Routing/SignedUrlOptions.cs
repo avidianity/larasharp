@@ -8,7 +8,7 @@ public sealed class SignedUrlOptions
 {
     /// <summary>
     /// Primary signing secret. Accepts <c>base64:...</c>, raw Base64, hexadecimal, or UTF-8 key material (at least 16 bytes; 32 bytes recommended).
-    /// When null, <see cref="SignedUrlGenerator"/> falls back to <c>ApplicationOptions.Encryption.Key</c>.
+    /// When null, <see cref="SignedUrlGenerator"/> falls back to <c>EncryptionOptions.Key</c>.
     /// </summary>
     public Secret? Key { get; set; }
 

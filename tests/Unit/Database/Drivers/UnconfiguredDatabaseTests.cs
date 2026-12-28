@@ -82,7 +82,7 @@ public sealed class UnconfiguredDatabaseTests
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = await ApplicationDefinition.Create(typeof(Application).Assembly)
-            .WithConfig((config, _) => change(config.Settings))
+            .WithConfig(config => change(config))
             .CreateConsole(workspace.Root).RunAsync(arguments, output, error).ConfigureAwait(false);
         return (exit, error.ToString().Trim());
     }

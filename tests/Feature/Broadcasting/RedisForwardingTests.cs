@@ -39,7 +39,7 @@ public sealed class RedisForwardingTests
             $"\nBROADCAST_CONNECTION=redis\nBROADCAST_REDIS_PREFIX=larasharp:\nAPP_INSTANCE=eu\nREDIS_CONNECTION=localhost\nBROADCAST_ENCRYPTION_MASTER_KEY={Convert.ToBase64String(new byte[32])}\n",
             Token);
         var redis = new FakeRedisConnection();
-        await using var app = BuildHost(ApplicationOptions.Load(fixture.PathName), redis);
+        await using var app = BuildHost(SettingsStore.Load(fixture.PathName), redis);
         await app.StartAsync(Token);
 
         var port = new Uri(app.Urls.Single()).Port.ToString(CultureInfo.InvariantCulture);
@@ -58,7 +58,7 @@ public sealed class RedisForwardingTests
 
     private static Dictionary<string, object?> PayloadOf(string tenant) => new() { ["secret"] = $"{Marker} {tenant}", ["amount"] = 42 };
 
-    private static WebApplication BuildHost(ApplicationOptions options, FakeRedisConnection redis)
+    private static WebApplication BuildHost(SettingsStore options, FakeRedisConnection redis)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

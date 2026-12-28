@@ -38,9 +38,9 @@ public sealed class MakeMigrationDriverTests
             "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
 
         var definition = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
-            .WithConfig((config, _) =>
-                config.Settings.Change<DatabaseOptions>((database, env) => database with { Driver = env.String("DB_CONNECTION", "sqlite") }));
-        Assert.Equal("sqlite", definition.LoadConfiguration(workspace.Root).Settings.Get<DatabaseOptions>().Driver);
+            .WithConfig(config =>
+                config.Change<DatabaseOptions>((database, env) => database with { Driver = env.String("DB_CONNECTION", "sqlite") }));
+        Assert.Equal("sqlite", definition.LoadConfiguration(workspace.Root).Get<DatabaseOptions>().Driver);
         var kernel = definition.CreateConsole(workspace.Root);
         using var output = new StringWriter();
         using var error = new StringWriter();
@@ -146,7 +146,7 @@ public sealed class MakeMigrationDriverTests
 
         var definition = Application.Configure();
         var options = definition.LoadConfiguration(workspace.Root);
-        Assert.Equal("sqlite", options.Settings.Get<DatabaseOptions>().Driver);
+        Assert.Equal("sqlite", options.Get<DatabaseOptions>().Driver);
 
         var kernel = definition.CreateConsole(workspace.Root);
         using var migrateOut = new StringWriter();

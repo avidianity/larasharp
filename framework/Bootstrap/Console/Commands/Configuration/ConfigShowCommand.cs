@@ -20,9 +20,9 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         var filter = arguments.Get("key");
         var options = EnvironmentFile.Load(root, builder =>
         {
-            builder.Settings.SelectSection = section => string.IsNullOrWhiteSpace(filter) || MatchesSection(section, filter);
+            builder.SelectSection = section => string.IsNullOrWhiteSpace(filter) || MatchesSection(section, filter);
             if (!string.IsNullOrWhiteSpace(filter) && !SectionPrefixes.ContainsKey(filter))
-                builder.Settings.SelectKeys(filter);
+                builder.SelectKeys(filter);
             Definition.ConfigureOptions?.Invoke(builder);
         });
         var catalog = FrameworkProviders.ReadSettings(options, Definition);
@@ -37,18 +37,19 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
 
     private static bool MatchesSection(string section, string filter) =>
         section.Equals(filter, StringComparison.OrdinalIgnoreCase)
+        || (filter.Equals("app", StringComparison.OrdinalIgnoreCase) && section == "encryption")
         || section.StartsWith(filter + ".", StringComparison.OrdinalIgnoreCase)
         || (filter.Equals("db", StringComparison.OrdinalIgnoreCase)
             && (section.Equals("database", StringComparison.OrdinalIgnoreCase) || section.StartsWith("database.", StringComparison.OrdinalIgnoreCase)))
         || (filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && section == "jwt");
 
-    private static List<KeyValuePair<string, string>> SelectEntries(ApplicationOptions options, string? filter)
+    private static List<KeyValuePair<string, string>> SelectEntries(SettingsStore options, string? filter)
     {
         var ordered = options.Display.OrderBy(pair => pair.Key, StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(filter))
             return [.. ordered];
 
-        if (!filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && options.Settings.Display(filter) is { } section)
+        if (!filter.Equals("app", StringComparison.OrdinalIgnoreCase) && !filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && options.SectionDisplay(filter) is { } section)
             return [.. ordered.Where(pair => section.ContainsKey(pair.Key))];
 
         if (SectionPrefixes.TryGetValue(filter, out var prefixes))

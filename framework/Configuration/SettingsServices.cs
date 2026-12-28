@@ -20,8 +20,7 @@ public static class SettingsServices
     {
         ArgumentNullException.ThrowIfNull(services);
         return services.GetService<T>()
-            ?? services.GetService<SettingsStore>()?.Get<T>()
-            ?? services.GetService<ApplicationOptions>()?.Settings.Get<T>();
+            ?? services.GetService<SettingsStore>()?.Get<T>();
     }
 
     /// <summary>Gets registered or stored settings of type <typeparamref name="T"/>, failing when no store is registered.</summary>
@@ -49,7 +48,6 @@ public static class SettingsServices
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
             && service.ImplementationInstance is SettingsCheck check && check.Settings == typeof(T)))
             return services;
-        services.TryAddSingleton(store);
         services.TryAddSingleton(new DriverCatalog(services));
         if (store.SelectSection is not null || checkFormat is not null)
         {
@@ -67,7 +65,6 @@ public static class SettingsServices
         ArgumentNullException.ThrowIfNull(isSelected);
         if (FindStore(services) is not { } store || !store.Includes(T.Section))
             return services;
-        services.TryAddSingleton(store);
         if (store.SelectSection is not null)
             services.AddSingleton(new SettingsReader(provider => { if (isSelected(provider)) _ = store.Get<T>(); }));
         if (services.Any(static service => service.ServiceType == typeof(SettingsCheck)
@@ -161,38 +158,20 @@ public static class SettingsServices
         throw SettingsError.UnregisteredDriver(setting, name, subject, services.GetService<DriverCatalog>()?.NamesOf(typeof(TDriver)) ?? []);
     }
 
-    private static SettingsStore? FindStore(IServiceCollection services)
+    internal static SettingsStore? FindStore(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var store = Instance<SettingsStore>(services, out var hasStore);
-        var options = Instance<ApplicationOptions>(services, out var hasOptions);
-        if (store is not null && options is not null && options.Settings != store)
-            throw Conflict();
-        if ((store ?? options?.Settings) is { } found)
-            return found;
-        if (!hasStore && !hasOptions)
-            return null;
-        throw new InvalidOperationException(
-            $"{(hasStore ? nameof(SettingsStore) : nameof(ApplicationOptions))} is registered with a factory or a type, so the providers cannot read the settings. Register the instance with services.AddSingleton(options) before the other service providers.");
+        var stores = services.Where(static entry => !entry.IsKeyedService && entry.ServiceType == typeof(SettingsStore))
+            .Select(static entry => entry.ImplementationInstance as SettingsStore
+                ?? throw new InvalidOperationException("SettingsStore is registered with a factory or a type, so the providers cannot read the settings. Register the instance with services.AddSingleton(store) before the other service providers."))
+            .Distinct().Take(2).ToArray();
+        return stores.Length > 1 ? throw Conflict() : stores.FirstOrDefault();
     }
 
-    /// <summary>A factory gives its store or options only now, so this is the first moment that shows whether they are the ones the providers used.</summary>
     private static T ReadFrom<T>(IServiceProvider services, SettingsStore store)
-        where T : class, ISettings<T>
-    {
-        var other = services.GetService<SettingsStore>();
-        var options = services.GetService<ApplicationOptions>();
-        return (other is null || other == store) && (options is null || options.Settings == store) ? store.Get<T>() : throw Conflict();
-    }
+        where T : class, ISettings<T> =>
+        services.GetServices<SettingsStore>().All(other => other == store) ? store.Get<T>() : throw Conflict();
 
     private static InvalidOperationException Conflict() => new(
-        $"The registered {nameof(SettingsStore)} is not the one of the registered {nameof(ApplicationOptions)}, so parts of the application would read different settings. Register options.Settings, or only the options.");
-
-    private static T? Instance<T>(IServiceCollection services, out bool registered)
-        where T : class
-    {
-        var descriptor = services.LastOrDefault(static service => service.ServiceType == typeof(T) && !service.IsKeyedService);
-        registered = descriptor is not null;
-        return descriptor?.ImplementationInstance as T;
-    }
+        "The application would read different settings. Register only one SettingsStore instance.");
 }

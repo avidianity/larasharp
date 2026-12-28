@@ -1,3 +1,4 @@
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -18,13 +19,13 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
 {
     private readonly IOptions<SignedUrlOptions> options;
     private readonly TimeProvider timeProvider;
-    private readonly ApplicationOptions? applicationOptions;
+    private readonly SettingsStore? applicationOptions;
     private readonly IIsolationScope? isolationScope;
 
     public SignedUrlGenerator(
         IOptions<SignedUrlOptions> options,
         TimeProvider? timeProvider = null,
-        ApplicationOptions? applicationOptions = null,
+        SettingsStore? applicationOptions = null,
         IIsolationScope? isolationScope = null)
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
@@ -36,7 +37,7 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
     public SignedUrlGenerator(
         SignedUrlOptions options,
         TimeProvider? timeProvider = null,
-        ApplicationOptions? applicationOptions = null,
+        SettingsStore? applicationOptions = null,
         IIsolationScope? isolationScope = null)
         : this(Options.Create(options ?? throw new ArgumentNullException(nameof(options))), timeProvider, applicationOptions, isolationScope)
     {
@@ -254,7 +255,7 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
         if (configured.Key is not null)
             return (configured.Key, configured.PreviousKeys);
 
-        var encryption = applicationOptions?.Encryption;
+        var encryption = applicationOptions?.Get<EncryptionOptions>();
         if (encryption?.Key is not null)
             return (encryption.Key, encryption.PreviousKeys);
 

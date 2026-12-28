@@ -296,15 +296,15 @@ public sealed class BroadcastClusterPresenceTests
         // Config parsing: default 1000, 0 unlimited, invalid rejected.
         using (var fixture = new Fixture())
         {
-            Assert.Equal(1000, ApplicationOptions.Load(fixture.PathName).Settings.Get<BroadcastOptions>().WebSocket.MaxPresenceMembers);
+            Assert.Equal(1000, SettingsStore.Load(fixture.PathName).Get<BroadcastOptions>().WebSocket.MaxPresenceMembers);
             await File.AppendAllTextAsync(fixture.PathName, "\nBROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS=0\n", Token);
-            Assert.Equal(0, ApplicationOptions.Load(fixture.PathName).Settings.Get<BroadcastOptions>().WebSocket.MaxPresenceMembers);
+            Assert.Equal(0, SettingsStore.Load(fixture.PathName).Get<BroadcastOptions>().WebSocket.MaxPresenceMembers);
         }
         using (var badFixture = new Fixture())
         {
             await File.AppendAllTextAsync(badFixture.PathName, "\nBROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS=-1\n", Token);
             using var services = new ServiceCollection().BuildServiceProvider();
-            Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badFixture.PathName).Settings.Get<BroadcastOptions>().Check(services));
+            Assert.Throws<InvalidDataException>(() => SettingsStore.Load(badFixture.PathName).Get<BroadcastOptions>().Check(services));
         }
 
         // Broadcast-only hub does not subscribe or heartbeat.

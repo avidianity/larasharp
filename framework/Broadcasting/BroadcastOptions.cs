@@ -75,7 +75,7 @@ public sealed record BroadcastOptions(string Default) : ISettings<BroadcastOptio
 
     internal void CheckWebSocketCredentials(IServiceProvider services)
     {
-        var app = services.GetService<AppOptions>() ?? services.GetService<ApplicationOptions>()?.App;
+        var app = services.FindSettings<AppOptions>();
         if (app is null || app.IsLocal || app.IsTesting)
             return;
         if (WebSocket.Secret.IsEmpty || WebSocket.Secret.Reveal() == WebSocketBroadcastOptions.DefaultSecret)

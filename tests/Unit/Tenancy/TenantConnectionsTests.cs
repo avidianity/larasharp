@@ -189,12 +189,12 @@ public sealed class TenantConnectionsTests
             fixture.PathName,
             "DB_CONNECTION=pgsql\nDB_HOST=primary.internal\nDB_READ_HOSTS=replica.internal\nDB_PORT=5432\nDB_PASSWORD=secret\n",
             TestContext.Current.CancellationToken).ConfigureAwait(true);
-        var application = ApplicationOptions.Load(fixture.PathName);
+        var application = SettingsStore.Load(fixture.PathName);
         var options = new TenancyOptions();
         change(options);
         var manager = new DatabaseManager(
             new Dictionary<string, IDatabaseDriver> { ["pgsql"] = new PostgresDatabaseDriver() },
-            application.Settings.Get<PostgresSettings>().ToConnectionOptions());
+            application.Get<PostgresSettings>().ToConnectionOptions());
         await using var lifetime = manager.ConfigureAwait(true);
         return read(new TenantConnections(manager, options));
     }

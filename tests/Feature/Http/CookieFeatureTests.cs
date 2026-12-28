@@ -393,7 +393,7 @@ public sealed class CookieFeatureTests
             .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=strong-prod-password", StringComparison.Ordinal)
             .Replace("FILESYSTEM_KEY=change-me", "FILESYSTEM_KEY=" + new string('a', 64), StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, content, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddSingleton(options);

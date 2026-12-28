@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>Holds the settings of every package. A section is read from the environment when it is first used.</summary>
-public sealed class SettingsStore
+public sealed partial class SettingsStore
 {
     private readonly Lock gate = new();
     private readonly IReadOnlyDictionary<string, string> raw;
@@ -64,7 +64,13 @@ public sealed class SettingsStore
             if (!Includes(T.Section))
                 return;
             var entry = Find<T>();
-            sections[T.Section] = entry with { Value = change((T)entry.Value, entry.Env) };
+            var changed = change((T)entry.Value, entry.Env);
+            sections[T.Section] = entry with
+            {
+                Value = changed is AppOptions app && entry.Value is AppOptions original
+                    ? app with { Instance = original.Instance }
+                    : changed,
+            };
         }
     }
 
@@ -78,11 +84,13 @@ public sealed class SettingsStore
     /// <summary>Copies the values, so that a change to the copy does not reach this store.</summary>
     internal SettingsStore Copy()
     {
-        var copy = new SettingsStore(raw, BasePath);
+        var copy = new SettingsStore(raw, BasePath) { FileName = FileName, LocalDefaults = LocalDefaults };
         foreach (var key in secretKeys.Keys)
             copy.secretKeys[key] = 0;
         lock (gate)
         {
+            foreach (var pair in Custom)
+                copy.Custom.Add(pair);
             foreach (var (name, entry) in sections)
                 copy.sections[name] = entry;
         }
@@ -90,7 +98,7 @@ public sealed class SettingsStore
     }
 
     /// <summary>Lists the keys that a section and its subsections read, with masked secrets, or <see langword="null"/> when no package has this section.</summary>
-    internal IReadOnlyDictionary<string, string>? Display(string section)
+    internal IReadOnlyDictionary<string, string>? SectionDisplay(string section)
     {
         lock (gate)
         {
@@ -111,6 +119,41 @@ public sealed class SettingsStore
                 }
             }
             return combined;
+        }
+    }
+
+    internal IDictionary<string, object?> Custom { get; } = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Supplies application values for dotted lookups in the configuration repository.</summary>
+    public void Section(string name, ConfigMap values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        lock (gate)
+        {
+            if (frozen)
+                throw new InvalidOperationException("Add configuration entries in WithConfig before provider registration.");
+            values.Flatten(name, (key, value) =>
+            {
+                if (value is null)
+                    Custom.Remove(key);
+                else
+                    Custom[key] = value;
+            });
+        }
+    }
+
+    /// <summary>Lists the variables read by settings, masking secrets across sections.</summary>
+    public IReadOnlyDictionary<string, string> Display
+    {
+        get
+        {
+            var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, value) in DisplayAll().SelectMany(static read => read))
+            {
+                if (merged.GetValueOrDefault(key) != ConfigMasking.Hidden)
+                    merged[key] = value;
+            }
+            return merged;
         }
     }
 

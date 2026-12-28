@@ -74,11 +74,11 @@ public sealed class TelemetrySourceTests
         Assert.Equal((false, false), probe.Listened);
     }
 
-    private static ApplicationOptions CreateOptions(bool enabled)
+    private static SettingsStore CreateOptions(bool enabled)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\nOTEL_ENABLED={(enabled ? "true" : "false")}\n");
-        return ApplicationOptions.Load(fixture.PathName);
+        return SettingsStore.Load(fixture.PathName);
     }
 
     private sealed class Probe(string name) : IDisposable

@@ -11,8 +11,8 @@ internal sealed class Fixture : IDisposable
     internal string PathName => workspace.PathOf(".env");
     internal Clock Clock { get; } = new();
     internal LogFiles Files { get; }
-    internal ApplicationOptions Config { get; }
-    internal LogOptions LogOptions => Config.Settings.Get<LogOptions>();
+    internal SettingsStore Config { get; }
+    internal LogOptions LogOptions => Config.Get<LogOptions>();
 
     internal Fixture()
     {
@@ -22,10 +22,10 @@ internal sealed class Fixture : IDisposable
         while (root is not null && !File.Exists(Path.Combine(root.FullName, ".env.example")))
             root = root.Parent;
         workspace.WriteOwnerOnly(".env", File.ReadAllText(Path.Combine(root!.FullName, ".env.example")));
-        Config = ApplicationOptions.Load(PathName);
+        Config = SettingsStore.Load(PathName);
     }
 
-    internal Log CreateLog() => new(Config.Settings.Get<LogOptions>(), Clock, Files, new("request", "build", "client", "caller"));
+    internal Log CreateLog() => new(Config.Get<LogOptions>(), Clock, Files, new("request", "build", "client", "caller"));
 
     public void Dispose()
     {

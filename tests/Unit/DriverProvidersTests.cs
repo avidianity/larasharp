@@ -181,7 +181,7 @@ public sealed class DriverProvidersTests
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nCACHE_STORE=database\nDB_PASSWORD=secret\n", TestContext.Current.CancellationToken);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var services = new ServiceCollection();
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);

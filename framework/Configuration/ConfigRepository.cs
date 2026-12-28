@@ -11,23 +11,23 @@ namespace Larasharp.Framework.Configuration;
 [SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Matches typed configuration repository getter names.")]
 public sealed class ConfigRepository : IConfigRepository
 {
-    private readonly ApplicationOptions? source;
+    private readonly SettingsStore? source;
     private readonly ConcurrentDictionary<string, object?> entries = new(StringComparer.OrdinalIgnoreCase);
 
     public ConfigRepository()
     {
     }
 
-    public ConfigRepository(ApplicationOptions options)
+    public ConfigRepository(SettingsStore options)
     {
         ArgumentNullException.ThrowIfNull(options);
         source = options;
         foreach (var (key, value) in options.Raw)
         {
             if (!string.IsNullOrWhiteSpace(value))
-                entries[key] = value;
+                entries[key] = ConfigMasking.IsSensitiveKey(key) ? new Secret(value) : value;
         }
-        ConfigRepositorySeeder.Seed(entries, options);
+        Set(options.Custom);
     }
 
     public ConfigRepository(IEnumerable<KeyValuePair<string, object?>> initial)

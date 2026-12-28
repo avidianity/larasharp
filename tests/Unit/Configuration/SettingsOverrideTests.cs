@@ -15,17 +15,17 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Configuration;
 
-public sealed class ApplicationOptionsBuilderTests
+public sealed class SettingsOverrideTests
 {
     [Fact]
     public void DriverSettingsMaskPastedConnectionStrings()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>
+        var options = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>
         {
             ["CACHE_STORE"] = "localhost:6379,password=private,ssl=true",
         });
-        _ = options.Settings.Get<CacheOptions>();
+        _ = options.Get<CacheOptions>();
         Assert.Equal("***", options.Display["CACHE_STORE"]);
     }
 
@@ -34,42 +34,45 @@ public sealed class ApplicationOptionsBuilderTests
     {
         using var fixture = new Fixture();
         const string envKey = "LARASHARP_TEST_ENV";
-        var baseline = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "from-caller" });
+        var baseline = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "from-caller" });
         Assert.Same(baseline, baseline.Configure(null));
 
         var customized = baseline.Configure(config =>
         {
-            Assert.Equal("Larasharp", config.Env("APP_NAME"));
-            Assert.Equal("from-caller", config.Env(envKey));
-            Assert.Equal("fallback", config.Env("LARASHARP_MISSING_ENV_KEY", "fallback"));
+            Assert.Equal("Larasharp", config.CreateEnv().OptionalString("APP_NAME"));
+            Assert.Equal("from-caller", config.CreateEnv().OptionalString(envKey));
+            Assert.Equal("fallback", config.CreateEnv().OptionalString("LARASHARP_MISSING_ENV_KEY", "fallback"));
 
-            config.App = config.App with { Timezone = "Asia/Manila", Locale = "en-PH" };
-            config.Settings.Change<AuthOptions>((_, _) => new("jwt"));
-            config.Settings.Change<CacheOptions>((_, _) => new("array"));
-            config.Settings.Change<QueueOptions>((_, _) => new("sync"));
-            config.Settings.Change<StorageOptions>((storage, _) => storage with { Disk = "local" });
-            config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
-            config.Settings.Change<LogOptions>((log, _) => log with { Channel = "single", DailyDays = 7 });
-            config.Settings.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
-            config.Settings.Change<TelemetryOptions>((_, _) => new TelemetryOptions(true, new Uri("http://localhost:4318")));
-            config.Settings.Change<NotificationSettings>((_, _) => new NotificationSettings("array"));
-            config.Settings.Change<RedisOptions>((_, _) => new(null));
-            config.Settings.Change<AzureStorageOptions>((_, _) => new(null, "uploads"));
-            config.SetService("stripe.public", "pk_test_123");
-            config.SetService("stripe.secret", new Secret("sk_test_secret"));
-            config.SetService("temp.key", "remove-me");
-            config.SetService("temp.key", null);
+            config.Change<AppOptions>((app, _) => app with { Timezone = "Asia/Manila", Locale = "en-PH" });
+            config.Change<AuthOptions>((_, _) => new("jwt"));
+            config.Change<CacheOptions>((_, _) => new("array"));
+            config.Change<QueueOptions>((_, _) => new("sync"));
+            config.Change<StorageOptions>((storage, _) => storage with { Disk = "local" });
+            config.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
+            config.Change<LogOptions>((log, _) => log with { Channel = "single", DailyDays = 7 });
+            config.Change<RateLimitOptions>((_, _) => new RateLimitOptions(120));
+            config.Change<TelemetryOptions>((_, _) => new TelemetryOptions(true, new Uri("http://localhost:4318")));
+            config.Change<NotificationSettings>((_, _) => new NotificationSettings("array"));
+            config.Change<RedisOptions>((_, _) => new(null));
+            config.Change<AzureStorageOptions>((_, _) => new(null, "uploads"));
+            config.Section("services", new()
+            {
+                ["stripe.public"] = "pk_test_123",
+                ["stripe.secret"] = new Secret("sk_test_secret"),
+                ["temp.key"] = "remove-me",
+            });
+            config.Section("services", new() { ["temp.key"] = null });
         });
 
-        Assert.Equal("Asia/Manila", customized.App.Timezone);
-        Assert.Equal("en-PH", customized.App.Locale);
-        Assert.Equal("jwt", customized.Settings.Get<AuthOptions>().Guard);
-        Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
-        Assert.Equal(120, customized.Settings.Get<RateLimitOptions>().PerMinute);
-        Assert.True(customized.Settings.Get<TelemetryOptions>().Enabled);
-        Assert.Equal("array", customized.Settings.Get<NotificationSettings>().Transport);
-        Assert.Equal("uploads", customized.Settings.Get<AzureStorageOptions>().Container);
-        Assert.False(customized.Services.ContainsKey("temp.key"));
+        Assert.Equal("Asia/Manila", customized.Get<AppOptions>().Timezone);
+        Assert.Equal("en-PH", customized.Get<AppOptions>().Locale);
+        Assert.Equal("jwt", customized.Get<AuthOptions>().Guard);
+        Assert.Equal("array", customized.Get<MailSettings>().Mailer);
+        Assert.Equal(120, customized.Get<RateLimitOptions>().PerMinute);
+        Assert.True(customized.Get<TelemetryOptions>().Enabled);
+        Assert.Equal("array", customized.Get<NotificationSettings>().Transport);
+        Assert.Equal("uploads", customized.Get<AzureStorageOptions>().Container);
+        Assert.False(customized.Custom.ContainsKey("services.temp.key"));
 
         var repository = new ConfigRepository(customized);
         Assert.Equal("pk_test_123", repository.String("services.stripe.public"));
@@ -86,17 +89,17 @@ public sealed class ApplicationOptionsBuilderTests
     {
         using var fixture = new Fixture();
         var configured = fixture.Config.Configure(config =>
-            config.Settings.Change<StorageOptions>((storage, _) => storage with { Origin = new Uri(address) }));
+            config.Change<StorageOptions>((storage, _) => storage with { Origin = new Uri(address) }));
         using var services = new ServiceCollection().BuildServiceProvider();
         Assert.Equal("FILESYSTEM_URL", Assert.Throws<InvalidDataException>(() =>
-            configured.Settings.Get<StorageOptions>().Check(services)).Message);
+            configured.Get<StorageOptions>().Check(services)).Message);
     }
 
     [Fact]
     public void ProcessEnvironmentOverridesDotEnvAndSupportsFilelessContainerBoot()
     {
         using var fixture = new Fixture();
-        var overridden = ApplicationOptions.Load(
+        var overridden = SettingsStore.Load(
             fixture.PathName,
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -104,11 +107,11 @@ public sealed class ApplicationOptionsBuilderTests
                 ["OTEL_ENABLED"] = "true",
                 ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4317",
             });
-        Assert.Equal(120, overridden.Settings.Get<RateLimitOptions>().PerMinute);
-        Assert.True(overridden.Settings.Get<TelemetryOptions>().Enabled);
-        Assert.Equal(new Uri("http://127.0.0.1:4317"), overridden.Settings.Get<TelemetryOptions>().Endpoint);
+        Assert.Equal(120, overridden.Get<RateLimitOptions>().PerMinute);
+        Assert.True(overridden.Get<TelemetryOptions>().Enabled);
+        Assert.Equal(new Uri("http://127.0.0.1:4317"), overridden.Get<TelemetryOptions>().Endpoint);
 
-        var envOnly = ApplicationOptions.FromEnvironment(
+        var envOnly = SettingsStore.FromEnvironment(
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["APP_NAME"] = "ContainerApp",
@@ -133,8 +136,8 @@ public sealed class ApplicationOptionsBuilderTests
                 ["OTEL_ENABLED"] = "false",
                 ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
             });
-        Assert.Equal("ContainerApp", envOnly.App.Name);
-        Assert.True(envOnly.App.IsProduction);
+        Assert.Equal("ContainerApp", envOnly.Get<AppOptions>().Name);
+        Assert.True(envOnly.Get<AppOptions>().IsProduction);
         Assert.Equal("ContainerApp", envOnly.Display["APP_NAME"]);
     }
 
@@ -143,9 +146,9 @@ public sealed class ApplicationOptionsBuilderTests
     {
         using var fixture = new Fixture();
         const string envKey = "LARASHARP_NESTED_PORT";
-        var customized = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "8443" }).Configure(config =>
+        var customized = SettingsStore.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "8443" }).Configure(config =>
         {
-            var env = config.Vars;
+            var env = config.CreateEnv();
             Assert.Equal(8443, env.Int(envKey, 8080));
             Assert.Equal(42, env.Int("LARASHARP_MISSING_INT", 42));
             Assert.True(env.Bool("LARASHARP_MISSING_BOOL", true));
@@ -196,8 +199,7 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal("***", masked["services.stripe.secret"]);
         Assert.Equal("***", masked["services.stripe.webhook.secret"]);
 
-        // Built-in nested keys are also seeded automatically.
-        Assert.Equal("local", customized.Settings.Get<StorageOptions>().Disk);
+        Assert.Equal("local", customized.Get<StorageOptions>().Disk);
         Assert.False(repo.Has("cache.default"));
         Assert.False(repo.Has("cache.store"));
         Assert.False(repo.Has("queue.default"));

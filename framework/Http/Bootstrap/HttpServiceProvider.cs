@@ -80,7 +80,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.TryAddSingleton<ISignedUrlGenerator>(provider => new SignedUrlGenerator(
             provider.GetRequiredService<IOptions<SignedUrlOptions>>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<ApplicationOptions>(),
+            provider.GetService<SettingsStore>(),
             provider.GetService<IIsolationScope>()));
         services.AddOptions<CookieEncryptionOptions>();
         services.TryAddScoped<CookieScopeCapture>();
@@ -99,11 +99,12 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
     }
 
     /// <summary>Registers HTTP settings without adding ASP.NET Core host services, so console commands and workers check them too.</summary>
-    public static void RegisterSettings(IServiceCollection services)
+    public static void RegisterSettings(IServiceCollection services, bool requiresLimit = true)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddSettings<CookieDefaultsOptions>(static _ => { });
-        services.AddSettings<RateLimitOptions>(static _ => { });
+        if (requiresLimit || (services.IncludesSettings<RateLimitOptions>() && services.Settings<RateLimitOptions>().PerMinute is not null))
+            services.AddSettings<RateLimitOptions>(static _ => { });
     }
 
     public static void RegisterPreflight(IServiceCollection services) =>

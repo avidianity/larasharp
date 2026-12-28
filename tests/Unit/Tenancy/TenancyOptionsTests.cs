@@ -108,12 +108,12 @@ public sealed class TenancyOptionsTests
         }
     }
 
-    private static TenancyOptions Load(Dictionary<string, string> values) => Application(values).Settings.Get<TenancyOptions>();
+    private static TenancyOptions Load(Dictionary<string, string> values) => Application(values).Get<TenancyOptions>();
 
-    private static ApplicationOptions Application(Dictionary<string, string> values)
+    private static SettingsStore Application(Dictionary<string, string> values)
     {
         using var fixture = new Fixture();
         File.AppendAllLines(fixture.PathName, values.Select(value => $"{value.Key}={value.Value}"));
-        return ApplicationOptions.Load(fixture.PathName);
+        return SettingsStore.Load(fixture.PathName);
     }
 }

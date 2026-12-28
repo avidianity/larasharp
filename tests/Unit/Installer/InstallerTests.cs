@@ -96,7 +96,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "config", "MailConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "OpenApiConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "QueueConfig.cs")));
-        Assert.True(File.Exists(Path.Combine(appDir, "config", "ServicesConfig.cs")));
+        Assert.False(File.Exists(Path.Combine(appDir, "config", "ServicesConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "bootstrap", "Providers.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "storage", "app", ".gitignore")));
         Assert.True(File.Exists(Path.Combine(appDir, "storage", "framework", ".gitignore")));
@@ -122,26 +122,26 @@ public sealed class InstallerTests : IDisposable
         Assert.Contains("REDIS_CONNECTION=localhost:6379", env, StringComparison.Ordinal);
         Assert.DoesNotContain("\nDB_HOST=", env, StringComparison.Ordinal);
         Assert.DoesNotContain("FILESYSTEM_KEY=change-me", env, StringComparison.Ordinal);
-        var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
-        Assert.NotNull(loadedSmtp.Encryption.Key);
-        Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Encryption.Key.Reveal()).Length);
-        Assert.Equal("redis", loadedSmtp.Settings.Get<CacheOptions>().Store);
-        Assert.Equal("redis", loadedSmtp.Settings.Get<QueueOptions>().Connection);
-        Assert.Equal("localhost:6379", loadedSmtp.Settings.Get<RedisOptions>().Connection?.Reveal());
-        Assert.Equal("localhost", loadedSmtp.Settings.Get<MailSettings>().Smtp.Host);
-        Assert.Equal(587, loadedSmtp.Settings.Get<MailSettings>().Smtp.Port);
+        var loadedSmtp = SettingsStore.Load(Path.Combine(appDir, ".env"));
+        Assert.NotNull(loadedSmtp.Get<EncryptionOptions>().Key);
+        Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Get<EncryptionOptions>().Key!.Reveal()).Length);
+        Assert.Equal("redis", loadedSmtp.Get<CacheOptions>().Store);
+        Assert.Equal("redis", loadedSmtp.Get<QueueOptions>().Connection);
+        Assert.Equal("localhost:6379", loadedSmtp.Get<RedisOptions>().Connection?.Reveal());
+        Assert.Equal("localhost", loadedSmtp.Get<MailSettings>().Smtp.Host);
+        Assert.Equal(587, loadedSmtp.Get<MailSettings>().Smtp.Port);
 
         using var sgOut = new StringWriter();
         using var sgErr = new StringWriter();
         Assert.Equal(0, await InstallerApp.RunAsync(
             ["new", "mail-sendgrid", "--mail=sendgrid", "--no-install", "-n"],
             TextReader.Null, sgOut, sgErr, root.FullName, interactive: false));
-        var loadedSendGrid = ApplicationOptions.Load(Path.Combine(root.FullName, "mail-sendgrid", ".env"));
-        Assert.Equal("sendgrid", loadedSendGrid.Settings.Get<MailSettings>().Mailer);
-        Assert.NotNull(loadedSendGrid.Settings.Get<MailSettings>().SendGridApiKey);
-        Assert.Equal("hello@example.test", loadedSendGrid.Settings.Get<MailSettings>().From);
-        Assert.NotNull(loadedSendGrid.Encryption.Key);
-        Assert.Equal(32, Encrypter.ParseKey(loadedSendGrid.Encryption.Key.Reveal()).Length);
+        var loadedSendGrid = SettingsStore.Load(Path.Combine(root.FullName, "mail-sendgrid", ".env"));
+        Assert.Equal("sendgrid", loadedSendGrid.Get<MailSettings>().Mailer);
+        Assert.NotNull(loadedSendGrid.Get<MailSettings>().SendGridApiKey);
+        Assert.Equal("hello@example.test", loadedSendGrid.Get<MailSettings>().From);
+        Assert.NotNull(loadedSendGrid.Get<EncryptionOptions>().Key);
+        Assert.Equal(32, Encrypter.ParseKey(loadedSendGrid.Get<EncryptionOptions>().Key!.Reveal()).Length);
         Assert.Contains("cd my-shop", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("dotnet run --project tests", output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet test", output.ToString(), StringComparison.Ordinal);
@@ -431,8 +431,8 @@ public sealed class InstallerTests : IDisposable
 
         var appDir = Path.Combine(root.FullName, "settings-app");
         var appBootstrap = await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), token);
-        Assert.Contains("CookiesConfig.Configure(config.Settings);", appBootstrap, StringComparison.Ordinal);
-        Assert.Contains("HttpConfig.Configure(config.Settings);", appBootstrap, StringComparison.Ordinal);
+        Assert.Contains("CookiesConfig.Configure(config);", appBootstrap, StringComparison.Ordinal);
+        Assert.Contains("HttpConfig.Configure(config);", appBootstrap, StringComparison.Ordinal);
         Assert.DoesNotContain("AppConfig.ConfigureHttp", appBootstrap, StringComparison.Ordinal);
 
         var envPath = Path.Combine(appDir, ".env");
@@ -441,12 +441,12 @@ public sealed class InstallerTests : IDisposable
             + "\nCOOKIE_PATH=/app\nCOOKIE_SAME_SITE=strict\nHASH_DRIVER=argon2id\nARGON_MEMORY=32768\nBCRYPT_ROUNDS=10\n";
         await File.WriteAllTextAsync(envPath, env, token);
 
-        var loaded = ApplicationOptions.Load(envPath);
-        Assert.Equal("/app", loaded.Settings.Get<CookieDefaultsOptions>().Path);
-        Assert.Equal("strict", loaded.Settings.Get<CookieDefaultsOptions>().SameSite);
-        Assert.Equal(180, loaded.Settings.Get<RateLimitOptions>().PerMinute);
-        Assert.Equal("argon2id", loaded.Settings.Get<HashingOptions>().Driver);
-        Assert.Equal(32768, loaded.Settings.Get<ArgonOptions>().Memory);
-        Assert.Equal(10, loaded.Settings.Get<BcryptOptions>().Rounds);
+        var loaded = SettingsStore.Load(envPath);
+        Assert.Equal("/app", loaded.Get<CookieDefaultsOptions>().Path);
+        Assert.Equal("strict", loaded.Get<CookieDefaultsOptions>().SameSite);
+        Assert.Equal(180, loaded.Get<RateLimitOptions>().PerMinute);
+        Assert.Equal("argon2id", loaded.Get<HashingOptions>().Driver);
+        Assert.Equal(32768, loaded.Get<ArgonOptions>().Memory);
+        Assert.Equal(10, loaded.Get<BcryptOptions>().Rounds);
     }
 }

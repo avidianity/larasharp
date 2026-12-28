@@ -34,7 +34,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_SECRET=test-app-secret
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES=4096
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var backplane = new InMemoryBackplane();
 
         await using var app = BuildWebSocketHost(options, channels =>
@@ -232,7 +232,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_KEY=shutdown-key
             BROADCAST_WEBSOCKET_SECRET=shutdown-secret
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         await using var app = BuildWebSocketHost(options, RegisterChatChannel);
         var hub = app.Services.GetRequiredService<BroadcastWebSocketHub>();
@@ -268,7 +268,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT=1
             BROADCAST_WEBSOCKET_PING_INTERVAL=1
             """, Token);
-        var idleOptions = ApplicationOptions.Load(idleFixture.PathName);
+        var idleOptions = SettingsStore.Load(idleFixture.PathName);
         await using var idleApp = BuildWebSocketHost(idleOptions, _ => { });
         var idleHub = idleApp.Services.GetRequiredService<BroadcastWebSocketHub>();
         await idleApp.StartAsync(Token);
@@ -315,7 +315,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES=512
             BROADCAST_ENCRYPTION_MASTER_KEY={masterKey}
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var backplane = new InMemoryBackplane();
 
         await using var app = BuildWebSocketHost(options, channels =>
@@ -419,7 +419,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_SECRET=limit-secret
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES={exactBytes}
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         await using var app = BuildWebSocketHost(options, channels =>
         {
@@ -488,7 +488,7 @@ public sealed class BroadcastWebSocketAndAuthTests
             BROADCAST_WEBSOCKET_SECRET=bigframe-secret
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES=4096
             """, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         await using var app = BuildWebSocketHost(options, _ => { });
         await app.StartAsync(Token);
@@ -537,7 +537,7 @@ public sealed class BroadcastWebSocketAndAuthTests
         BroadcastTestHost.RegisterChatChannel(channels);
 
     private static WebApplication BuildWebSocketHost(
-        ApplicationOptions options,
+        SettingsStore options,
         Action<IBroadcastChannelRegistry> configureChannels,
         IBroadcastBackplane? backplane = null) =>
         BroadcastTestHost.BuildWebSocketHost(options, configureChannels, backplane);
@@ -546,7 +546,7 @@ public sealed class BroadcastWebSocketAndAuthTests
     public async Task PreflightPermitsOptInBroadcastingEndpointsAndStillRejectsArbitraryMinimalRoutes()
     {
         using var fixture = new Fixture();
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
 
         await using var allowedApp = BuildHttpFrameworkApp(options, fixture.Root, endpoints =>
         {
@@ -567,7 +567,7 @@ public sealed class BroadcastWebSocketAndAuthTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => rejectedApp.StartAsync(Token));
     }
 
-    private static WebApplication BuildHttpFrameworkApp(ApplicationOptions options, string root, Action<WebApplication> mapRoutes)
+    private static WebApplication BuildHttpFrameworkApp(SettingsStore options, string root, Action<WebApplication> mapRoutes)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

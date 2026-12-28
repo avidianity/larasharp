@@ -25,19 +25,19 @@ public sealed class RedisQueueAdapterUnitTests
 
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nQUEUE_CONNECTION=sync\n", Token);
-        var appOptions = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string>
+        var appOptions = SettingsStore.Load(fixture.PathName, new Dictionary<string, string>
         {
             ["REDIS_QUEUE"] = "notifications",
             ["REDIS_QUEUE_RETRY_AFTER"] = "75",
             ["REDIS_QUEUE_AFTER_COMMIT"] = "true",
         });
-        appOptions.Settings.Change<RedisQueueOptions>((options, _) => options with { Defaults = options.Defaults with { Queue = "priority" } });
+        appOptions.Change<RedisQueueOptions>((options, _) => options with { Defaults = options.Defaults with { Queue = "priority" } });
 
         var multiplexerRequested = 0;
         var withLazyRedis = new ServiceCollection()
             .AddSingleton(appOptions)
             .AddSingleton<TimeProvider>(new Clock())
-            .AddSingleton(appOptions.Settings.Get<RedisQueueOptions>())
+            .AddSingleton(appOptions.Get<RedisQueueOptions>())
             .AddSingleton<ConnectionMultiplexer>(_ =>
             {
                 multiplexerRequested++;
@@ -91,7 +91,7 @@ public sealed class RedisQueueAdapterUnitTests
         {
             using var fixture = new Fixture();
             await File.AppendAllTextAsync(fixture.PathName, $"\nQUEUE_CONNECTION={connection}\nREDIS_CONNECTION=localhost\n", Token);
-            services.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+            services.AddSingleton(SettingsStore.Load(fixture.PathName));
         }
         if (hasRedis)
             services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("The question must not connect."));

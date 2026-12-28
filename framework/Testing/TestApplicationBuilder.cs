@@ -36,7 +36,7 @@ public sealed class TestApplicationBuilder
         Clock.Freeze();
     }
 
-    /// <summary>Sets or overrides an environment variable used to build <see cref="Configuration.ApplicationOptions"/> and <see cref="IConfiguration"/>.</summary>
+    /// <summary>Sets or overrides an environment variable used to build <see cref="Configuration.SettingsStore"/> and <see cref="IConfiguration"/>.</summary>
     public TestApplicationBuilder WithEnv(string key, string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

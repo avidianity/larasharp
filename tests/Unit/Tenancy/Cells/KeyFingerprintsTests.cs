@@ -59,13 +59,13 @@ public sealed class KeyFingerprintsTests
     public void WebSocketSecretChangedInSettingsStoreChangesFingerprint()
     {
         using var fixture = new Fixture();
-        var first = ApplicationOptions.Load(fixture.PathName);
-        first.Settings.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
+        var first = SettingsStore.Load(fixture.PathName);
+        first.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
         {
             WebSocket = broadcast.WebSocket with { Secret = new Secret("cell-secret-one") },
         });
-        var second = ApplicationOptions.Load(fixture.PathName);
-        second.Settings.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
+        var second = SettingsStore.Load(fixture.PathName);
+        second.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
         {
             WebSocket = broadcast.WebSocket with { Secret = new Secret("cell-secret-two") },
         });
@@ -84,6 +84,6 @@ public sealed class KeyFingerprintsTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, settings + "\n");
-        return KeyFingerprints.Of(ApplicationOptions.Load(fixture.PathName)).ToDictionary(static key => key.Setting, static key => key.Fingerprints, StringComparer.Ordinal);
+        return KeyFingerprints.Of(SettingsStore.Load(fixture.PathName)).ToDictionary(static key => key.Setting, static key => key.Fingerprints, StringComparer.Ordinal);
     }
 }

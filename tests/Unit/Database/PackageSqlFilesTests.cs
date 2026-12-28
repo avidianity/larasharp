@@ -227,7 +227,7 @@ public sealed class PackageSqlFilesTests
         var services = new ServiceCollection();
         var environment = SqliteBootstrapAndVerifierTests.BaseSqliteEnv();
         environment["QUEUE_CONNECTION"] = connection;
-        services.AddSingleton(Larasharp.Framework.Configuration.ApplicationOptions.FromEnvironment(environment));
+        services.AddSingleton(Larasharp.Framework.Configuration.SettingsStore.FromEnvironment(environment));
         new Larasharp.Framework.Queue.DatabaseQueueServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
         var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal),

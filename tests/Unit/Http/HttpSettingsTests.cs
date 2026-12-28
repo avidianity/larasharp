@@ -27,7 +27,7 @@ public sealed class HttpSettingsTests
         await File.WriteAllTextAsync(missingFixture.PathName, withoutLimit, Token);
 
         var missingError = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            BootHttpSettingsAsync(ApplicationOptions.Load(missingFixture.PathName)));
+            BootHttpSettingsAsync(SettingsStore.Load(missingFixture.PathName)));
         Assert.Equal("RATE_LIMIT_PER_MINUTE is required.", missingError.Message);
 
         using var aboutOut = new StringWriter(CultureInfo.InvariantCulture);
@@ -43,7 +43,7 @@ public sealed class HttpSettingsTests
                 .Replace("RATE_LIMIT_PER_MINUTE=60", $"RATE_LIMIT_PER_MINUTE={bad}", StringComparison.Ordinal);
             await File.WriteAllTextAsync(badFixture.PathName, content, Token);
             var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                BootHttpSettingsAsync(ApplicationOptions.Load(badFixture.PathName)));
+                BootHttpSettingsAsync(SettingsStore.Load(badFixture.PathName)));
             Assert.Equal("RATE_LIMIT_PER_MINUTE must be a positive whole number.", error.Message);
         }
     }
@@ -58,13 +58,13 @@ public sealed class HttpSettingsTests
             .Replace("RATE_LIMIT_PER_MINUTE=60", $"RATE_LIMIT_PER_MINUTE={raw}", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, content, Token);
 
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         Assert.False(new ConfigRepository(options).Has("rate_limits.per_minute"));
 
         using (var provider = await BootHttpSettingsAsync(options))
             Assert.Equal(expected, provider.GetRequiredService<IOptions<HttpOptions>>().Value.RateLimits[HttpOptions.DefaultLimiter]);
 
-        var changed = options.Configure(config => config.Settings.Change<RateLimitOptions>((_, _) => new(42)));
+        var changed = options.Configure(config => config.Change<RateLimitOptions>((_, _) => new(42)));
         using (var provider = await BootHttpSettingsAsync(changed))
             Assert.Equal(42, provider.GetRequiredService<IOptions<HttpOptions>>().Value.RateLimits[HttpOptions.DefaultLimiter]);
     }
@@ -77,14 +77,14 @@ public sealed class HttpSettingsTests
     public async Task CookieJarReceivesEnvironmentDefaultSecureAndSettingsChangeOverrides(string environment, bool expectedSecure)
     {
         using var fixture = await CookieOptionsTests.CreateFixtureForEnvironmentAsync(environment, Token);
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         using (var provider = await BootHttpSettingsAsync(options))
         {
             await using var scope = provider.CreateAsyncScope();
             Assert.Equal(expectedSecure, scope.ServiceProvider.GetRequiredService<ICookieJar>().Make("session", "v1").Secure);
         }
 
-        var overridden = options.Configure(config => config.Settings.Change<CookieDefaultsOptions>((cookies, _) => cookies with
+        var overridden = options.Configure(config => config.Change<CookieDefaultsOptions>((cookies, _) => cookies with
         {
             Path = "/v2",
             Domain = ".changed.test",
@@ -114,7 +114,7 @@ public sealed class HttpSettingsTests
             await CookieOptionsTests.ShowSectionAsync(fixture.Root, "rate_limits", Token), StringComparison.Ordinal);
     }
 
-    private static async Task<ServiceProvider> BootHttpSettingsAsync(ApplicationOptions options)
+    private static async Task<ServiceProvider> BootHttpSettingsAsync(SettingsStore options)
     {
         var services = new ServiceCollection();
         var config = new ConfigurationServiceProvider(options);

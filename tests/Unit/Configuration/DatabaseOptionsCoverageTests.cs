@@ -41,7 +41,7 @@ public sealed class DatabaseOptionsCoverageTests
         var root = Directory.CreateTempSubdirectory("larasharp-db-basepath-").FullName;
         try
         {
-            var options = ApplicationOptions.FromEnvironment(DatabaseSettingsTests.BaseEnv(
+            var options = SettingsStore.FromEnvironment(DatabaseSettingsTests.BaseEnv(
                 ("DB_CONNECTION", "sqlite"),
                 ("DB_DATABASE", "custom.sqlite")));
             var services = new ServiceCollection();
@@ -82,7 +82,7 @@ public sealed class DatabaseOptionsCoverageTests
         Assert.Contains("No settings store is registered.", noStore.Message, StringComparison.Ordinal);
 
         var withApp = new ServiceCollection();
-        withApp.AddSingleton(ApplicationOptions.FromEnvironment(DatabaseSettingsTests.BaseEnv(("MINIMAL_DB", "ok"))));
+        withApp.AddSingleton(SettingsStore.FromEnvironment(DatabaseSettingsTests.BaseEnv(("MINIMAL_DB", "ok"))));
         using var provider = withApp.BuildServiceProvider();
         Assert.True(driver.IsConfigured(provider));
         Assert.Equal("default", driver.ReadCentralSettings(provider, "default", "/tmp").Name);

@@ -95,7 +95,7 @@ internal static class BroadcastSmoke
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(ApplicationOptions.FromEnvironment(Settings())).AddSingleton<IRedisConnection>(redis);
+        builder.Services.AddSingleton(SettingsStore.FromEnvironment(Settings())).AddSingleton<IRedisConnection>(redis);
         IServiceProviderModule[] providers =
         [
             new RedisBroadcastingServiceProvider(),

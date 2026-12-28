@@ -77,14 +77,13 @@ public sealed class InstanceSettingTests
         File.AppendAllText(fixture.PathName, $"\nAPP_NAME={harness.Schema}\nAPP_INSTANCE={instance}\n");
         if (queue is not null)
             File.AppendAllText(fixture.PathName, $"\nQUEUE_CONNECTION={queue}\nREDIS_CONNECTION={Harness.Setting("DRIVER_REDIS")}\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
+        services.AddSingleton(SettingsStore.Load(fixture.PathName));
         if (queue is not null)
         {
-            new RedisServiceProvider(options).Register(services);
+            new RedisServiceProvider().Register(services);
             new RedisQueueServiceProvider().Register(services);
         }
         return services
-            .AddSingleton(options)
             .AddSingleton<TimeProvider>(harness.Time)
             .BuildServiceProvider();
     }

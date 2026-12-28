@@ -73,7 +73,7 @@ public sealed class DatabaseHardeningTests
 
         var services = new ServiceCollection();
         services.AddLogging();
-        new ConfigurationServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        new ConfigurationServiceProvider(SettingsStore.Load(fixture.PathName)).Register(services);
         services.AddKeyedSingleton<IDatabaseDriver>("fake", driver);
         new DatabaseServiceProvider().Register(services);
         if (enableHealthCheck)

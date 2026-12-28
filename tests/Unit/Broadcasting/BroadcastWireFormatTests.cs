@@ -40,7 +40,7 @@ public sealed class BroadcastWireFormatTests
         var backplane = new FaultyBackplane();
         var redis = new FakeRedisConnection();
         var services = new ServiceCollection()
-            .AddSingleton(ApplicationOptions.Load(fixture.PathName))
+            .AddSingleton(SettingsStore.Load(fixture.PathName))
             .AddSingleton<IBroadcastEncrypter>(new FixedEncrypter())
             .AddSingleton<IBroadcastBackplane>(backplane)
             .AddSingleton<IRedisConnection>(redis)

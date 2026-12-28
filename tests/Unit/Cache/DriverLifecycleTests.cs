@@ -22,13 +22,13 @@ public sealed class DriverLifecycleTests
         services.AddSingleton(fixture.Clock);
         var module = new CacheServiceProvider();
         module.Register(services);
-        services.AddCacheDriver<Probe>(fixture.Config.Settings.Get<CacheOptions>().Store);
+        services.AddCacheDriver<Probe>(fixture.Config.Get<CacheOptions>().Store);
         services.AddKeyedSingleton<ICacheDriver>("secondary", (_, _) => new Probe());
         var token = TestContext.Current.CancellationToken;
         Probe secondary;
         using (var provider = services.BuildServiceProvider())
         {
-            var primary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>(fixture.Config.Settings.Get<CacheOptions>().Store);
+            var primary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>(fixture.Config.Get<CacheOptions>().Store);
             secondary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>("secondary");
             primary.Ready.SetResult();
             await module.BootAsync(provider, token);

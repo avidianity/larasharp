@@ -1,23 +1,34 @@
-using Larasharp.Framework.Support;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using System.Security.Cryptography;
+using Larasharp.Framework.Support;
 
-namespace Larasharp.Framework.Configuration;
+namespace Larasharp.Framework.Encryption;
 
-internal static class EncryptionEnvironmentReader
+/// <summary>Application encryption settings loaded from <c>APP_KEY</c>, <c>APP_PREVIOUS_KEYS</c>, and <c>APP_CIPHER</c>.</summary>
+public sealed record EncryptionOptions : ISettings<EncryptionOptions>
 {
+    public Secret? Key { get; init; }
+    public IReadOnlyList<Secret> PreviousKeys { get; init; } = [];
+    public string Cipher { get; init; } = "AES-256-GCM";
+
+    public static string Section => "encryption";
+
     internal const string DefaultCipher = "AES-256-GCM";
 
-    internal static EncryptionOptions Read(EnvironmentValues values)
+    public static EncryptionOptions Read(Env env)
     {
-        var rawCipher = values.OptionalString("APP_CIPHER") ?? DefaultCipher;
+        ArgumentNullException.ThrowIfNull(env);
+        var rawCipher = env.OptionalString("APP_CIPHER") ?? DefaultCipher;
         if (!TryNormalizeCipher(rawCipher, out var cipher, out var expectedKeySize))
             throw new InvalidDataException("APP_CIPHER");
 
         Secret? key = null;
-        if (values.Has("APP_KEY"))
-            key = ReadValidatedKey(values.Get("APP_KEY"), expectedKeySize, "APP_KEY");
+        if (env.OptionalSecret("APP_KEY") is { } primary)
+            key = ReadValidatedKey(primary.Reveal(), expectedKeySize, "APP_KEY");
 
-        var previousKeys = ReadPreviousKeys(values, expectedKeySize);
+        var previousKeys = env.SecretList("APP_PREVIOUS_KEYS", keepEmpty: true)
+            .Select(item => ReadValidatedKey(item.Reveal(), expectedKeySize, "APP_PREVIOUS_KEYS")).ToArray();
         return new EncryptionOptions
         {
             Key = key,
@@ -26,7 +37,17 @@ internal static class EncryptionEnvironmentReader
         };
     }
 
-    internal static bool TryNormalizeCipher(string? cipher, out string canonical, out int keySize)
+    public void Check(IServiceProvider services)
+    {
+        if (!TryNormalizeCipher(Cipher, out _, out var size))
+            throw new InvalidDataException("APP_CIPHER");
+        if (Key is not null)
+            ValidateKey(Key.Reveal(), size, "APP_KEY");
+        foreach (var previous in PreviousKeys)
+            ValidateKey(previous.Reveal(), size, "APP_PREVIOUS_KEYS");
+    }
+
+    private static bool TryNormalizeCipher(string? cipher, out string canonical, out int keySize)
     {
         if (string.Equals(cipher, "AES-256-GCM", StringComparison.OrdinalIgnoreCase))
         {
@@ -83,24 +104,17 @@ internal static class EncryptionEnvironmentReader
 
     private static Secret ReadValidatedKey(string rawKey, int expectedKeySize, string settingName)
     {
+        ValidateKey(rawKey, expectedKeySize, settingName);
+        return new Secret(rawKey.Trim());
+    }
+
+    private static void ValidateKey(string rawKey, int expectedKeySize, string settingName)
+    {
         if (!TryParseKey(rawKey, out var bytes))
             throw new InvalidDataException(settingName);
         var validLength = bytes.Length == expectedKeySize;
         CryptographicOperations.ZeroMemory(bytes);
         if (!validLength)
             throw new InvalidDataException(settingName);
-        return new Secret(rawKey.Trim());
-    }
-
-    private static Secret[] ReadPreviousKeys(EnvironmentValues values, int expectedKeySize)
-    {
-        if (!values.Has("APP_PREVIOUS_KEYS"))
-            return [];
-
-        var entries = values.Get("APP_PREVIOUS_KEYS").Split(',', StringSplitOptions.TrimEntries);
-        var result = new Secret[entries.Length];
-        for (var i = 0; i < entries.Length; i++)
-            result[i] = ReadValidatedKey(entries[i], expectedKeySize, "APP_PREVIOUS_KEYS");
-        return result;
     }
 }

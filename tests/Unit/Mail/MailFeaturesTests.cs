@@ -38,7 +38,7 @@ public sealed class MailFeaturesTests
             MAIL_ALWAYS_TO=staging@example.test
             MAIL_ALWAYS_REPLY_TO=reply@example.test
             """);
-        var mail = ApplicationOptions.Load(valid.PathName).Settings.Get<MailSettings>();
+        var mail = SettingsStore.Load(valid.PathName).Get<MailSettings>();
         Assert.Equal("failover", mail.Mailer);
         Assert.Equal("noreply@example.test", mail.From);
         Assert.Equal("Larasharp App", mail.FromName);
@@ -199,7 +199,7 @@ public sealed class MailFeaturesTests
         services.AddLogging();
         services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions(
             "MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=broken,array\nMAIL_ROUNDROBIN_MAILERS=array,log\n"
-            + "MAIL_FROM_ADDRESS=app@example.test\nMAIL_FROM_NAME=App\nMAIL_ALWAYS_TO=catchall@example.test\nMAIL_ALWAYS_REPLY_TO=reply@example.test").Settings);
+            + "MAIL_FROM_ADDRESS=app@example.test\nMAIL_FROM_NAME=App\nMAIL_ALWAYS_TO=catchall@example.test\nMAIL_ALWAYS_REPLY_TO=reply@example.test"));
         services.AddKeyedSingleton<IMailTransport>("broken", new FlakyTransport { Fail = true });
         new MailServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider(validateScopes: true);
@@ -227,7 +227,7 @@ public sealed class MailFeaturesTests
 
         var bareServices = new ServiceCollection();
         bareServices.AddLogging();
-        bareServices.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
+        bareServices.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
         new MailServiceProvider().Register(bareServices);
         await using var bareProvider = bareServices.BuildServiceProvider(validateScopes: true);
         using var bareScope = bareProvider.CreateScope();
@@ -262,7 +262,7 @@ public sealed class MailFeaturesTests
         var alt = new ArrayMailTransport();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
+        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
         services.AddSingleton<IMailTransport>(array);
         services.AddKeyedSingleton<IMailTransport>("array", array);
         services.AddKeyedSingleton<IMailTransport>("alt", alt);
@@ -427,7 +427,7 @@ public sealed class MailFeaturesTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{settings}\n");
-        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => MailSettingsTests.Check(ApplicationOptions.Load(fixture.PathName))).Message);
+        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => MailSettingsTests.Check(SettingsStore.Load(fixture.PathName))).Message);
     }
 
     private static async Task AssertSmtpCapturesAsync(Email email, Action<List<string>, string> assert)

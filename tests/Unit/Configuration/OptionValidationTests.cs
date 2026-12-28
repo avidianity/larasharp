@@ -26,7 +26,7 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName,
             $"\nFILESYSTEM_KEY={keyValue}\nMAIL_HOST=localhost\nMAIL_FROM_ADDRESS=sender@example.test\n{settings}\n");
         Assert.Equal(message, Assert.Throws<InvalidDataException>(() =>
-            Mail.MailSettingsTests.Check(ApplicationOptions.Load(fixture.PathName))).Message);
+            Mail.MailSettingsTests.Check(SettingsStore.Load(fixture.PathName))).Message);
     }
 
     [Theory]
@@ -37,21 +37,18 @@ public sealed class OptionValidationTests
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\nAPP_ENV={environment}\nMAIL_HOST=localhost\nMAIL_PORT=2525\n" +
             "MAIL_FROM_ADDRESS=sender@example.test\nMAIL_STARTTLS=false\nLOG_CHANNEL=dev_local-1\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         Mail.MailSettingsTests.Check(options);
-        Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Settings.Get<MailSettings>().Smtp);
-        Assert.Equal("dev_local-1", options.Settings.Get<LogOptions>().Channel);
+        Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Get<MailSettings>().Smtp);
+        Assert.Equal("dev_local-1", options.Get<LogOptions>().Channel);
     }
 
     [Theory]
     [InlineData("APP_ENV=preview")]
-    public void RejectsInvalidConfigurationAtLoad(string setting)
+    public void RejectsInvalidConfigurationAtStartup(string setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
-        using var fixture = new Fixture();
-        File.AppendAllText(fixture.PathName, $"\n{setting}\n");
-        var failure = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
-        Assert.Equal(setting.Split('=', 2)[0], failure.Message);
+        AssertSettingsError<AppOptions>(setting, setting.Split('=', 2)[0]);
     }
 
     [Theory]
@@ -61,7 +58,7 @@ public sealed class OptionValidationTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{setting}\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         var failure = Assert.Throws<InvalidDataException>(() =>
         {
             var services = new ServiceCollection();
@@ -109,7 +106,7 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName, $"\n{setting}\n");
         using var services = new ServiceCollection().BuildServiceProvider();
         var error = Assert.Throws<InvalidDataException>(() =>
-            ApplicationOptions.Load(fixture.PathName).Settings.Get<T>().Check(services));
+            SettingsStore.Load(fixture.PathName).Get<T>().Check(services));
         Assert.Equal(expectedMessage, error.Message);
     }
 
@@ -118,7 +115,7 @@ public sealed class OptionValidationTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, "\nLOG_LEVEL=warning\nLOG_DAILY_LEVEL=\nLOG_STACK_LEVEL=\n");
-        var log = ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>();
+        var log = SettingsStore.Load(fixture.PathName).Get<LogOptions>();
         Assert.Equal(Severity.Warning, log.Levels["daily"]);
         Assert.Equal(Severity.Debug, log.Levels["stack"]);
     }

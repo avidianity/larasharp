@@ -128,7 +128,7 @@ public sealed class BroadcastProtocolAndServiceTests
 
         // Service provider resolves every built-in driver.
         using var fixture = new Fixture();
-        var defaultOptions = ApplicationOptions.Load(fixture.PathName);
+        var defaultOptions = SettingsStore.Load(fixture.PathName);
         var services = new ServiceCollection();
         services.AddSingleton(defaultOptions);
         var providerModule = new BroadcastingServiceProvider();

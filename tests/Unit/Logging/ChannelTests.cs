@@ -30,7 +30,7 @@ public sealed class ChannelTests
         File.AppendAllText(fixture.PathName, "\n" + settings);
         using var services = new ServiceCollection().BuildServiceProvider();
         Assert.Equal(expected, Assert.Throws<InvalidDataException>(() =>
-            ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>().Check(services)).Message);
+            SettingsStore.Load(fixture.PathName).Get<LogOptions>().Check(services)).Message);
     }
 
     [Theory]
@@ -43,7 +43,7 @@ public sealed class ChannelTests
             "MAIL_USERNAME=example\nMAIL_PASSWORD=private\nSENDGRID_API_KEY=private";
         using var host = Build(fixture, settings);
         await host.StartAsync(Token);
-        var options = host.Services.GetRequiredService<ApplicationOptions>();
+        var options = host.Services.GetRequiredService<SettingsStore>();
         Assert.Equal("***", options.Display["SENDGRID_API_KEY"]);
         Assert.Equal("***", options.Display["MAIL_PASSWORD"]);
         Assert.True(host.Services.GetRequiredService<MailSettings>().Smtp.StartTls);
@@ -62,7 +62,7 @@ public sealed class ChannelTests
         var custom = new Recorder();
         using var host = BuildStack(fixture, $"LOG_STACK=probe,slack\nLOG_SLACK_LEVEL=error\nLOG_SLACK_WEBHOOK_URL={Webhook}", client, custom);
         await host.StartAsync(Token);
-        Assert.Equal("***", host.Services.GetRequiredService<ApplicationOptions>().Display["LOG_SLACK_WEBHOOK_URL"]);
+        Assert.Equal("***", host.Services.GetRequiredService<SettingsStore>().Display["LOG_SLACK_WEBHOOK_URL"]);
         var mail = host.Services.GetRequiredService<IMailTransport>();
         await mail.SendAsync(new Email("private@example.test", "private subject", "private content"), Token);
         var recorded = Assert.Single(custom.Entries);
@@ -228,7 +228,7 @@ public sealed class ChannelTests
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
+        FrameworkProviders.Register(builder.Services, SettingsStore.Load(fixture.PathName), Application.Configure(), []);
         customize?.Invoke(builder.Services);
         return builder.Build();
     }

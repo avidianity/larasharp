@@ -39,7 +39,7 @@ public sealed class IsolationDriverMatrixTests
         using var disposable = backend as IDisposable;
         var config = await NamedAsync(fixture, harness.Schema).ConfigureAwait(true);
         var services = new ServiceCollection()
-            .AddKeyedSingleton(config.Settings.Get<CacheOptions>().Store, backend)
+            .AddKeyedSingleton(config.Get<CacheOptions>().Store, backend)
             .BuildServiceProvider();
         await using (services.ConfigureAwait(true))
         {
@@ -141,12 +141,12 @@ public sealed class IsolationDriverMatrixTests
         }
     });
 
-    private static async Task<ApplicationOptions> NamedAsync(Fixture fixture, string name)
+    private static async Task<SettingsStore> NamedAsync(Fixture fixture, string name)
     {
         var settings = await File.ReadAllTextAsync(fixture.PathName, Harness.Token).ConfigureAwait(true);
-        settings = settings.Replace("APP_NAME=" + fixture.Config.App.Name, "APP_NAME=" + name, StringComparison.Ordinal);
+        settings = settings.Replace("APP_NAME=" + fixture.Config.Get<AppOptions>().Name, "APP_NAME=" + name, StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, settings, Harness.Token).ConfigureAwait(true);
-        return ApplicationOptions.Load(fixture.PathName);
+        return SettingsStore.Load(fixture.PathName);
     }
 
     private static ICacheDriver CreateCache(Harness harness) => harness.Driver switch

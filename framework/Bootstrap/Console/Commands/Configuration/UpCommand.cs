@@ -10,12 +10,12 @@ internal sealed class UpCommand(string root) : RuntimeCommand
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+        if (string.Equals(options.Get<AppOptions>().MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
             {
                 var mode = services.GetRequiredService<IMaintenanceMode>();
-                DownCommand.EnsureSharedCacheMaintenance(mode, options.App.MultiServer);
+                DownCommand.EnsureSharedCacheMaintenance(mode, options.Get<AppOptions>().MultiServer);
                 return mode.DeactivateAsync(token);
             }, Declaration, cancellationToken).ConfigureAwait(false);
         }

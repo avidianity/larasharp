@@ -22,7 +22,7 @@ public sealed class HashingSettingsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=acme\nACME_COST=7\nACME_PEPPER=super-secret-pepper\n", Token);
 
-        var options = ApplicationOptions.Load(fixture.PathName);
+        var options = SettingsStore.Load(fixture.PathName);
         using var provider = await BootAsync(options,
             new HashingServiceProvider(),
             new BcryptHashingServiceProvider(),
@@ -50,7 +50,7 @@ public sealed class HashingSettingsTests
 
         using var argonFixture = new Fixture();
         await File.AppendAllTextAsync(argonFixture.PathName, "\nHASH_DRIVER=argon2id\nARGON_MEMORY=1024\nARGON_TIME=1\n", Token);
-        using (var provider = await BootAsync(ApplicationOptions.Load(argonFixture.PathName),
+        using (var provider = await BootAsync(SettingsStore.Load(argonFixture.PathName),
             new HashingServiceProvider(), new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider()))
         {
             var manager = provider.GetRequiredService<IHashManager>();
@@ -60,7 +60,7 @@ public sealed class HashingSettingsTests
 
         using var bcryptFixture = new Fixture();
         await File.AppendAllTextAsync(bcryptFixture.PathName, "\nHASH_DRIVER=bcrypt\nBCRYPT_ROUNDS=4\n", Token);
-        using (var provider = await BootAsync(ApplicationOptions.Load(bcryptFixture.PathName),
+        using (var provider = await BootAsync(SettingsStore.Load(bcryptFixture.PathName),
             new HashingServiceProvider(), new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider()))
         {
             var manager = provider.GetRequiredService<IHashManager>();
@@ -71,14 +71,14 @@ public sealed class HashingSettingsTests
         using var badUnselectedBcrypt = new Fixture();
         await File.AppendAllTextAsync(badUnselectedBcrypt.PathName, "\nHASH_DRIVER=argon2id\nBCRYPT_ROUNDS=3\n", Token);
         var bcryptError = await Assert.ThrowsAsync<InvalidDataException>(() => BootAsync(
-            ApplicationOptions.Load(badUnselectedBcrypt.PathName),
+            SettingsStore.Load(badUnselectedBcrypt.PathName),
             new HashingServiceProvider(), new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider()));
         Assert.Equal("BCRYPT_ROUNDS", bcryptError.Message);
 
         using var badUnselectedArgon = new Fixture();
         await File.AppendAllTextAsync(badUnselectedArgon.PathName, "\nHASH_DRIVER=bcrypt\nARGON_MEMORY=0\n", Token);
         var argonError = await Assert.ThrowsAsync<InvalidDataException>(() => BootAsync(
-            ApplicationOptions.Load(badUnselectedArgon.PathName),
+            SettingsStore.Load(badUnselectedArgon.PathName),
             new HashingServiceProvider(), new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider()));
         Assert.Equal("ARGON_MEMORY", argonError.Message);
     }
@@ -88,7 +88,7 @@ public sealed class HashingSettingsTests
     {
         using var fixture = new Fixture();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => BootAsync(
-            ApplicationOptions.Load(fixture.PathName),
+            SettingsStore.Load(fixture.PathName),
             new HashingServiceProvider(), new Argon2HashingServiceProvider()));
         Assert.Equal("HASH_DRIVER is required.", error.Message);
     }
@@ -98,11 +98,11 @@ public sealed class HashingSettingsTests
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=bcrypt\nBCRYPT_ROUNDS=12\n", Token);
-        var options = ApplicationOptions.Load(fixture.PathName).Configure(config =>
+        var options = SettingsStore.Load(fixture.PathName).Configure(config =>
         {
-            config.Settings.Change<HashingOptions>((hashing, _) => hashing with { Driver = "argon2id", Verify = false });
-            config.Settings.Change<BcryptOptions>((bcrypt, _) => bcrypt with { Rounds = 4, Limit = 10 });
-            config.Settings.Change<ArgonOptions>((argon, _) => argon with { Memory = 1024, Threads = 1, Time = 1 });
+            config.Change<HashingOptions>((hashing, _) => hashing with { Driver = "argon2id", Verify = false });
+            config.Change<BcryptOptions>((bcrypt, _) => bcrypt with { Rounds = 4, Limit = 10 });
+            config.Change<ArgonOptions>((argon, _) => argon with { Memory = 1024, Threads = 1, Time = 1 });
         });
 
         using var provider = await BootAsync(options,
@@ -142,12 +142,12 @@ public sealed class HashingSettingsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\n" + setting + "\n", Token);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => BootAsync(
-            ApplicationOptions.Load(fixture.PathName),
+            SettingsStore.Load(fixture.PathName),
             new HashingServiceProvider(), new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider()));
         Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
     }
 
-    private static async Task<ServiceProvider> BootAsync(ApplicationOptions options, params IServiceProviderModule[] providers)
+    private static async Task<ServiceProvider> BootAsync(SettingsStore options, params IServiceProviderModule[] providers)
     {
         var services = new ServiceCollection();
         var config = new ConfigurationServiceProvider(options);
