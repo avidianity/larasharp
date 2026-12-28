@@ -13,7 +13,7 @@ internal static class PostgresErrors
     {
         if (error is not PostgresException sql || IsUnsafe(sql.SqlState))
             return null;
-        var prefix = sql.Data[MigrationFailure.FailedMigrationKey] is string file
+        var prefix = sql.Data[Migrations.MigrationRunner.FailedMigrationKey] is string file
             ? $"Migration '{file}' failed: {sql.SqlState}"
             : $"Database command failed: {sql.SqlState}";
         return sql.SqlState == PostgresErrorCodes.InsufficientPrivilege ? prefix : $"{prefix}: {sql.MessageText}";

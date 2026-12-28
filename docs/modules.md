@@ -43,7 +43,9 @@ Create a folder only when it contains code or resources.
 ## Writing a package
 
 Use `Larasharp.Framework.Foundation.Isolation` for asynchronous scope changes.
-Dispose the value returned by `IsolationFlow.Enter(scope)` to restore the previous scope, including after an exception.
+Dispose the value returned by `IsolationFlow.Enter(scope)` in the flow that entered it, in reverse order of entry.
+Use `using` to restore the previous scope even after an exception.
+Background work keeps the scope it captured when it started.
 Use `Larasharp.Framework.Foundation.Drivers.DriverLifecycle` for shared driver initialization and disposal.
 Change settings in `WithConfig` with `settings.Change<T>` before service providers register.
 See [settings of a package](configuration.md#settings-of-a-package) for hosts built by hand.
@@ -84,7 +86,12 @@ Earlier registrations do not fill gaps.
 
 A cache dialect supplies `schema`, `clear`, `adjust`, `forget`, `get`, `prune`, `release`, `replace` and `write`.
 Also embed `lock_adjust`, `lock_forget`, `lock_get`, `lock_prune`, `lock_release`, `lock_replace` and `lock_write` against `cache_locks`.
-The schema creates both tables and clearing cached entries must leave locks intact.
+PostgreSQL migrations create both tables.
+The PostgreSQL `schema` query checks that each table exists and the login can select, insert, update and delete rows.
+SQLite creates missing tables and indexes during the `schema` check.
+Each result row contains one nullable text column.
+A null means success, and a non-null value explains the problem.
+Clearing cached entries must leave locks intact.
 See [migration history queries](database.md#migration-history-queries) for a database driver's own SQL.
 See [the external package test](../tests/PackageAuthor/ExamplePackage.cs) for a working driver.
 

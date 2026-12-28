@@ -5,8 +5,6 @@ namespace Larasharp.Framework.Database;
 /// <summary>Identifies migration failures that commands can safely explain.</summary>
 public static class MigrationFailure
 {
-    /// <summary>Names the exception data entry containing the failed migration.</summary>
-    public const string FailedMigrationKey = "larasharp.migration";
     internal const string SafeMessageKey = "larasharp.migration.safe";
 
     /// <summary>Marks an exception whose message contains no secrets as safe to display.</summary>
@@ -32,7 +30,7 @@ public static class MigrationFailure
         _ when driverReason is not null => driverReason,
         // The server refused, and the driver keeps the reason back because it can name the server or the login. The log has it.
         DbException { SqlState: not null } => null,
-        DbException db when db.Data[FailedMigrationKey] is string file => $"Migration '{file}' failed.",
+        DbException db when db.Data[Migrations.MigrationRunner.FailedMigrationKey] is string file => $"Migration '{file}' failed.",
         _ when IsSafe(error) => error.Message,
         _ => null,
     };
