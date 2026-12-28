@@ -50,9 +50,8 @@ Outside `local` and `testing` environments, `BROADCAST_WEBSOCKET_SECRET` and `BR
 Local and testing environments fall back to development defaults when unset.
 
 > `BROADCAST_WEBSOCKET_KEY` and `BROADCAST_WEBSOCKET_SECRET` do not fall back to `REVERB_*` or `PUSHER_*`.
-> Outside `local` and `testing` environments, set both variables whenever `BROADCAST_CONNECTION=websocket` or `MapBroadcastingWebSockets()` is mapped.
 
-> Inject `BroadcastOptions`, `PusherBroadcastSettings`, or `RedisBroadcastOptions` instead, and customize them with `SettingsStore.Change<T>`.
+> Inject `BroadcastOptions`, `PusherBroadcastSettings`, or `RedisBroadcastOptions` and customize them with `SettingsStore.Change<T>`.
 
 Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever you authorize or broadcast on `private-encrypted-*` channels.
 Larasharp derives a 32-byte per-channel `shared_secret` as `SHA-256(UTF8(channel_name) || raw_master_key)` (never from the app secret), matching the official Pusher server libraries.
