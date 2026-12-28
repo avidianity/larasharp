@@ -83,7 +83,7 @@ public sealed class CacheTests
                 var backend = new DatabaseCache(central.Files);
                 Assert.Null(await backend.ExecuteAsync(new CacheOperation("data:empty", "key", CacheVerb.Get), TestContext.Current.CancellationToken).ConfigureAwait(true));
                 var error = await Assert.ThrowsAsync<InvalidDataException>(() => backend.PruneAsync(TestContext.Current.CancellationToken)).ConfigureAwait(true);
-                Assert.Equal("The table framework.cache_entries is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.", error.Message);
+                Assert.Equal("The table framework.cache_entries is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.", error.Message);
             }
         },
         TestContext.Current.CancellationToken);

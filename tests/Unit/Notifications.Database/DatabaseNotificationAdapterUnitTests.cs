@@ -185,8 +185,8 @@ public sealed class DatabaseNotificationAdapterUnitTests
             Assert.Equal(HealthStatus.Unhealthy, result.Status);
             var description = result.Entries["notifications"].Description!;
             Assert.Contains("notifications is missing", description, StringComparison.Ordinal);
-            Assert.Contains("larasharp migrations:publish", description, StringComparison.Ordinal);
-            Assert.Contains("larasharp migrate", description, StringComparison.Ordinal);
+            Assert.Contains("dotnet run --project app -- migrations:publish", description, StringComparison.Ordinal);
+            Assert.Contains("dotnet run --project app -- migrate", description, StringComparison.Ordinal);
         }
     }
 

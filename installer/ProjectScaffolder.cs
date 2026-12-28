@@ -46,7 +46,7 @@ internal static class ProjectScaffolder
         {
             var relative = resource[Prefix.Length..].Replace('\\', '/');
             if (relative.StartsWith("database/migrations/", StringComparison.Ordinal)
-                && !relative.StartsWith(options.Database == "sqlite" ? "database/migrations/sqlite/" : "database/migrations/pgsql/", StringComparison.Ordinal))
+                && !relative.StartsWith($"database/migrations/{options.DatabaseDriver}/", StringComparison.Ordinal))
                 continue;
             using var stream = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");
@@ -73,7 +73,8 @@ internal static class ProjectScaffolder
     private static async Task WriteProjectFilesAsync(string targetDirectory, string ns, InstallerOptions options)
     {
         var envExample = await File.ReadAllTextAsync(Path.Combine(targetDirectory, ".env.example")).ConfigureAwait(false);
-        await WriteProtectedFileAsync(targetDirectory, ".env", CustomizeEnv(envExample, ns, options, generateKey: true)).ConfigureAwait(false);
+        var env = string.Join('\n', envExample.Split('\n').Select(static line => RewriteSecretLine(line, true) ?? line));
+        await WriteProtectedFileAsync(targetDirectory, ".env", env).ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, $"{ns}.slnx", ProjectTemplates.Solution(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "Directory.Build.props", ProjectTemplates.BuildProps() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "Directory.Packages.props", ProjectTemplates.PackagesProps(options) + "\n").ConfigureAwait(false);
@@ -91,10 +92,6 @@ internal static class ProjectScaffolder
         {
             Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations", "sqlite"));
             await WriteFileAsync(targetDirectory, "database/migrations/sqlite/20260101000000_sqlite_starter.sql", ProjectTemplates.SqliteStarterMigration() + "\n").ConfigureAwait(false);
-        }
-        else
-        {
-            Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations", "pgsql"));
         }
         Directory.CreateDirectory(Path.Combine(targetDirectory, "app", "Console", "Commands"));
         if (!string.IsNullOrWhiteSpace(options.Source))
@@ -178,7 +175,7 @@ internal static class ProjectScaffolder
         if (line == "# REDIS_CONNECTION=localhost:6379")
             return options.Cache == "redis" || options.Queue == "redis"
                 ? "REDIS_CONNECTION=localhost:6379"
-                : "# REDIS_CONNECTION=localhost:6379 (requires Larasharp.Redis)";
+                : "# Requires Larasharp.Redis\n# REDIS_CONNECTION=localhost:6379";
         return null;
     }
 

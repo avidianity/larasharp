@@ -304,7 +304,7 @@ public sealed class PostgresQueueHardeningTests
             {
                 var missing = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
                 Assert.Equal(PostgresErrorCodes.UndefinedTable, Assert.IsType<PostgresException>(missing.InnerException).SqlState);
-                Assert.Contains("larasharp migrate", missing.Message, StringComparison.Ordinal);
+                Assert.Contains("dotnet run --project app -- migrate", missing.Message, StringComparison.Ordinal);
             }
             Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
 

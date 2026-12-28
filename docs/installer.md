@@ -14,6 +14,9 @@ To use database cache and queue, run `larasharp new Shop --database sqlite --cac
 Run `dotnet run --project app -- migrate` inside the new directory before using the queue.
 PostgreSQL uses the same command after you configure database credentials.
 With `--database none`, choose array or Redis cache and sync or Redis queue.
+With `--queue redis` and PostgreSQL or SQLite, the installer includes `Larasharp.Queue.Database` and its migrations.
+Run `dotnet run --project app -- migrate` to create the failed job and batch tables.
+With `--database none`, Redis queues have no database for failed jobs or batches.
 
 ## Commands
 

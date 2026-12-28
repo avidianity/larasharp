@@ -92,7 +92,7 @@ public sealed class CacheStartupTests
         {
             var result = await RunAsync(database, [command]).ConfigureAwait(true);
             Assert.NotEqual(0, result.Exit);
-            Assert.Contains("The table framework.cache_entries is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.",
+            Assert.Contains("The table framework.cache_entries is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.",
                 result.Output + result.Error, StringComparison.Ordinal);
         }, Token);
 

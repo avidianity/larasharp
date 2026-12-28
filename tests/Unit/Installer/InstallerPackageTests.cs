@@ -41,8 +41,11 @@ public sealed class InstallerPackageTests
             expected.Add(cache == "database" ? "Larasharp.Cache.Database" : "Larasharp.Cache.Redis");
         if (queue != "sync")
             expected.Add(queue == "database" ? "Larasharp.Queue.Database" : "Larasharp.Queue.Redis");
+        if (queue == "redis" && provider is not null)
+            expected.Add("Larasharp.Queue.Database");
         if (provider is null)
         {
+            Assert.False(Directory.Exists(Path.Combine(root, "database", "migrations")));
             var config = await File.ReadAllTextAsync(Path.Combine(root, "config", "DatabaseConfig.cs"), TestContext.Current.CancellationToken).ConfigureAwait(false);
             Assert.DoesNotContain("pgsql", config, StringComparison.Ordinal);
         }
@@ -59,6 +62,21 @@ public sealed class InstallerPackageTests
             Assert.DoesNotContain("AZURE_", env, StringComparison.Ordinal);
             Assert.DoesNotContain("OTEL_", env, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void RefusesAnUnmappedDriver()
+    {
+        var error = Assert.Throws<InvalidDataException>(() => ProjectTemplates.AppProject("Shop", new InstallerOptions { Queue = "unknown" }));
+        Assert.Contains("QUEUE_CONNECTION=unknown", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InstallerCompilesTheConfigurationDriverTable()
+    {
+        var assembly = typeof(InstallerOptions).Assembly;
+        Assert.NotNull(assembly.GetType("Larasharp.Framework.Configuration.DriverPackages"));
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), static name => name.Name == "Larasharp.Configuration");
     }
 
     private static IEnumerable<string?> Packages(XDocument document, string element) =>

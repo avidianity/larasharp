@@ -39,7 +39,7 @@ public sealed class DatabaseNotificationServiceProvider : IServiceProviderModule
                     MigrationFolder = settings.MigrationFolder,
                     NextStep = $"Next, run '{migrate}'.",
                     IsRequired = false,
-                    MissingTableMessage = $"The table notifications is missing. Run 'larasharp migrations:publish' and 'larasharp {migrate}'.",
+                    MissingTableMessage = $"The table notifications is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- {migrate}'.",
                 };
             });
         }

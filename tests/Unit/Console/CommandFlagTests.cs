@@ -36,7 +36,7 @@ public sealed class CommandFlagTests : IDisposable
         var (exit, error) = await RunAsync(command);
         Assert.NotEqual(0, exit);
         Assert.Contains("migrations:publish", error, StringComparison.Ordinal);
-        Assert.Contains("larasharp migrate", error, StringComparison.Ordinal);
+        Assert.Contains("dotnet run --project app -- migrate", error, StringComparison.Ordinal);
         Assert.Equal(0, (await RunAsync("migrations:publish")).ExitCode);
         Assert.Equal(0, (await RunAsync("migrate")).ExitCode);
         Assert.Equal(0, (await RunAsync(command)).ExitCode);

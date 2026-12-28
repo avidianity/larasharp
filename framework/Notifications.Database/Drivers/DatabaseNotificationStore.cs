@@ -14,11 +14,11 @@ public sealed class DatabaseNotificationStore : INotificationStore, ISingleServe
 {
     private const string TenantSetupMessage =
         "The table notifications is missing in the tenant database. " +
-        "Set NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations, then run 'larasharp migrations:publish' and 'larasharp tenant:migrate'.";
+        "Set NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations, then run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- tenant:migrate'.";
 
     private const string CentralSetupMessage =
         "The table notifications is missing in the central database, and NOTIFICATIONS_MIGRATION_FOLDER names a folder for tenants. " +
-        "Save inside a tenant, or set NOTIFICATIONS_MIGRATION_FOLDER=database/migrations and run 'larasharp migrations:publish' and 'larasharp migrate'.";
+        "Save inside a tenant, or set NOTIFICATIONS_MIGRATION_FOLDER=database/migrations and run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.";
 
     private readonly PackageSqlFiles files;
     private readonly IDatabaseManager databases;

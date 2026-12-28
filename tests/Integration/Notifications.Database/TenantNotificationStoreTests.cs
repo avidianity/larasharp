@@ -172,7 +172,7 @@ public sealed class TenantNotificationStoreTests
                 var error = await Assert.ThrowsAsync<Larasharp.Framework.Console.CommandFailedException>(() =>
                     services.GetRequiredService<INotificationStore>().ListAsync("user-1", unreadOnly: false, Token)).ConfigureAwait(true);
                 Assert.Contains("NOTIFICATIONS_MIGRATION_FOLDER=database/migrations", error.Message, StringComparison.Ordinal);
-                Assert.Contains("'larasharp migrate'", error.Message, StringComparison.Ordinal);
+                Assert.Contains("'dotnet run --project app -- migrate'", error.Message, StringComparison.Ordinal);
                 Assert.DoesNotContain("tenant:migrate", error.Message, StringComparison.Ordinal);
             }, new NotificationsInFolder(NotificationsInFolder.Tenant)).ConfigureAwait(true);
         });

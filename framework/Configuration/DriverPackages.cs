@@ -1,8 +1,7 @@
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>
-/// Lists the drivers of the first-party packages for the error "needs package".
-/// It is the only place outside the driver packages that holds their names, and no code branches on it.
+/// Maps first-party drivers to packages for the installer and configuration errors.
 /// </summary>
 internal static class DriverPackages
 {

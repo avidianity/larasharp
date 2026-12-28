@@ -28,15 +28,21 @@ internal static class ProjectTemplates
     private static IEnumerable<string> Packages(InstallerOptions options)
     {
         yield return "Larasharp.Bootstrap";
-        yield return "Larasharp.Authentication.Jwt";
-        yield return "Larasharp.Hashing.Bcrypt";
+        yield return Package("AUTH_GUARD", "jwt");
+        yield return Package("HASH_DRIVER", "bcrypt");
         if (options.Database != "none")
-            yield return options.Database == "sqlite" ? "Larasharp.Database.Sqlite" : "Larasharp.Database.Postgres";
+            yield return Package("DB_CONNECTION", options.DatabaseDriver);
         if (options.Cache != "array")
-            yield return options.Cache == "redis" ? "Larasharp.Cache.Redis" : "Larasharp.Cache.Database";
+            yield return Package("CACHE_STORE", options.Cache);
         if (options.Queue != "sync")
-            yield return options.Queue == "redis" ? "Larasharp.Queue.Redis" : "Larasharp.Queue.Database";
+            yield return Package("QUEUE_CONNECTION", options.Queue);
+        if (options.Queue == "redis" && options.Database != "none")
+            yield return Package("QUEUE_CONNECTION", "database");
     }
+
+    private static string Package(string setting, string driver) =>
+        Framework.Configuration.DriverPackages.Find(setting, driver)?.Package
+        ?? throw new InvalidDataException($"No package for {setting}={driver}.");
 
     public static string PackagesProps(InstallerOptions options)
     {

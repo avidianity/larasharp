@@ -5,7 +5,7 @@ namespace Larasharp.Tests.Architecture.Boundaries;
 /// <summary>Finds the names of drivers in text, and knows which package owns each name.</summary>
 internal static partial class DriverNames
 {
-    /// <summary>The table for the error "needs package", which no code branches on. It may name every driver and its setting.</summary>
+    /// <summary>The installer and configuration errors share this table. It may name every driver and its setting.</summary>
     internal const string PackageTable = "framework/Configuration/DriverPackages.cs";
 
     /// <summary>The databases that have SQL files. The folder of the files has this name.</summary>

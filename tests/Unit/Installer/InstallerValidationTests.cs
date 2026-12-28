@@ -190,6 +190,6 @@ public sealed class InstallerValidationTests
         Assert.DoesNotContain("FILESYSTEM_KEY=change-me", redisQueue, StringComparison.Ordinal);
 
         var noRedis = ProjectScaffolder.CustomizeEnv(sample, "Cedar", new InstallerOptions(), generateKey: false);
-        Assert.Contains("# REDIS_CONNECTION=localhost:6379", noRedis, StringComparison.Ordinal);
+        Assert.Contains("# Requires Larasharp.Redis\n# REDIS_CONNECTION=localhost:6379\n", noRedis, StringComparison.Ordinal);
     }
 }

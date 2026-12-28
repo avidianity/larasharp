@@ -80,8 +80,8 @@ public sealed class DatabaseNotificationLifecycleTests
                 Assert.Equal(HealthStatus.Unhealthy, health.Status);
                 var message = health.Entries["notifications"].Description!;
                 Assert.Contains("framework.notifications is missing", message, StringComparison.Ordinal);
-                Assert.Contains("larasharp migrations:publish", message, StringComparison.Ordinal);
-                Assert.Contains("larasharp migrate", message, StringComparison.Ordinal);
+                Assert.Contains("dotnet run --project app -- migrations:publish", message, StringComparison.Ordinal);
+                Assert.Contains("dotnet run --project app -- migrate", message, StringComparison.Ordinal);
 
                 // 2. migrations:publish writes create_notifications_table once; second run writes nothing.
                 var files = provider.GetRequiredService<PackageSqlFiles>();

@@ -81,8 +81,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "MyShop.slnx")));
         Assert.True(File.Exists(Path.Combine(appDir, "app", "MyShop.App.csproj")));
         Assert.True(File.Exists(Path.Combine(appDir, "tests", "MyShop.Tests.csproj")));
-        Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "pgsql", "20260101000000_history.sql")));
-        Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "pgsql", "20260101000001_jobs.sql")));
+        Assert.False(Directory.Exists(Path.Combine(appDir, "database", "migrations")));
         Assert.True(File.Exists(Path.Combine(appDir, "database", "seeders", "DatabaseSeeder.cs")));
         Assert.False(File.Exists(Path.Combine(appDir, "database", "queries", "pgsql", "lock.sql")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "AppConfig.cs")));
@@ -136,6 +135,8 @@ public sealed class InstallerTests : IDisposable
         Assert.Equal(0, await InstallerApp.RunAsync(
             ["new", "mail-sendgrid", "--mail=sendgrid", "--no-install", "-n"],
             TextReader.Null, sgOut, sgErr, root.FullName, interactive: false));
+        Assert.True(File.Exists(Path.Combine(root.FullName, "mail-sendgrid", "database", "migrations", "pgsql", "20260101000000_history.sql")));
+        Assert.True(File.Exists(Path.Combine(root.FullName, "mail-sendgrid", "database", "migrations", "pgsql", "20260101000001_jobs.sql")));
         var loadedSendGrid = SettingsStore.Load(Path.Combine(root.FullName, "mail-sendgrid", ".env"));
         Assert.Equal("sendgrid", loadedSendGrid.Get<MailSettings>().Mailer);
         Assert.NotNull(loadedSendGrid.Get<MailSettings>().SendGridApiKey);

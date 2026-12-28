@@ -1,5 +1,5 @@
 select case
-    when to_regclass(name) is null then name || ' is missing. Run ''larasharp migrations:publish'' and ''larasharp migrate''.'
+    when to_regclass(name) is null then name || ' is missing. Run ''dotnet run --project app -- migrations:publish'' and ''dotnet run --project app -- migrate''.'
     when not (has_table_privilege(name, 'SELECT') and has_table_privilege(name, 'INSERT')
         and has_table_privilege(name, 'UPDATE') and has_table_privilege(name, 'DELETE'))
         then name || ' requires SELECT, INSERT, UPDATE and DELETE permissions.'

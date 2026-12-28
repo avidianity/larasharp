@@ -15,6 +15,8 @@ internal sealed record InstallerOptions
 
     public string Target { get; init; } = string.Empty;
     public string Database { get; init; } = "postgres";
+    public string DatabaseDriver => Database == "postgres" ? "pgsql" : Database;
+
     public string Cache { get; init; } = "array";
     public string Queue { get; init; } = "sync";
     public string Mail { get; init; } = "log";

@@ -29,6 +29,8 @@
     <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
     <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
     <InternalsVisibleTo Include="Larasharp.Tests.Integration" />
+    <Compile Include="../framework/Configuration/DriverPackage.cs" Link="Configuration/DriverPackage.cs" />
+    <Compile Include="../framework/Configuration/DriverPackages.cs" Link="Configuration/DriverPackages.cs" />
     <None Include="../README.md" Pack="true" PackagePath="\" Visible="false" />
     <EmbeddedResource Include="../app/**/*.cs" Exclude="../app/bin/**;../app/obj/**" LogicalName="starter/app/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../bootstrap/**/*.cs" LogicalName="starter/bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />

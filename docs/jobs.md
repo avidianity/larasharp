@@ -5,6 +5,9 @@ The default `sync` runs jobs inline without a separate worker.
 For PostgreSQL or SQLite, configure the database and run `migrate` first.
 For Redis, set `REDIS_CONNECTION`.
 Configure PostgreSQL or SQLite alongside Redis to retain failed jobs and support batches.
+With `--queue redis` and PostgreSQL or SQLite, the installer includes `Larasharp.Queue.Database` and its migrations.
+Run `dotnet run --project app -- migrate` to create the failed job and batch tables.
+With `--database none`, Redis queues have no database for failed jobs or batches.
 Without a failed-job store the host discards failed job records.
 Run a worker in a separate process for each durable connection.
 
@@ -77,11 +80,11 @@ For a standalone queue, build a `QueueManager` from a `QueueSetup` that names co
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
-If the jobs migration is missing, run `larasharp migrations:publish` and then `larasharp migrate`.
+If the jobs migration is missing, run `dotnet run --project app -- migrations:publish` and then `dotnet run --project app -- migrate`.
 Publishing keeps existing migrations with the same name.
 If an older SQLite jobs migration lacks `job_atomics`, copy `database/migrations/sqlite/20260101000001_jobs.sql` from the current starter to a new timestamped migration such as `20270101000000_upgrade_jobs.sql`.
 Keep only the missing table and its index in the new migration and only the matching drop in its rollback.
-Run `larasharp migrate` before starting workers or using `queue:restart`.
+Run `dotnet run --project app -- migrate` before starting workers or using `queue:restart`.
 The SQL and Lua live as embedded files under `framework/Queue.Database/Sql` and `framework/Queue.Redis/Lua`.
 Queue operations use the central write connection and the database clock.
 PostgreSQL keeps the tables in the `framework` schema.
@@ -305,7 +308,7 @@ A notification derives from `Notification`, picks channels in `Via`, and renders
 Override `DispatchFor(recipient, channel, defaults)` on a notification to customize the connection, queue, delay or `AfterCommit` setting per channel.
 `INotifier` (`Notifier`) validates recipient IDs, IANA time zones, channel names and queue connections before queueing one `SendNotificationJob` per channel, supports batch sends across multiple recipients, and provides `SendNowAsync` for immediate inline delivery.
 Install `Larasharp.Notifications.Database` to persist `Notification.Database` deliveries in PostgreSQL or SQLite with read tracking, or register a custom `INotificationStore` (which takes precedence).
-Run `larasharp migrations:publish` and `larasharp migrate` to create the `notifications` table (`framework.notifications` on PostgreSQL).
+Run `dotnet run --project app -- migrations:publish` and `dotnet run --project app -- migrate` to create the `notifications` table (`framework.notifications` on PostgreSQL).
 Set `NOTIFICATIONS_MIGRATION_FOLDER=database/tenant/migrations` in multi-tenant applications so migrations publish to the tenant folder and startup checks do not demand the table in the central database.
 Sending to `Notification.Database` without a registered `INotificationStore` fails with an error naming `INotificationStore` and `Larasharp.Notifications.Database`.
 Repeated saves of the same notification ID (including retried `SendNotificationJob` runs) keep one row, preserve `read_at`, and never modify another recipient's row.

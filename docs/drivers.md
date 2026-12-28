@@ -43,7 +43,7 @@ Only the owner can replace or release an entry by matching its current value.
 Only `data:` scopes support clearing.
 
 Install `Larasharp.Cache.Database` for PostgreSQL or SQLite.
-Run `larasharp migrations:publish` and `larasharp migrate` before selecting the PostgreSQL store.
+Run `dotnet run --project app -- migrations:publish` and `dotnet run --project app -- migrate` before selecting the PostgreSQL store.
 PostgreSQL keeps cached values in the unlogged table `framework.cache_entries` and locks in the logged table `framework.cache_locks`.
 A crash clears cached values and preserves unexpired locks.
 Rolling back the migration retains both tables for older applications.
@@ -68,7 +68,7 @@ The new key layout starts with an empty cache.
 Redis lock keys changed, and PostgreSQL locks moved from `framework.cache_entries` to `framework.cache_locks`.
 Old and new processes can acquire the same lock simultaneously.
 For either store, stop all old web servers, workers and schedulers before starting any new process.
-For PostgreSQL, run `larasharp migrations:publish` and `larasharp migrate` before starting the web server, workers or scheduler.
+For PostgreSQL, run `dotnet run --project app -- migrations:publish` and `dotnet run --project app -- migrate` before starting the web server, workers or scheduler.
 Grant the application login schema usage and SELECT, INSERT, UPDATE and DELETE on both cache tables.
 
 When `REDIS_CONNECTION` is set, inject `StackExchange.Redis.IDatabase` for application keys.

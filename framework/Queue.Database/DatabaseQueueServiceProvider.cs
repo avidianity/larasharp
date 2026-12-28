@@ -25,7 +25,7 @@ public sealed class DatabaseQueueServiceProvider : IServiceProviderModule
             .Select(static files => files with
             {
                 IsRequired = false,
-                MissingTableMessage = "A queue table is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.",
+                MissingTableMessage = "A queue table is missing. Run 'dotnet run --project app -- migrations:publish' and 'dotnet run --project app -- migrate'.",
             }),
     ];
 
