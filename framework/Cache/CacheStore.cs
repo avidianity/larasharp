@@ -36,6 +36,9 @@ public sealed class CacheStore
         this.services = services;
     }
 
+    /// <summary>Checks whether an operation failed because the backing store was unavailable.</summary>
+    public bool IsUnavailable(Exception error) => backend.IsUnavailable(error);
+
     internal long Now => clock().ToUnixTimeMilliseconds();
 
     public CacheStore Scoped(string segment)

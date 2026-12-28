@@ -73,7 +73,8 @@ Unauthenticated requests resolve `GuestActor.Instance`.
 
 ## Token revocation and events
 
-`ITokenRevocationStore` is registered as scoped and defaults to `CacheTokenRevocationStore` when `CacheStore` is registered, storing prefixed `auth:revoked:{tokenId}` keys with the token's remaining TTL (including `Leeway`) across Array, Postgres, or Redis cache backends.
+`ITokenRevocationStore` is registered as scoped and defaults to `CacheTokenRevocationStore` when `CacheStore` is registered, storing prefixed `auth:revoked:{tokenId}` keys with the token's remaining TTL (including `Leeway`) across array, database or Redis cache backends.
+When the cache cannot check or record a revocation, the request fails with HTTP 503 and a one-second `Retry-After` header.
 When no cache store is registered, `AuthenticationServiceProvider` falls back to `NullTokenRevocationStore`.
 
 When `IEventDispatcher` is registered, `AuthManager` dispatches `Authenticated`, `Login`, `Failed`, `Logout`, `TokenRefreshed`, and `TokenRevoked` events.

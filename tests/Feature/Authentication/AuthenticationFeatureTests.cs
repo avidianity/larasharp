@@ -4,7 +4,9 @@ using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Http;
 using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
@@ -18,6 +20,44 @@ public sealed class AuthenticationFeatureTests
 {
     private static readonly Secret SigningSecret = new("0123456789abcdef0123456789abcdef");
     private static CancellationToken Token => TestApi.Cancellation;
+
+    [Theory]
+    [InlineData(true, 503)]
+    [InlineData(false, 500)]
+    public async Task RevocationFailureNeverAuthenticatesTheRequest(bool outage, int status)
+    {
+        await using var app = CreateApp(new RecordingReportSink([]), cache: new FailingCache(outage));
+        app.MapBroadcastingAuth();
+        app.MapBroadcastingWebSockets();
+        var client = await app.StartTestClientAsync(Token);
+        var tokens = await IssueForAsync(app, new AuthUser("alice"));
+        var signed = client.WithBearerToken(tokens.AccessToken);
+        var response = await signed.GetJsonAsync("/v1/authentication-test/me", Token);
+        response.AssertStatus(status);
+        if (outage)
+            response.AssertHeader("Retry-After", "1").AssertJsonPath("code", "service_unavailable");
+        (await signed.PostJsonAsync("/v1/authentication-test/logout", null, Token)).AssertStatus(status);
+        (await signed.PostJsonAsync("/broadcasting/auth", new { channel_name = "private-test", socket_id = "1.2" }, Token)).AssertStatus(status);
+        (await signed.WithHeader("Connection", "Upgrade").WithHeader("Upgrade", "websocket")
+            .WithHeader("Sec-WebSocket-Version", "13").WithHeader("Sec-WebSocket-Key", Convert.ToBase64String(Guid.NewGuid().ToByteArray()))
+            .GetJsonAsync("/app/test", Token)).AssertStatus(status);
+        if (outage)
+        {
+            using var scope = app.Services.CreateScope();
+            var auth = scope.ServiceProvider.GetRequiredService<IAuthManager>();
+            var error = await Assert.ThrowsAsync<Larasharp.Framework.Http.Exceptions.HttpException>(() =>
+                auth.RefreshAsync(tokens.RefreshToken!, "jwt", Token));
+            Assert.Equal(503, error.Status);
+        }
+    }
+
+    private sealed class FailingCache(bool outage) : ICacheDriver
+    {
+        public StoreReach Reach => StoreReach.Process;
+
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            throw (outage ? (Exception)new TimeoutException("private") : new InvalidOperationException("bug"));
+    }
 
     [Fact]
     public async Task EndToEndJwtAuthGateBridgeGuestMultiGuardRevocationAndActingAsWork()
@@ -170,7 +210,7 @@ public sealed class AuthenticationFeatureTests
         return await auth.IssueAsync(user, guardName: "jwt", cancellationToken: Token).ConfigureAwait(false);
     }
 
-    private static WebApplication CreateApp(IExceptionReportSink sink, bool useMiddleware = true, string? middlewareGuard = null) =>
+    private static WebApplication CreateApp(IExceptionReportSink sink, bool useMiddleware = true, string? middlewareGuard = null, ICacheDriver? cache = null) =>
         TestApi.Create(new ApplicationBuilderOptions
         {
             Services = services =>
@@ -178,7 +218,7 @@ public sealed class AuthenticationFeatureTests
                 TestAuth.Configure(services);
                 services.AddSingleton(sink);
                 services.AddSingleton<ArrayCache>();
-                services.AddSingleton(provider => new CacheStore(provider.GetRequiredService<ArrayCache>(), "auth-e2e", () => DateTimeOffset.UtcNow));
+                services.AddSingleton(provider => new CacheStore(cache ?? provider.GetRequiredService<ArrayCache>(), "auth-e2e", () => DateTimeOffset.UtcNow));
                 services.AddSingleton(new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(SigningSecret) });
                 new AuthenticationServiceProvider().Register(services);
                 new JwtAuthenticationServiceProvider().Register(services);

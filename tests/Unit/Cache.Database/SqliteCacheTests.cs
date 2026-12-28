@@ -39,6 +39,19 @@ public sealed class SqliteCacheTests
     }
 
     [Fact]
+    public async Task CacheRecognizesDatabaseRefusalsButNotSqlMistakes()
+    {
+        await WithCacheAsync(null, cache =>
+        {
+            Assert.True(cache.IsUnavailable(new SqliteException("locked", 5)));
+            Assert.True(cache.IsUnavailable(new SqliteException("cannot open", 14)));
+            Assert.False(cache.IsUnavailable(new SqliteException("syntax error", 1)));
+            Assert.False(cache.IsUnavailable(new InvalidOperationException("bug")));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task APartialSchemaKeepsItsDataAndLeavesTheMissingTableAlone()
     {
         using var workspace = new TempWorkspace();

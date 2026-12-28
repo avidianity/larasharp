@@ -110,7 +110,7 @@ public sealed class HttpException : Exception, IHttpException
             Headers = retryAfter is { } delay ? RetryAfter(delay) : new Dictionary<string, string>(),
         };
 
-    internal static HttpException CacheUnavailable(Exception? error = null) =>
+    public static HttpException CacheUnavailable(Exception? error = null) =>
         new(StatusCodes.Status503ServiceUnavailable, ErrorCodes.ServiceUnavailable, innerException: error)
         {
             UserMessage = "The request cache is temporarily unavailable. Try again shortly.",

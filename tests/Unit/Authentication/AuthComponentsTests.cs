@@ -21,6 +21,27 @@ public sealed class AuthComponentsTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task UnreachableRevocationCacheRefusesReadsAndWrites()
+    {
+        var failure = new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.UnableToConnect, StackExchange.Redis.CommandFlags.None, "private", null, StackExchange.Redis.CommandStatus.Unknown);
+        var driver = new RedisCache(() => throw failure);
+        var store = new CacheTokenRevocationStore(new CacheStore(driver, "auth", new Clock().Now));
+        var ttl = TimeSpan.FromMinutes(1);
+        foreach (var operation in new Func<Task>[]
+        {
+            () => store.IsRevokedAsync("token", Token),
+            () => store.TryRevokeAsync("token", ttl, Token),
+            () => store.RevokeAsync("token", ttl, Token),
+        })
+        {
+            var error = await Assert.ThrowsAsync<HttpException>(operation);
+            Assert.Equal(503, error.Status);
+            Assert.Same(failure, error.InnerException);
+            Assert.Equal("The request cache is temporarily unavailable. Try again shortly.", error.UserMessage);
+        }
+    }
+
+    [Fact]
     public void AuthRequestParsesBearerHeadersCookiesQueryAndHttpContext()
     {
         var req = new AuthRequest(

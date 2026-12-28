@@ -1,5 +1,6 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Cache;
+using Larasharp.Framework.Http.Exceptions;
 
 namespace Larasharp.Framework.Authentication;
 
@@ -22,7 +23,11 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         if (lifetime <= TimeSpan.Zero)
             return Task.CompletedTask;
 
-        return cache.PutAsync(KeyPrefix + tokenId, "1", ClampTtl(lifetime));
+        return ExecuteAsync(async () =>
+        {
+            await cache.PutAsync(KeyPrefix + tokenId, "1", ClampTtl(lifetime)).ConfigureAwait(false);
+            return true;
+        });
     }
 
     public Task<bool> TryRevokeAsync(string tokenId, TimeSpan ttl, CancellationToken cancellationToken = default)
@@ -32,14 +37,26 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         if (ttl <= TimeSpan.Zero)
             return Task.FromResult(false);
 
-        return cache.AddAsync(KeyPrefix + tokenId, "1", ClampTtl(ttl));
+        return ExecuteAsync(() => cache.AddAsync(KeyPrefix + tokenId, "1", ClampTtl(ttl)));
     }
 
     public Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
         cancellationToken.ThrowIfCancellationRequested();
-        return cache.HasAsync(KeyPrefix + tokenId);
+        return ExecuteAsync(() => cache.HasAsync(KeyPrefix + tokenId));
+    }
+
+    private async Task<bool> ExecuteAsync(Func<Task<bool>> operation)
+    {
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        catch (Exception error) when (cache.IsUnavailable(error))
+        {
+            throw HttpException.CacheUnavailable(error);
+        }
     }
 
     private static TimeSpan ClampTtl(TimeSpan ttl) =>

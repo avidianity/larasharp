@@ -13,6 +13,10 @@ public sealed class EmbeddedSql
     /// <summary>Is almost 50 days. The timers of .NET and the drivers count milliseconds in 32 bits.</summary>
     internal static readonly TimeSpan LongestLimit = TimeSpan.FromSeconds(uint.MaxValue / 1000);
 
+    /// <summary>Checks whether the driver recognizes a connection failure or a temporary refusal.</summary>
+    public bool IsUnavailable(Exception exception) =>
+        driver.IsTransientFailure(exception) || driver.DescribeConnectionFailure(exception) is not null;
+
     private readonly PackageSql files;
     private readonly IDatabaseDriver driver;
     private readonly Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open;
