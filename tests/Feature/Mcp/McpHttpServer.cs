@@ -34,7 +34,14 @@ internal sealed class McpHttpServer : IAsyncDisposable
 
     public McpLogs Logs { get; }
 
-    public Task<string> ReadLogAsync() => File.ReadAllTextAsync(workspace.PathOf("storage", "logs", "larasharp.log"), Token);
+    public async Task<string> ReadLogAsync()
+    {
+        var path = workspace.PathOf("storage", "logs", "larasharp.log");
+        // The server can still append to the log while the test reads it on Windows.
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(Token);
+    }
 
     public HttpClient Http { get; }
 
