@@ -14,7 +14,7 @@ Create it in your own application once, with the two files below, and commit it.
 Add the central package version in `Directory.Packages.props`, and use the same version as your other Larasharp packages:
 
 ```xml
-<PackageVersion Include="Larasharp.Database.Translation" Version="0.5.0" />
+<PackageVersion Include="Larasharp.Database.Translation" Version="0.5.1" />
 ```
 
 Create `tools/SqlTranslate/SqlTranslate.csproj`:

@@ -353,153 +353,153 @@
       "larasharp.authentication": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authorization": "[0.5.0, )",
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Authorization": "[0.5.1, )",
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.authentication.jwt": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Hashing": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Hashing": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.0, )"
+          "Larasharp.Foundation": "[0.5.1, )"
         }
       },
       "larasharp.bootstrap": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Authorization": "[0.5.0, )",
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Encryption": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Filesystem": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Hashing": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Logging": "[0.5.0, )",
-          "Larasharp.Mail": "[0.5.0, )",
-          "Larasharp.Notifications": "[0.5.0, )",
-          "Larasharp.OpenApi": "[0.5.0, )",
-          "Larasharp.Pagination": "[0.5.0, )",
-          "Larasharp.Process": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Scheduling": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
-          "Larasharp.Validation": "[0.5.0, )"
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Authorization": "[0.5.1, )",
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Encryption": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Filesystem": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Hashing": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Logging": "[0.5.1, )",
+          "Larasharp.Mail": "[0.5.1, )",
+          "Larasharp.Notifications": "[0.5.1, )",
+          "Larasharp.OpenApi": "[0.5.1, )",
+          "Larasharp.Pagination": "[0.5.1, )",
+          "Larasharp.Process": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Scheduling": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
+          "Larasharp.Validation": "[0.5.1, )"
         }
       },
       "larasharp.broadcasting": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.broadcasting.encryption": {
         "type": "Project",
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )",
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.broadcasting.pusher": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Broadcasting.Encryption": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Broadcasting.Encryption": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.broadcasting.redis": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Redis": "[0.5.0, )"
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Redis": "[0.5.1, )"
         }
       },
       "larasharp.cache": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.cache.database": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )"
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )"
         }
       },
       "larasharp.cache.redis": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Redis": "[0.5.0, )"
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Redis": "[0.5.1, )"
         }
       },
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.console": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.0, )"
+          "Larasharp.Foundation": "[0.5.1, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.database": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.database.generators": {
@@ -508,19 +508,19 @@
       "larasharp.database.postgres": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
           "Npgsql": "[11.0.0, )"
         }
       },
       "larasharp.database.sqlite": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )"
         }
       },
@@ -533,40 +533,40 @@
       "larasharp.encryption": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.events": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )"
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )"
         }
       },
       "larasharp.filesystem": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.filesystem.azure": {
         "type": "Project",
         "dependencies": {
           "Azure.Storage.Blobs": "[12.30.2, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Filesystem": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Filesystem": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.foundation.generators": {
@@ -575,61 +575,61 @@
       "larasharp.hashing": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.hashing.argon2": {
         "type": "Project",
         "dependencies": {
           "Isopoh.Cryptography.Argon2": "[2.0.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Hashing": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Hashing": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.hashing.bcrypt": {
         "type": "Project",
         "dependencies": {
           "BCrypt.Net-Next": "[4.2.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Hashing": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Hashing": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "Larasharp.Host": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication.Jwt": "[0.5.0, )",
-          "Larasharp.Bootstrap": "[0.5.0, )",
-          "Larasharp.Broadcasting.Encryption": "[0.5.0, )",
-          "Larasharp.Broadcasting.Pusher": "[0.5.0, )",
-          "Larasharp.Broadcasting.Redis": "[0.5.0, )",
-          "Larasharp.Cache.Database": "[0.5.0, )",
-          "Larasharp.Cache.Redis": "[0.5.0, )",
-          "Larasharp.Database.Postgres": "[0.5.0, )",
-          "Larasharp.Database.Sqlite": "[0.5.0, )",
-          "Larasharp.Filesystem.Azure": "[0.5.0, )",
-          "Larasharp.Hashing.Argon2": "[0.5.0, )",
-          "Larasharp.Hashing.Bcrypt": "[0.5.0, )",
-          "Larasharp.Queue.Database": "[0.5.0, )",
-          "Larasharp.Queue.Redis": "[0.5.0, )",
-          "Larasharp.Redis": "[0.5.0, )",
-          "Larasharp.Telemetry": "[0.5.0, )"
+          "Larasharp.Authentication.Jwt": "[0.5.1, )",
+          "Larasharp.Bootstrap": "[0.5.1, )",
+          "Larasharp.Broadcasting.Encryption": "[0.5.1, )",
+          "Larasharp.Broadcasting.Pusher": "[0.5.1, )",
+          "Larasharp.Broadcasting.Redis": "[0.5.1, )",
+          "Larasharp.Cache.Database": "[0.5.1, )",
+          "Larasharp.Cache.Redis": "[0.5.1, )",
+          "Larasharp.Database.Postgres": "[0.5.1, )",
+          "Larasharp.Database.Sqlite": "[0.5.1, )",
+          "Larasharp.Filesystem.Azure": "[0.5.1, )",
+          "Larasharp.Hashing.Argon2": "[0.5.1, )",
+          "Larasharp.Hashing.Bcrypt": "[0.5.1, )",
+          "Larasharp.Queue.Database": "[0.5.1, )",
+          "Larasharp.Queue.Redis": "[0.5.1, )",
+          "Larasharp.Redis": "[0.5.1, )",
+          "Larasharp.Telemetry": "[0.5.1, )"
         }
       },
       "larasharp.http": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authorization": "[0.5.0, )",
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Encryption": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
+          "Larasharp.Authorization": "[0.5.1, )",
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Encryption": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
           "Toon.Format": "[1.0.0, )"
         }
       },
@@ -639,82 +639,82 @@
       "larasharp.logging": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.mail": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.mcp": {
         "type": "Project",
         "dependencies": {
           "FluentValidation": "[12.2.0, )",
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Authorization": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.OpenApi": "[0.5.0, )",
-          "Larasharp.Validation": "[0.5.0, )",
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Authorization": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.OpenApi": "[0.5.1, )",
+          "Larasharp.Validation": "[0.5.1, )",
           "ModelContextProtocol.AspNetCore": "[2.5.0, )"
         }
       },
       "larasharp.notifications": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Mail": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Mail": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.notifications.database": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Notifications": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Notifications": "[0.5.1, )"
         }
       },
       "larasharp.oauth": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Authentication.Jwt": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Encryption": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Authentication.Jwt": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Encryption": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.openapi": {
         "type": "Project",
         "dependencies": {
           "FluentValidation": "[12.2.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Pagination": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
-          "Larasharp.Validation": "[0.5.0, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Pagination": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
+          "Larasharp.Validation": "[0.5.1, )",
           "Microsoft.AspNetCore.OpenApi": "[11.0.1, )",
           "Microsoft.OpenApi": "[3.11.1, )"
         }
@@ -722,59 +722,59 @@
       "larasharp.pagination": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.process": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.queue": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.queue.database": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )"
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )"
         }
       },
       "larasharp.queue.redis": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Redis": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Redis": "[0.5.1, )",
           "StackExchange.Redis": "[3.6.0, )"
         }
       },
       "larasharp.redis": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
           "StackExchange.Redis": "[3.6.0, )"
         }
       },
       "larasharp.scheduling": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )"
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )"
         }
       },
       "larasharp.support": {
@@ -783,10 +783,10 @@
       "larasharp.telemetry": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Logging": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Logging": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
           "OpenTelemetry": "[1.22.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.22.0, )"
         }
@@ -794,116 +794,116 @@
       "larasharp.tenancy": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Context": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Scheduling": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Context": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Scheduling": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.tenancy.cells": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Authentication.Jwt": "[0.5.0, )",
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Database.Postgres": "[0.5.0, )",
-          "Larasharp.Filesystem": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Scheduling": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
-          "Larasharp.Tenancy": "[0.5.0, )"
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Authentication.Jwt": "[0.5.1, )",
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Database.Postgres": "[0.5.1, )",
+          "Larasharp.Filesystem": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Scheduling": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
+          "Larasharp.Tenancy": "[0.5.1, )"
         }
       },
       "larasharp.tenancy.cells.control": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Console": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Database.Postgres": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Process": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
-          "Larasharp.Tenancy": "[0.5.0, )",
-          "Larasharp.Tenancy.Cells": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Console": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Database.Postgres": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Process": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
+          "Larasharp.Tenancy": "[0.5.1, )",
+          "Larasharp.Tenancy.Cells": "[0.5.1, )",
           "pgsqlparser": "[2.1.0, )"
         }
       },
       "larasharp.tenancy.cells.router": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Filesystem": "[0.5.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )",
-          "Larasharp.Tenancy": "[0.5.0, )",
-          "Larasharp.Tenancy.Cells": "[0.5.0, )",
+          "Larasharp.Configuration": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Filesystem": "[0.5.1, )",
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )",
+          "Larasharp.Tenancy": "[0.5.1, )",
+          "Larasharp.Tenancy.Cells": "[0.5.1, )",
           "Yarp.ReverseProxy": "[2.3.0, )"
         }
       },
       "larasharp.testing": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authentication": "[0.5.0, )",
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Cache": "[0.5.0, )",
-          "Larasharp.Database": "[0.5.0, )",
-          "Larasharp.Encryption": "[0.5.0, )",
-          "Larasharp.Events": "[0.5.0, )",
-          "Larasharp.Filesystem": "[0.5.0, )",
-          "Larasharp.Hashing": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Mail": "[0.5.0, )",
-          "Larasharp.Notifications": "[0.5.0, )",
-          "Larasharp.Process": "[0.5.0, )",
-          "Larasharp.Queue": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Authentication": "[0.5.1, )",
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Cache": "[0.5.1, )",
+          "Larasharp.Database": "[0.5.1, )",
+          "Larasharp.Encryption": "[0.5.1, )",
+          "Larasharp.Events": "[0.5.1, )",
+          "Larasharp.Filesystem": "[0.5.1, )",
+          "Larasharp.Hashing": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Mail": "[0.5.1, )",
+          "Larasharp.Notifications": "[0.5.1, )",
+          "Larasharp.Process": "[0.5.1, )",
+          "Larasharp.Queue": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "larasharp.tests.mcphost": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Bootstrap": "[0.5.0, )",
-          "Larasharp.Mcp": "[0.5.0, )"
+          "Larasharp.Bootstrap": "[0.5.1, )",
+          "Larasharp.Mcp": "[0.5.1, )"
         }
       },
       "larasharp.tests.packageauthor": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Broadcasting": "[0.5.0, )",
-          "Larasharp.Cache.Database": "[0.5.0, )",
-          "Larasharp.Database.Sqlite": "[0.5.0, )",
-          "Larasharp.Notifications": "[0.5.0, )",
-          "Larasharp.Notifications.Database": "[0.5.0, )",
-          "Larasharp.Queue.Database": "[0.5.0, )",
-          "Larasharp.Tenancy": "[0.5.0, )",
-          "Larasharp.Testing": "[0.5.0, )"
+          "Larasharp.Broadcasting": "[0.5.1, )",
+          "Larasharp.Cache.Database": "[0.5.1, )",
+          "Larasharp.Database.Sqlite": "[0.5.1, )",
+          "Larasharp.Notifications": "[0.5.1, )",
+          "Larasharp.Notifications.Database": "[0.5.1, )",
+          "Larasharp.Queue.Database": "[0.5.1, )",
+          "Larasharp.Tenancy": "[0.5.1, )",
+          "Larasharp.Testing": "[0.5.1, )"
         }
       },
       "larasharp.tests.support": {
         "type": "Project",
         "dependencies": {
           "Larasharp.Host": "[1.0.0, )",
-          "Larasharp.Notifications.Database": "[0.5.0, )",
-          "Larasharp.OAuth": "[0.5.0, )",
-          "Larasharp.Tenancy": "[0.5.0, )",
-          "Larasharp.Tenancy.Cells": "[0.5.0, )",
-          "Larasharp.Tenancy.Cells.Control": "[0.5.0, )",
-          "Larasharp.Tenancy.Cells.Router": "[0.5.0, )",
-          "Larasharp.Testing": "[0.5.0, )",
+          "Larasharp.Notifications.Database": "[0.5.1, )",
+          "Larasharp.OAuth": "[0.5.1, )",
+          "Larasharp.Tenancy": "[0.5.1, )",
+          "Larasharp.Tenancy.Cells": "[0.5.1, )",
+          "Larasharp.Tenancy.Cells.Control": "[0.5.1, )",
+          "Larasharp.Tenancy.Cells.Router": "[0.5.1, )",
+          "Larasharp.Testing": "[0.5.1, )",
           "Npgsql": "[11.0.0, )",
           "StackExchange.Redis": "[3.6.0, )",
           "xunit.v3": "[4.0.4, )"
@@ -913,10 +913,10 @@
         "type": "Project",
         "dependencies": {
           "FluentValidation": "[12.2.0, )",
-          "Larasharp.Foundation": "[0.5.0, )",
-          "Larasharp.Http": "[0.5.0, )",
-          "Larasharp.Pagination": "[0.5.0, )",
-          "Larasharp.Support": "[0.5.0, )"
+          "Larasharp.Foundation": "[0.5.1, )",
+          "Larasharp.Http": "[0.5.1, )",
+          "Larasharp.Pagination": "[0.5.1, )",
+          "Larasharp.Support": "[0.5.1, )"
         }
       },
       "Azure.Storage.Blobs": {
