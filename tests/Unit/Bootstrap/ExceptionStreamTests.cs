@@ -19,7 +19,7 @@ public sealed class ExceptionStreamTests : IDisposable
 
     [Theory]
     [InlineData("schedule:run", "Scheduled task broken failed.", "private-task")]
-    [InlineData("queue:work --once", "Queue connection database failed.", "Npgsql.NpgsqlException")]
+    [InlineData("queue:work --once", "The worker for queue connection database failed. The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.", "Npgsql.NpgsqlException")]
     [InlineData("http", null, "System.InvalidOperationException: /v1/failure")]
     public async Task OnlyTheSelectedChannelReceivesTheException(string command, string? message, string detail)
     {

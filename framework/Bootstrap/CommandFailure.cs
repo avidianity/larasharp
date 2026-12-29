@@ -2,7 +2,6 @@ using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 using System.Text;
@@ -47,13 +46,8 @@ internal static class CommandFailure
         return CommandExitCodes.Failure;
     }
 
-    private static string Describe(Exception error, IServiceProvider services)
-    {
-        foreach (var describer in services.GetServices<IFailureDescriber>())
-            if (describer.Describe(error) is { } message)
-                return ConsoleText.SingleLine(message);
-        return RuntimeCommands.Message("failed");
-    }
+    private static string Describe(Exception error, IServiceProvider services) =>
+        ExceptionReporting.Describe(services, error) is { } message ? ConsoleText.SingleLine(message) : RuntimeCommands.Message("failed");
 
     internal static bool IsSafe(Exception error) => error is CommandFailedException || error.Data["larasharp.config.safe"] is true;
 

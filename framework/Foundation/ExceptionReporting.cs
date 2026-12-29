@@ -11,6 +11,10 @@ public static partial class ExceptionReporting
     /// <summary>The default log sink needs a moment after its deadline to say that a report was not delivered.</summary>
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(1);
 
+    /// <summary>Returns the first explanation of an installed package that is safe to show, or null if no package knows the error.</summary>
+    public static string? Describe(IServiceProvider? services, Exception exception) =>
+        services?.GetService<IEnumerable<IFailureDescriber>>()?.Select(describer => describer.Describe(exception)).FirstOrDefault(static reason => reason is not null);
+
     /// <summary>Uses the supplied handler or resolves one from the current scope.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exception reporting failures must not terminate the worker or scheduler loop.")]
     public static async Task ReportSafelyAsync(

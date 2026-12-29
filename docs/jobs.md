@@ -169,7 +169,9 @@ Use `SqlSession.RunAsync` with the driver of the connection to share the transac
 ## Workers
 
 `queue:work` runs the worker loop.
-On a connection failure, the command names the connection on standard error and reports the exception.
+On a failure of the worker itself, the command names the queue connection and the cause on standard error, and reports the exception.
+The cause need not be the queue connection, because the worker also reads the restart signal from the atomic store:
+`The worker for queue connection database failed. Redis does not answer. Check that it runs, and check REDIS_CONNECTION.`
 With `--once`, `--stop-when-empty` or a positive `--max-jobs`, it exits with code 1 even if shutdown starts during a failed reservation.
 An unlimited worker reports the failure and exits with code 0 when asked to stop.
 Otherwise it retries until shutdown or the time limit.

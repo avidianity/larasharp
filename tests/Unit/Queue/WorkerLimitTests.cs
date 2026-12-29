@@ -7,6 +7,7 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
+using StackExchange.Redis;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Queue;
@@ -51,7 +52,23 @@ public sealed class WorkerLimitTests
         Assert.Equal(limited ? WorkerStop.Limit : WorkerStop.Cancelled, await worker.RunAsync(stop.Token).ConfigureAwait(true));
         Assert.Equal(limited, worker.ConnectionFailed);
         Assert.Equal(1, reports);
-        Assert.Equal("Queue connection name FORGED failed.", error.ToString().Trim());
+        Assert.Equal("The worker for queue connection name FORGED failed. The log has the details.", error.ToString().Trim());
+    });
+
+    [Fact]
+    public Task AFailedLockStoreIsNamedAsTheCause() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Register(typeof(IEnumerable<IFailureDescriber>), new IFailureDescriber[] { new Framework.Redis.RedisServiceProvider() });
+        var atomics = new DelegatingAtomicStore(harness.CreateAtomics())
+        {
+            OnGet = _ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "private", null, CommandStatus.Unknown),
+        };
+        using var error = new StringWriter();
+        var options = new WorkerOptions { MaxJobs = 2 };
+        Assert.Equal(1, await Framework.Queue.Commands.JobCommands.WorkAsync(harness.Manager(atomics: atomics), options, error, Harness.Token).ConfigureAwait(true));
+        Assert.Equal(
+            "The worker for queue connection main failed. Redis does not answer. Check that it runs, and check REDIS_CONNECTION.",
+            error.ToString().Trim());
     });
 
     [Theory]

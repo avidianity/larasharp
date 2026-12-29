@@ -208,7 +208,9 @@ public sealed class Worker
         {
             ConnectionFailed = options.StopWhenEmpty || options.MaxJobs > 0;
             var name = Console.ConsoleText.SingleLine(connection.Name);
-            await CommandError.WriteLineAsync($"Queue connection {name} failed.").ConfigureAwait(false);
+            // The lock store or the maintenance check can fail too, so the cause need not be the connection.
+            var cause = ExceptionReporting.Describe(queue.Runtime.Services, exception) ?? "The log has the details.";
+            await CommandError.WriteLineAsync($"The worker for queue connection {name} failed. {Console.ConsoleText.SingleLine(cause)}").ConfigureAwait(false);
         }
         JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
         await ExceptionReporting.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, CancellationToken.None).ConfigureAwait(false);
