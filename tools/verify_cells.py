@@ -28,7 +28,7 @@ ROUTES_LIMIT = 5
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.5.1", help="Package version to pack and test")
+    parser.add_argument("--version", default="0.5.2", help="Package version to pack and test")
     parser.add_argument("--feed", type=Path, help="Use the packages in this directory instead of packing them")
     parser.add_argument("--keep", type=Path, help="Copy the logs, the answers and the journal into this directory")
     return parser.parse_args()

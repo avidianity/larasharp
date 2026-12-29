@@ -5,7 +5,7 @@
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.5.1, )"
+          "Larasharp.Support": "[0.5.2, )"
         }
       },
       "larasharp.support": {
