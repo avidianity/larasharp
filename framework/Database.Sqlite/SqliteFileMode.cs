@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Database;
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 internal static class SqliteFileMode
 {
-    internal static void Apply(string path, UnixFileMode mode, Action<string, UnixFileMode> set)
+    internal static void Apply(string path, UnixFileMode mode, Action<string, UnixFileMode> set, Action<int>? sleep = null)
     {
         try
         {
@@ -19,7 +19,7 @@ internal static class SqliteFileMode
             {
                 if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(1))
                     throw;
-                Thread.Sleep(25);
+                (sleep ?? Thread.Sleep)(25);
             }
         }
     }
