@@ -470,7 +470,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         }
     }
 
-#pragma warning disable CA2100
+#pragma warning disable CA2100 // The SQL comes from the tests.
     private static async Task<string?> ExecuteInsertAsync(
         DbConnection conn,
         IDatabaseDriver driver,

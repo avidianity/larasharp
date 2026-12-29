@@ -50,7 +50,7 @@ public sealed class LocalStorageTests
             Assert.Equal(stream.GetType(), readAsync?.DeclaringType);
             Assert.Equal(stream.GetType(), disposeAsync?.DeclaringType);
             var buffer = new byte[4];
-#pragma warning disable CA1835
+#pragma warning disable CA1835 // The array overload is under test.
             var count = await stream.ReadAsync(buffer, 1, 2, token).ConfigureAwait(true);
 #pragma warning restore CA1835
             Assert.Equal(2, count);
@@ -68,7 +68,7 @@ public sealed class LocalStorageTests
             Assert.True(stream.CanRead);
             Assert.True(stream.CanSeek);
             Assert.False(stream.CanWrite);
-#pragma warning disable CA1835
+#pragma warning disable CA1835 // The array overload is under test.
             await Assert.ThrowsAsync<ArgumentNullException>("buffer", () => stream.ReadAsync(null!, 0, 0, token)).ConfigureAwait(true);
 #pragma warning restore CA1835
             Assert.Throws<ArgumentOutOfRangeException>(() => stream.Position = -1);

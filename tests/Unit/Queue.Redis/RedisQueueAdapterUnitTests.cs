@@ -163,9 +163,7 @@ public sealed class RedisQueueAdapterUnitTests
         Assert.Equal(raw, popped.Raw);
         Assert.Equal(["svc:queues:{high}", "svc:queues:{default}"], stub.MigratedReadyKeys);
 
-#pragma warning disable CS0618
-        stub.ScriptError = new RedisServerException("NOSCRIPT No matching script.");
-#pragma warning restore CS0618
+        stub.ScriptError = new RedisServerException(RedisErrorKind.NoScript, CommandFlags.None, "NOSCRIPT No matching script.");
         await Assert.ThrowsAsync<RedisServerException>(() => driver.PopAsync(["default"], TimeSpan.FromSeconds(60), Token));
     }
 
@@ -192,9 +190,7 @@ public sealed class RedisQueueAdapterUnitTests
         Assert.Equal("framework:20:locks::atomic:tenant:missing-key", stub.LastStringGetKey);
         Assert.Equal("framework:20:locks::atomic:tenant:rate-1", stub.LastReadCountKey);
 
-#pragma warning disable CS0618
-        stub.ScriptError = new RedisServerException("NOSCRIPT Missing lua");
-#pragma warning restore CS0618
+        stub.ScriptError = new RedisServerException(RedisErrorKind.NoScript, CommandFlags.None, "NOSCRIPT Missing lua");
         await Assert.ThrowsAsync<RedisServerException>(() => store.ReadCountAsync("rate-1", Token));
     }
 

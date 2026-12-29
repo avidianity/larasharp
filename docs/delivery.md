@@ -1,6 +1,6 @@
 # Delivery checks
 
-Install Python 3.11 or newer, Git, the pinned .NET SDK, Lefthook 2.2.2, Gitleaks 8.30.1 and codeint 0.14.0.
+Install Python 3.11 or newer, Git, the pinned .NET SDK, Lefthook 2.2.2, Gitleaks 8.30.1 and codeint 0.15.0.
 Install Docker with Linux containers for integration tests or configure [disposable test services](services.md).
 Run `lefthook install` once per clone.
 If the SDK lives outside PATH, set `git config --local larasharp.dotnetRoot /absolute/path/to/dotnet-directory`.

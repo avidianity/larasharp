@@ -68,9 +68,7 @@ public sealed class RedisCacheAdapterUnitTests
         Assert.Equal(20, stub.LastHash.Length);
         Assert.Equal(SHA1.HashData(Encoding.UTF8.GetBytes(stub.LastScript)), stub.LastHash);
 
-#pragma warning disable CS0618
-        stub.ForcedError = new RedisServerException("ERR syntax error");
-#pragma warning restore CS0618
+        stub.ForcedError = new RedisServerException(RedisErrorKind.UnknownError, CommandFlags.None, "ERR syntax error");
         var error = await Assert.ThrowsAsync<RedisServerException>(() =>
             cache.ExecuteAsync(new CacheOperation("data:billing", "k1", CacheVerb.Get, "", TimeSpan.FromMilliseconds(1000)), TestContext.Current.CancellationToken));
         Assert.Equal("ERR syntax error", error.Message);
@@ -192,9 +190,7 @@ public sealed class RedisCacheAdapterUnitTests
                 if (ThrowNoScriptOnce)
                 {
                     ThrowNoScriptOnce = false;
-#pragma warning disable CS0618
-                    return Task.FromException<RedisResult>(new RedisServerException("NOSCRIPT No matching script. Please use EVAL."));
-#pragma warning restore CS0618
+                    return Task.FromException<RedisResult>(new RedisServerException(RedisErrorKind.NoScript, CommandFlags.None, "NOSCRIPT No matching script. Please use EVAL."));
                 }
                 return Task.FromResult(NextResult);
             }

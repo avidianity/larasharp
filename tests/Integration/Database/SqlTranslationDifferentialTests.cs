@@ -201,7 +201,7 @@ public sealed class SqlTranslationDifferentialTests
         return ([], [], null);
     }
 
-#pragma warning disable CA2100
+#pragma warning disable CA2100 // The SQL comes from the tests.
     private static async Task ExecuteRawAsync(DbConnection conn, string sql, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sql))

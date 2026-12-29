@@ -58,7 +58,7 @@ public sealed class CellDroppedDatabaseTests
         await connection.OpenAsync(CellApp.Token).ConfigureAwait(false);
         var transaction = await connection.BeginTransactionAsync(CellApp.Token).ConfigureAwait(false);
         await using var transactionLifetime = transaction.ConfigureAwait(false);
-#pragma warning disable CA2100
+#pragma warning disable CA2100 // The statement is written in this file.
         using var hold = new NpgsqlCommand(statement, connection, transaction);
 #pragma warning restore CA2100
         await hold.ExecuteNonQueryAsync(CellApp.Token).ConfigureAwait(false);

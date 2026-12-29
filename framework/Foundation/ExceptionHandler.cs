@@ -18,7 +18,7 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
     private readonly bool deduplicate;
     private readonly Func<Exception, ExceptionThrottle?>[] throttleSelectors;
     private readonly Dictionary<Type, LogLevel> levels;
-    private readonly Func<IReadOnlyDictionary<string, object?>>[] contextProviders;
+    private readonly ExceptionContextBuilder contexts;
     private readonly (Type SourceType, Func<Exception, Exception> Mapper)[] mappers;
     private readonly (Type ExceptionType, Func<Exception, object, object?> Renderer)[] renderers;
     private readonly Func<object, Exception, bool>[] jsonPredicates;
@@ -42,12 +42,12 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
         deduplicate = configuration.DeduplicateReports;
         throttleSelectors = [.. configuration.ThrottleSelectors];
         levels = new Dictionary<Type, LogLevel>(configuration.LogLevels);
-        contextProviders = [.. configuration.ContextProviders];
         mappers = [.. configuration.Mappers];
         renderers = [.. configuration.Renderers];
         jsonPredicates = [.. configuration.JsonPredicates];
         responseCustomizers = [.. configuration.ResponseCustomizers];
         this.logger = logger ?? NullLogger<ExceptionHandler>.Instance;
+        contexts = new ExceptionContextBuilder([.. configuration.ContextProviders], this.logger);
         this.sinks = sinks is null ? [] : [.. sinks];
         throttleTracker = new ExceptionThrottleTracker(time ?? TimeProvider.System);
     }
@@ -96,7 +96,7 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
         if (await InvokeCallbacksAsync(mapped, cancellationToken).ConfigureAwait(false))
             return;
 
-        var mergedContext = BuildContext(exception, mapped, context);
+        var mergedContext = contexts.Build(exception, mapped, context);
         var level = GetLogLevel(mapped);
         await DispatchDefaultReportAsync(mapped, level, mergedContext, cancellationToken).ConfigureAwait(false);
     }
@@ -128,7 +128,7 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
     {
         ArgumentNullException.ThrowIfNull(exception);
         var mapped = Map(exception);
-        return BuildContext(exception, mapped, extra: null);
+        return contexts.Build(exception, mapped, extra: null);
     }
 
     /// <inheritdoc />
@@ -264,62 +264,6 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
         return false;
     }
 
-    private Dictionary<string, object?> BuildContext(
-        Exception original,
-        Exception mapped,
-        IReadOnlyDictionary<string, object?>? extra)
-    {
-        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var provider in contextProviders)
-            MergeContext(merged, InvokeContextProvider(provider));
-
-        if (original is IHasExceptionContext originalContext)
-            MergeContext(merged, InvokeExceptionContext(originalContext));
-
-        if (!ReferenceEquals(original, mapped) && mapped is IHasExceptionContext mappedContext)
-            MergeContext(merged, InvokeExceptionContext(mappedContext));
-
-        MergeContext(merged, extra);
-        return merged;
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A faulty global context provider must not prevent exception reporting.")]
-    private IReadOnlyDictionary<string, object?>? InvokeContextProvider(Func<IReadOnlyDictionary<string, object?>> provider)
-    {
-        try
-        {
-            return provider();
-        }
-        catch (Exception failure) when (failure is not OutOfMemoryException)
-        {
-            LogCallbackFailure(logger, failure);
-            return null;
-        }
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A faulty exception context implementation must not prevent exception reporting.")]
-    private IReadOnlyDictionary<string, object?>? InvokeExceptionContext(IHasExceptionContext source)
-    {
-        try
-        {
-            return source.Context();
-        }
-        catch (Exception failure) when (failure is not OutOfMemoryException)
-        {
-            LogCallbackFailure(logger, failure);
-            return null;
-        }
-    }
-
-    private static void MergeContext(Dictionary<string, object?> target, IReadOnlyDictionary<string, object?>? source)
-    {
-        if (source is null)
-            return;
-
-        foreach (var (key, value) in source)
-            target[key] = value;
-    }
-
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A faulty report sink must not crash the caller.")]
     private async Task DispatchDefaultReportAsync(
         Exception exception,
@@ -360,5 +304,5 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
     private static partial void LogUnhandledException(ILogger logger, LogLevel level, Exception exception, string exceptionType, string message);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Exception handler callback failed.")]
-    private static partial void LogCallbackFailure(ILogger logger, Exception exception);
+    internal static partial void LogCallbackFailure(ILogger logger, Exception exception);
 }

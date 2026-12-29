@@ -342,9 +342,7 @@ internal sealed class InMemoryRedisHost
             var hex = Convert.ToHexStringLower(sha);
             if (!loadedScripts.TryGetValue(hex, out var cachedScript))
             {
-#pragma warning disable CS0618
-                return Task.FromException<RedisResult>(new RedisServerException("NOSCRIPT No matching script. Please use EVAL."));
-#pragma warning restore CS0618
+                return Task.FromException<RedisResult>(new RedisServerException(RedisErrorKind.NoScript, CommandFlags.None, "NOSCRIPT No matching script. Please use EVAL."));
             }
             return Task.FromResult(OnEvaluate is not null ? OnEvaluate(cachedScript, keys, values) : RedisResult.Create(1));
         }
