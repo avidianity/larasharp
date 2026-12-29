@@ -72,7 +72,8 @@ public sealed record PackageSql(string Package, string Driver, Assembly Assembly
     }
 
     /// <summary>Runs the files on connections that the caller opens.</summary>
-    public EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) => new(this, driver, open);
+    public EmbeddedSql On(IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open) =>
+        new(this, driver, (work, _, cancellationToken) => open(work, cancellationToken));
 
     /// <summary>Checks whether these files target the given driver.</summary>
     public bool Supports(string driver) => DatabaseOptions.NormalizeDriverName(driver) == Driver;

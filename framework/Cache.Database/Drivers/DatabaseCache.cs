@@ -177,8 +177,9 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
         };
 
     // Only the connections of a known store are pooled. The others open the file each time so that a look never creates it.
-    private EmbeddedSql SqlFor(CacheOperation operation) =>
-        ready || CanInsert(operation) ? database.Write : operation.Verb == CacheVerb.Get ? database.Read : database.UpdateExisting;
+    private EmbeddedSql SqlFor(CacheOperation operation) => operation.Verb == CacheVerb.Get
+        ? ready ? database.Direct : database.Read
+        : ready || CanInsert(operation) ? database.Write : database.UpdateExisting;
 
     private Task<CacheEntry?> ExecuteQueryAsync(string query, CacheOperation operation, CancellationToken cancellationToken) =>
         SqlFor(operation).FirstAsync(query,

@@ -90,7 +90,7 @@ Optional SQLite settings:
 - `DB_BUSY_TIMEOUT` - Lock wait timeout in milliseconds (`PRAGMA busy_timeout`, default unset).
   Setting `DB_BUSY_TIMEOUT` delegates lock waiting to SQLite's `busy_timeout` handler and sets `Microsoft.Data.Sqlite` `DefaultTimeout` to 1 second so lock retries do not double the wait, without interrupting ordinary long-running queries.
   When `DB_TIMEOUT` is also set and smaller than `DB_BUSY_TIMEOUT`, the effective `PRAGMA busy_timeout` is capped to `DB_TIMEOUT`.
-  Values below 1000 ms still wait up to about 1 second under contention because `Microsoft.Data.Sqlite` enforces a 1-second minimum finite `CommandTimeout`.
+  Except for the write lock of the cache file, values below 1000 ms still wait up to about 1 second under contention because `Microsoft.Data.Sqlite` enforces a 1-second minimum finite `CommandTimeout`.
 - `DB_JOURNAL_MODE` - SQLite journal mode (`DELETE`, `TRUNCATE`, `PERSIST`, `MEMORY`, `WAL`, `OFF`; defaults to `WAL` for file databases, and skipped for `Mode=ReadOnly` connection strings).
 - `DB_SYNCHRONOUS` - SQLite synchronization mode (`OFF`, `NORMAL`, `FULL`, `EXTRA`).
 - `DB_TIMEOUT` - Default command timeout in seconds.
@@ -131,7 +131,12 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
   Reads treat a missing file or table as an empty cache and report permission errors for inaccessible storage.
   Use `cache:clear` to clear entries while the application runs.
   Stop all processes that use the SQLite cache before deleting its database file together with its `-wal` and `-shm` files.
-  Operations on an existing cache file honor `DB_BUSY_TIMEOUT`.
+  Each process writes to the cache file one operation at a time.
+  When another process holds the write lock, a write waits for it for at most `DB_BUSY_TIMEOUT`, or `DB_TIMEOUT` when that is not set, and `0` does not wait.
+  That limit counts for the start and the end of the write separately.
+  It does not count for the wait behind other writes of the same process, or for opening the file.
+  Every write waits for the disk, so a slow or busy disk slows down rate limits and idempotency claims.
+  `DB_SYNCHRONOUS=NORMAL` avoids most of that wait for the application database and the cache file, but a power failure can then lose the last writes.
 - SQLite supports database queues, failed jobs, batches and locks on one machine.
   Run the jobs migration even for the synchronous queue because the lock store uses `job_atomics`.
   PostgreSQL HTTP stores still require PostgreSQL.

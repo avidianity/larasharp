@@ -153,15 +153,100 @@ public sealed class SqliteCacheTests
         using var workspace = new TempWorkspace();
         await WithCacheAsync(workspace, async cache =>
         {
-            await cache.ExecuteAsync(new("data:test", "key", CacheVerb.Put, "value", TimeSpan.FromMinutes(1)), Token).ConfigureAwait(true);
-            using var holder = new SqliteConnection($"Data Source={workspace.PathOf("app.cache.sqlite")};Pooling=False");
-            await holder.OpenAsync(Token).ConfigureAwait(true);
-            using var transaction = await holder.BeginTransactionAsync(Token).ConfigureAwait(true);
-            var forget = Task.Run(() => cache.ExecuteAsync(new("data:test", "key", CacheVerb.Forget), Token), Token);
-            await Task.Delay(TimeSpan.FromMilliseconds(2500), Token).ConfigureAwait(true);
-            await transaction.RollbackAsync(Token).ConfigureAwait(true);
+            await cache.ExecuteAsync(Put("value"), Token).ConfigureAwait(true);
+            var forget = Task.FromResult<CacheEntry?>(null);
+            await WhileLockedAsync(workspace, async () =>
+            {
+                forget = Task.Run(() => cache.ExecuteAsync(new("data:test", "key", CacheVerb.Forget), Token), Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(2500), Token).ConfigureAwait(true);
+            }).ConfigureAwait(true);
             Assert.NotNull(await forget.ConfigureAwait(true));
         }, 5000);
+    }
+
+    [Fact]
+    public async Task ALockedDatabaseStopsNeitherReadsNorTheEndOfAWait()
+    {
+        using var workspace = new TempWorkspace();
+        await WithCacheAsync(workspace, async cache =>
+        {
+            await cache.ExecuteAsync(Put("first"), Token).ConfigureAwait(true);
+            await WhileLockedAsync(workspace, async () =>
+            {
+                using var leaves = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                var first = Task.Run(() => cache.ExecuteAsync(Put("leaves first"), leaves.Token), Token);
+                var second = Task.Run(() => cache.ExecuteAsync(Put("leaves second"), leaves.Token), Token);
+                Assert.Equal("first", (await cache.ExecuteAsync(new("data:test", "key", CacheVerb.Get), Token).ConfigureAwait(true))?.Value);
+                await Task.Delay(TimeSpan.FromMilliseconds(100), Token).ConfigureAwait(true);
+                await leaves.CancelAsync().ConfigureAwait(true);
+                var soon = TimeSpan.FromSeconds(10);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(soon, Token)).ConfigureAwait(true);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(soon, Token)).ConfigureAwait(true);
+            }).ConfigureAwait(true);
+            Assert.Equal("last", (await cache.ExecuteAsync(Put("last"), Token).ConfigureAwait(true))?.Value);
+        });
+    }
+
+    [Fact]
+    public async Task AWriteFailsAfterTheBusyTimeoutAndTheNextOneWorks()
+    {
+        using var workspace = new TempWorkspace();
+        await WithCacheAsync(workspace, async cache =>
+        {
+            await cache.ExecuteAsync(Put("word"), Token).ConfigureAwait(true);
+            await WhileLockedAsync(workspace, async () =>
+                Assert.True(cache.IsUnavailable(
+                    await Assert.ThrowsAsync<SqliteException>(() => cache.ExecuteAsync(Put("late"), Token)).ConfigureAwait(true)))).ConfigureAwait(true);
+            await Assert.ThrowsAsync<FormatException>(
+                () => cache.ExecuteAsync(new("data:test", "key", CacheVerb.Increment, "1"), Token)).ConfigureAwait(true);
+            Assert.Equal("next", (await cache.ExecuteAsync(Put("next"), Token).ConfigureAwait(true))?.Value);
+        }, 50);
+    }
+
+    /// <summary>
+    /// Another process frees the lock for 100 ms at a time. A writer that sleeps 150 ms between two attempts, as Microsoft.Data.Sqlite does,
+    /// misses that moment each time.
+    /// </summary>
+    [Fact]
+    public async Task AWriteUsesAShortMomentWithoutALock()
+    {
+        const int Rounds = 10;
+        using var workspace = new TempWorkspace();
+        await WithCacheAsync(workspace, async cache =>
+        {
+            await cache.ExecuteAsync(Put("start"), Token).ConfigureAwait(true);
+            var inTime = 0;
+            for (var round = 0; round < Rounds; round++)
+            {
+                var value = $"round {round}";
+                Task? write = null;
+                await WhileLockedAsync(workspace, async () =>
+                {
+                    write = Task.Run(() => cache.ExecuteAsync(Put(value), Token), Token);
+                    await Task.Delay(TimeSpan.FromMilliseconds(20), Token).ConfigureAwait(true);
+                }).ConfigureAwait(true);
+                await Task.Delay(TimeSpan.FromMilliseconds(100), Token).ConfigureAwait(true);
+                await WhileLockedAsync(workspace, async () =>
+                {
+                    if ((await cache.ExecuteAsync(new("data:test", "key", CacheVerb.Get), Token).ConfigureAwait(true))?.Value == value)
+                        inTime++;
+                }).ConfigureAwait(true);
+                await write!.ConfigureAwait(true);
+            }
+            Assert.True(inTime > Rounds / 2, $"Only {inTime} of {Rounds} writes were in time.");
+        });
+    }
+
+    private static CacheOperation Put(string value) => new("data:test", "key", CacheVerb.Put, value, TimeSpan.FromMinutes(1));
+
+    /// <summary>Runs the work while a connection of another process, as it were, has the write lock of the cache file.</summary>
+    private static async Task WhileLockedAsync(TempWorkspace workspace, Func<Task> work)
+    {
+        using var holder = new SqliteConnection($"Data Source={workspace.PathOf("app.cache.sqlite")};Pooling=False");
+        await holder.OpenAsync(Token).ConfigureAwait(true);
+        using var transaction = await holder.BeginTransactionAsync(Token).ConfigureAwait(true);
+        await work().ConfigureAwait(true);
+        await transaction.RollbackAsync(Token).ConfigureAwait(true);
     }
 
     private static async Task WithCacheAsync(TempWorkspace? workspace, Func<DatabaseCache, Task> test, int? busy = null)

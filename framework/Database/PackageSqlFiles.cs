@@ -3,6 +3,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database;
 
@@ -41,7 +42,7 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
     /// <remarks>A database with one writer at a time would wait for the caller itself, so its driver gives a second database for the purpose.</remarks>
     /// <param name="package">The package whose files run.</param>
     /// <param name="purpose">A word for the second database, such as <c>cache</c>.</param>
-    public EmbeddedSql Separate(string package, string purpose) => SeparateAccess(package, purpose).Write;
+    public EmbeddedSql Separate(string package, string purpose) => SeparateAccess(package, purpose).Direct;
 
     /// <summary>Provides non-creating reads for a separate database that initializes on first write.</summary>
     public SeparateSql SeparateAccess(string package, string purpose)
@@ -51,23 +52,25 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
         var files = Find(package, connection.Driver.Name);
         var options = connection.Driver.OutsideTransactions(databases.CentralOptions, purpose);
         var source = options == databases.CentralOptions ? connection.WriteSource : Open(options, purpose).WriteSource;
-        var write = files.On(connection.Driver, async (work, cancellationToken) =>
+        var pooled = files.On(connection.Driver, async (work, cancellationToken) =>
         {
             var opened = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using (opened.ConfigureAwait(false))
                 await work(opened, null).ConfigureAwait(false);
         });
         if (source is not IDeferredDatabase storage)
-            return new SeparateSql(write, write, write, null);
-        return new SeparateSql(write, Existing(true), Existing(false), storage);
-
-        EmbeddedSql Existing(bool readOnly) => files.On(connection.Driver, async (work, cancellationToken) =>
+            return new SeparateSql(pooled, pooled, pooled, pooled, null);
+        var read = files.On(connection.Driver, async (work, cancellationToken) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var opened = storage.OpenExisting(readOnly);
+            var opened = storage.OpenExisting(forReading: true);
             await using (opened.ConfigureAwait(false))
                 await work(opened, null).ConfigureAwait(false);
         });
+        return new SeparateSql(InTurn(source.OpenConnectionAsync), read, pooled, InTurn(_ => ValueTask.FromResult(storage.OpenExisting(forReading: false))), storage);
+
+        EmbeddedSql InTurn(Func<CancellationToken, ValueTask<DbConnection>> open) => new(files, connection.Driver, (work, limit, cancellationToken) =>
+            storage.WriteInTurnAsync(open, opened => work(opened, null), limit, cancellationToken));
     }
 
     /// <summary>Uses the connection that the caller passes, for example the one of a tenant, and joins its transaction.</summary>

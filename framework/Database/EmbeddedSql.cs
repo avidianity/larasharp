@@ -19,13 +19,13 @@ public sealed class EmbeddedSql
 
     private readonly PackageSql files;
     private readonly IDatabaseDriver driver;
-    private readonly Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open;
+    private readonly Func<Func<DbConnection, DbTransaction?, Task>, TimeSpan?, CancellationToken, Task> open;
 
     /// <summary>Initializes a new instance of the <see cref="EmbeddedSql"/> class that decides itself where each statement runs.</summary>
     /// <param name="files">The files of the package for the driver.</param>
     /// <param name="driver">The driver that binds the parameters.</param>
-    /// <param name="open">Gives the work an open connection and its transaction, if it has one.</param>
-    internal EmbeddedSql(PackageSql files, IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, CancellationToken, Task> open)
+    /// <param name="open">Gives the work an open connection and its transaction, if it has one. It also gets the limit of the statement, for its own waits.</param>
+    internal EmbeddedSql(PackageSql files, IDatabaseDriver driver, Func<Func<DbConnection, DbTransaction?, Task>, TimeSpan?, CancellationToken, Task> open)
     {
         this.files = files;
         this.driver = driver;
@@ -34,7 +34,7 @@ public sealed class EmbeddedSql
 
     /// <summary>Initializes a new instance of the <see cref="EmbeddedSql"/> class that uses the write connection.</summary>
     internal EmbeddedSql(PackageSql files, IDatabaseConnection connection)
-        : this(files, connection.Driver, (work, cancellationToken) => connection.WithRawConnectionAsync(
+        : this(files, connection.Driver, (work, _, cancellationToken) => connection.WithRawConnectionAsync(
             async (raw, transaction, _) =>
             {
                 await work(raw, transaction).ConfigureAwait(false);
@@ -82,7 +82,7 @@ public sealed class EmbeddedSql
     }
 
     /// <summary>Returns the same SQL files with another limit for each statement.</summary>
-    /// <remarks>SQLite applies the limit only to lock waits. It does not interrupt a running statement.</remarks>
+    /// <remarks>SQLite applies the limit only to lock waits. It does not interrupt a running statement. The limit does not count for opening the connection.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The limit is not positive or exceeds 4,294,967 seconds (just under 50 days).</exception>
     public EmbeddedSql WithLimit(TimeSpan limit)
     {
@@ -134,7 +134,7 @@ public sealed class EmbeddedSql
                     throw new Larasharp.Framework.Console.CommandFailedException(message, error);
                 }
             }
-        }, cancellationToken).ConfigureAwait(false);
+        }, Limit, cancellationToken).ConfigureAwait(false);
         return result;
     }
 }

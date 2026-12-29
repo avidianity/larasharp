@@ -5,6 +5,7 @@ using Larasharp.Framework.Database.Drivers;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Unit.Events;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -142,6 +143,43 @@ public sealed class PackageSqlFilesTests
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => separate.ExecuteAsync("find", Token));
         Assert.Throws<ObjectDisposedException>(() => files.Separate("Sample.Shop", "shop"));
+    }
+
+    /// <summary>A file of a package may have its own transaction, and a file that only reads does not wait for a writer.</summary>
+    [Fact]
+    public async Task ASecondDatabaseRunsAFileAsItIs() => await WithLockedSecondDatabaseAsync(async files =>
+    {
+        var separate = files.Separate("Sample.Shop", "shop");
+        Assert.Equal([0L], await separate.ListAsync("count", static row => row.GetInt64(0), Token).ConfigureAwait(true));
+    }, static files => files.Separate("Sample.Shop", "shop").ExecuteAsync("add", Token)).ConfigureAwait(true);
+
+    [Fact]
+    public async Task TheLimitOfAStatementCountsForTheWaitForItsTurn() => await WithLockedSecondDatabaseAsync(async files =>
+    {
+        var write = files.SeparateAccess("Sample.Shop", "shop").Write.WithLimit(TimeSpan.FromMilliseconds(200));
+        var added = write.ExecuteAsync("insert", Token);
+        await Assert.ThrowsAsync<SqliteException>(() => added.WaitAsync(TimeSpan.FromSeconds(10), Token)).ConfigureAwait(true);
+    }, static files => files.SeparateAccess("Sample.Shop", "shop").Write.ExecuteAsync("insert", Token)).ConfigureAwait(true);
+
+    private static async Task WithLockedSecondDatabaseAsync(Func<PackageSqlFiles, Task> whileLocked, Func<PackageSqlFiles, Task> afterwards)
+    {
+        using var workspace = new TempWorkspace();
+        var manager = Open(workspace.PathOf("app.sqlite"));
+        await using var managerLifetime = manager.ConfigureAwait(true);
+        var files = new PackageSqlFiles(manager, [new PackageSql("Sample.Shop", "sqlite", new SqlAssembly(
+            ("sqlite.create", "create table shop (id integer)"), ("sqlite.insert", "insert into shop values (1)"),
+            ("sqlite.add", "begin immediate; insert into shop values (1); commit;"), ("sqlite.count", "select count(*) from shop")), SqlAssembly.Prefix)]);
+        await using var filesLifetime = files.ConfigureAwait(true);
+        var separate = files.Separate("Sample.Shop", "shop");
+        await separate.ExecuteAsync("create", Token).ConfigureAwait(true);
+        using (var holder = new SqliteConnection($"Data Source={workspace.PathOf("app.shop.sqlite")};Pooling=False"))
+        {
+            await holder.OpenAsync(Token).ConfigureAwait(true);
+            using var transaction = await holder.BeginTransactionAsync(Token).ConfigureAwait(true);
+            await whileLocked(files).ConfigureAwait(true);
+        }
+        await afterwards(files).ConfigureAwait(true);
+        Assert.Equal([1L], await separate.ListAsync("count", static row => row.GetInt64(0), Token).ConfigureAwait(true));
     }
 
     /// <summary>The processes of one application start together, and none of them ran 'migrate' for the second file.</summary>
