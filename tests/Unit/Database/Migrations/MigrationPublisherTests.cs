@@ -48,20 +48,34 @@ public sealed class MigrationPublisherTests
         Assert.True(Assert.Single(await PublishAsync(workspace.Root).ConfigureAwait(true)).IsNew);
     }
 
-    /// <summary>A reader sees no file or the whole file, and one publisher writes it.</summary>
+    /// <summary>On Windows, the rename that publishes a file keeps it open for deletion for a moment.</summary>
+    [Fact]
+    public void AFileThatIsOpenForDeletionCanBeLoaded()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile($"{Folder}/20260101000000_{Name}.sql", "select 1;");
+        var file = workspace.PathOf(Folder, $"20260101000000_{Name}.sql");
+        using var renamed = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.DeleteOnClose);
+        Assert.Equal("select 1;", MigrationFile.Load(file).UpSql);
+    }
+
+    /// <summary>A command that loads the migrations sees no file or the whole file, and one publisher writes it.</summary>
     [Fact]
     public async Task PublishersAtTheSameTimeWriteOneWholeFile()
     {
+        var expected = OAuthFiles.Read($"migrations.1_{Name}");
+        using var whole = new TempWorkspace();
+        whole.WriteFile($"20260101000000_{Name}.sql", expected);
+        var checksum = MigrationFile.Load(whole.PathOf($"20260101000000_{Name}.sql")).Checksum;
         for (var round = 0; round < 20; round++)
         {
             using var workspace = new TempWorkspace();
             var path = workspace.CreateSubdirectory(Folder);
-            var expected = OAuthFiles.Read($"migrations.1_{Name}");
             using var finished = new CancellationTokenSource();
             var reader = Task.Run(() =>
             {
                 while (!finished.IsCancellationRequested)
-                    Assert.All(Directory.GetFiles(path, "*.sql"), file => Assert.Equal(expected, File.ReadAllText(file)));
+                    Assert.All(Directory.GetFiles(path, "*.sql"), file => Assert.Equal(checksum, MigrationFile.Load(file).Checksum));
             }, Token);
 
             var published = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => PublishAsync(workspace.Root), Token))).ConfigureAwait(true);

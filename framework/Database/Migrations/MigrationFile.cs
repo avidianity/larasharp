@@ -30,11 +30,19 @@ public sealed record MigrationFile(
             !DateTime.TryParseExact(name.AsSpan(0, Stamp.Length), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             throw MigrationFailure.MarkSafe(new InvalidDataException($"Migration file '{name}' must be named {Stamp}_name.sql."));
         ValidateName(name[(Stamp.Length + 1)..^4], name);
-        var raw = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var raw = ReadText(path).ReplaceLineEndings("\n");
         if (string.IsNullOrWhiteSpace(raw))
             throw MigrationFailure.MarkSafe(new ArgumentException($"Migration '{name}' is empty.", nameof(path)));
         var checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
         return Parse(name, checksum, raw);
+    }
+
+    /// <summary>On Windows, a file that another process just renamed stays open for deletion for a moment, and only a reader that shares this can open it.</summary>
+    private static string ReadText(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Loads migration files in execution order.</summary>
