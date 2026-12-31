@@ -35,8 +35,7 @@ public sealed class ExceptionLogSinkTests
         await sink.ReportAsync(error, level, context, token);
         var entry = Assert.Single(recorder.Entries);
         Assert.Equal(severity, entry.Level);
-        Assert.Contains("System.InvalidOperationException", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("private", entry.Json, StringComparison.Ordinal);
+        Assert.Contains("System.InvalidOperationException: private", entry.Json, StringComparison.Ordinal);
         Assert.Contains("import", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("overwritten", entry.Json, StringComparison.Ordinal);
@@ -69,9 +68,12 @@ public sealed class ExceptionLogSinkTests
         var entry = Assert.Single(recorder.Entries);
         Assert.Contains("System.InvalidOperationException", entry.Json, StringComparison.Ordinal);
         Assert.Contains(nameof(ThrowWithSecret), entry.Json, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("super-secret-token-value", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("db-pass-123", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("url-pass-456", entry.Json, StringComparison.Ordinal);
     }
 
     private static void ThrowWithSecret() =>
-        throw new InvalidOperationException("Bearer super-secret-token-value");
+        throw new InvalidOperationException("Bearer super-secret-token-value Password=db-pass-123;https://alice:url-pass-456@db.internal/app");
 }

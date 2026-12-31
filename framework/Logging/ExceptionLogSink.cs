@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Larasharp.Framework.Configuration;
 using Microsoft.Extensions.Options;
 using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Logging;
 
-internal sealed class ExceptionLogSink : IExceptionReportSink, IDisposable
+internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposable
 {
     private const string EventName = "exception.reported";
     private static readonly TimeSpan DeliveryLimit = TimeSpan.FromSeconds(5);
@@ -98,7 +99,18 @@ internal sealed class ExceptionLogSink : IExceptionReportSink, IDisposable
 
     private static string FormatException(Exception exception)
     {
-        var type = exception.GetType().FullName ?? exception.GetType().Name;
-        return string.IsNullOrEmpty(exception.StackTrace) ? type : $"{type}\n{exception.StackTrace}";
+        var text = exception.ToString();
+        text = AuthHeaderSecretPattern().Replace(text, "$1 [REDACTED]");
+        text = UrlCredentialPattern().Replace(text, "$1:[REDACTED]@");
+        return KeyValueSecretPattern().Replace(text, "$1$2[REDACTED]");
     }
+
+    [GeneratedRegex(@"\b(Bearer|Basic)\s+[^\s""',;]+", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthHeaderSecretPattern();
+
+    [GeneratedRegex(@"(?<=://)([^/\s:@]+):([^/\s@]+)@")]
+    private static partial Regex UrlCredentialPattern();
+
+    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)\s*([=:])\s*([^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex KeyValueSecretPattern();
 }
