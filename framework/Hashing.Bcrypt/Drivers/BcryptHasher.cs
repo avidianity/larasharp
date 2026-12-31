@@ -8,10 +8,11 @@ public sealed class BcryptHasher : IHasher
 {
     private const int MinRounds = 4;
     private const int MaxRounds = 31;
+    private const int DefaultLimit = 72;
 
     private readonly int defaultRounds;
     private readonly bool verifyAlgorithm;
-    private readonly int? defaultLimit;
+    private readonly int defaultLimit;
 
     public BcryptHasher(BcryptOptions? options = null)
     {
@@ -20,7 +21,7 @@ public sealed class BcryptHasher : IHasher
         ValidateLimit(resolved.Limit);
         defaultRounds = resolved.Rounds;
         verifyAlgorithm = resolved.Verify ?? true;
-        defaultLimit = resolved.Limit;
+        defaultLimit = resolved.Limit ?? DefaultLimit;
     }
 
     public string Name => "bcrypt";
@@ -32,8 +33,8 @@ public sealed class BcryptHasher : IHasher
         ArgumentNullException.ThrowIfNull(value);
         var limit = options?.Limit ?? defaultLimit;
         ValidateLimit(limit);
-        if (limit is { } maxBytes && Encoding.UTF8.GetByteCount(value) > maxBytes)
-            throw new ArgumentException($"Password exceeds the maximum allowed length of {maxBytes} bytes.", nameof(value));
+        if (Encoding.UTF8.GetByteCount(value) > limit)
+            throw new ArgumentException($"Password exceeds the maximum allowed length of {limit} bytes.", nameof(value));
 
         var rounds = options?.Rounds ?? defaultRounds;
         ValidateRounds(rounds);
@@ -58,7 +59,7 @@ public sealed class BcryptHasher : IHasher
 
         var limit = options?.Limit ?? defaultLimit;
         ValidateLimit(limit);
-        if (limit is { } maxBytes && Encoding.UTF8.GetByteCount(value) > maxBytes)
+        if (Encoding.UTF8.GetByteCount(value) > limit)
             return false;
 
         return BCrypt.Net.BCrypt.Verify(value, hashedValue);

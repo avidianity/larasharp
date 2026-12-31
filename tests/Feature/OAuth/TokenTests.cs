@@ -189,7 +189,7 @@ public sealed class TokenTests
         var tokens = await new OAuthBrowser(app).SignInAsync(client);
         var token = tokens.JsonPath(kind)!;
 
-        (await app.FormAsync("/oauth/revoke", [new("client_id", other), new("token", token)])).AssertBadRequest();
+        (await app.FormAsync("/oauth/revoke", [new("client_id", other), new("token", token)])).AssertOk();
         (await app.OrdersAsync(tokens.JsonPath("access_token"))).AssertOk();
         (await app.FormAsync("/oauth/revoke", [new("client_id", client), new("token", "unknown")])).AssertOk();
         (await app.FormAsync("/oauth/revoke", [new("client_id", client)])).AssertBadRequest();

@@ -198,6 +198,7 @@ public sealed class Encrypter : IEncrypter
             Convert.ToBase64String(tag));
     }
 
+    // Uses the same key for AES-CBC and HMAC-SHA256 to preserve Laravel wire-format compatibility.
     private string EncryptCbc(ReadOnlySpan<byte> plaintext)
     {
         Span<byte> iv = stackalloc byte[spec.IvSize];

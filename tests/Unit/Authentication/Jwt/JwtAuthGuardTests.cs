@@ -121,18 +121,37 @@ public sealed class JwtAuthGuardTests
             statelessGuard.AttemptAsync(new Dictionary<string, string> { ["email"] = "a", ["password"] = "b" }, Token));
 
         var issued = await statelessGuard.IssueAsync(new AuthUser("u-stateless"), null, Token);
-        var refreshed = await statelessGuard.RefreshAsync(issued.RefreshToken!, Token);
+        Assert.Null(await statelessGuard.RefreshAsync(issued.RefreshToken!, Token));
+
+        using var arrayCache = new ArrayCache(clock);
+        var revocations = new CacheTokenRevocationStore(new CacheStore(arrayCache, "jwt-stateless", clock.Now));
+        var userlessGuard = new JwtAuthGuard(tokens, revocations, options, clock);
+        var refreshed = await userlessGuard.RefreshAsync(issued.RefreshToken!, Token);
         Assert.NotNull(refreshed);
 
-        var noHasherGuard = new JwtAuthGuard(tokens, new NullTokenRevocationStore(), options, clock, new InMemoryUserProvider());
+        var now = clock.GetUtcNow().ToUnixTimeSeconds();
+        var noJtiHeader = System.Buffers.Text.Base64Url.EncodeToString("""{"alg":"HS256","typ":"JWT"}"""u8);
+        var noJtiPayload = System.Buffers.Text.Base64Url.EncodeToString(
+            System.Text.Encoding.UTF8.GetBytes($$"""{"sub":"u-stateless","typ":"refresh","iat":{{now}},"nbf":{{now}},"exp":{{now + 3600}}}"""));
+        var noJtiInput = $"{noJtiHeader}.{noJtiPayload}";
+        var noJtiSig = System.Buffers.Text.Base64Url.EncodeToString(
+            System.Security.Cryptography.HMACSHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(TestSecret.Reveal()),
+                System.Text.Encoding.ASCII.GetBytes(noJtiInput)));
+        var noJtiRefresh = $"{noJtiInput}.{noJtiSig}";
+        Assert.True(tokens.TryValidate(noJtiRefresh, out var parsedNoJti, out _, expectedTokenType: "refresh"));
+        Assert.Null(parsedNoJti.TokenId);
+        Assert.Null(await userlessGuard.RefreshAsync(noJtiRefresh, Token));
+
+        var noHasherGuard = new JwtAuthGuard(tokens, revocations, options, clock, new InMemoryUserProvider());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             noHasherGuard.AttemptAsync(new Dictionary<string, string> { ["email"] = "a", ["password"] = "b" }, Token));
 
-        var deletedUserRefresh = await noHasherGuard.RefreshAsync(issued.RefreshToken!, Token);
+        var deletedUserRefresh = await noHasherGuard.RefreshAsync(refreshed.RefreshToken!, Token);
         Assert.Null(deletedUserRefresh);
 
-        var noSubRefresh = tokens.CreateToken(new Dictionary<string, object?>(), tokenType: "refresh");
-        Assert.Null(await statelessGuard.RefreshAsync(noSubRefresh, Token));
+        var noSubRefresh = tokens.CreateToken(new Dictionary<string, object?> { ["jti"] = "jti-no-sub" }, tokenType: "refresh");
+        Assert.Null(await userlessGuard.RefreshAsync(noSubRefresh, Token));
 
         var shortRefreshOptions = new JwtOptions
         {

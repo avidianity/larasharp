@@ -2,7 +2,7 @@ using Larasharp.Framework.Authentication.Contracts;
 
 namespace Larasharp.Framework.Authentication;
 
-/// <summary>Stateless revocation store that never records or rejects revoked token identifiers.</summary>
+/// <summary>Stateless revocation store that cannot record revocations and fails closed on atomic rotation.</summary>
 public sealed class NullTokenRevocationStore : ITokenRevocationStore
 {
     public Task RevokeAsync(string tokenId, TimeSpan lifetime, CancellationToken cancellationToken = default)
@@ -16,7 +16,7 @@ public sealed class NullTokenRevocationStore : ITokenRevocationStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(true);
+        return Task.FromResult(false);
     }
 
     public Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default)

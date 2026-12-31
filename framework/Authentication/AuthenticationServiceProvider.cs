@@ -87,7 +87,18 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         using var scope = services.CreateScope();
         var provider = scope.ServiceProvider;
         if (provider.GetService<IAuthManager>() is { } auth)
-            issues.Check("AUTH_GUARD", auth.Guard());
+        {
+            var guard = auth.Guard();
+            issues.Check("AUTH_GUARD", guard);
+            if (string.Equals(guard.Name, "jwt", StringComparison.OrdinalIgnoreCase)
+                && provider.GetService<ITokenRevocationStore>() is NullTokenRevocationStore)
+            {
+                issues.Add(
+                    "ITokenRevocationStore",
+                    "NullTokenRevocationStore does not record or enforce token revocations.",
+                    "Register CacheServiceProvider or a persistent ITokenRevocationStore when using the jwt guard.");
+            }
+        }
         issues.Check("IAuthUserProvider", provider.GetService<IAuthUserProvider>());
     }
 }

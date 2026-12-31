@@ -1,5 +1,3 @@
-using Larasharp.Framework.OAuth.Exceptions;
-
 namespace Larasharp.Framework.OAuth.Tokens;
 
 /// <summary>Reports whether a token is active and revokes the grant behind a token.</summary>
@@ -22,7 +20,7 @@ internal sealed class TokenInspector(AccessTokenIssuer issuer, GrantStore grants
             ? (grant, stored.ExpiresAt)
             : null;
 
-    /// <summary>Revokes every token that shares the grant of this token. An unknown token is already useless and is ignored.</summary>
+    /// <summary>Revokes every token that shares the grant of this token. Unknown tokens and tokens of other clients are ignored.</summary>
     internal async Task RevokeAsync(string token, string clientId, CancellationToken cancellationToken)
     {
         var grantId = issuer.Read(token, out _)?.GrantId
@@ -30,7 +28,7 @@ internal sealed class TokenInspector(AccessTokenIssuer issuer, GrantStore grants
         if (grantId is null || await grants.FindActiveAsync(grantId, cancellationToken).ConfigureAwait(false) is not { } grant)
             return;
         if (grant.ClientId != clientId)
-            throw OAuthException.InvalidGrant();
+            return;
         await grants.RevokeAsync(grant.Id, cancellationToken).ConfigureAwait(false);
     }
 }

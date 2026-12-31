@@ -35,7 +35,7 @@ internal sealed class TokenGrants(
             if (await grants.TakeCodeAsync(code, client.Id, cancellationToken).ConfigureAwait(false) is not { } stored)
                 return null;
             if (stored.ExpiresAt > time.GetUtcNow() && Pkce.Verify(verifier, stored.Challenge)
-                && (redirectUri is null || redirectUri == stored.RedirectUri))
+                && MatchesRedirectUri(client, stored.RedirectUri, redirectUri))
             {
                 return stored.GrantId;
             }
@@ -44,6 +44,12 @@ internal sealed class TokenGrants(
             return null;
         }, cancellationToken);
     }
+
+    private static bool MatchesRedirectUri(OAuthClient client, string storedRedirectUri, string? suppliedRedirectUri) =>
+        storedRedirectUri.Length > 0
+            ? suppliedRedirectUri == storedRedirectUri
+            : suppliedRedirectUri is null
+                || (client.RedirectUris is [var only] && RedirectUri.Matches(only, suppliedRedirectUri));
 
     private Task<IssuedTokens> RefreshAsync(OAuthClient client, OAuthParameters form, CancellationToken cancellationToken)
     {

@@ -66,4 +66,24 @@ public sealed class ScopedEncrypterTests
         Assert.Equal("secret", plain.DecryptString(scoped.EncryptString("secret")));
         Assert.Equal(cipher, scoped.Cipher);
     }
+
+    [Theory]
+    [InlineData("AES-128-GCM")]
+    [InlineData("AES-256-GCM")]
+    public void DerivingScopedKeysPreservesUnderlyingEncrypterKeys(string cipher)
+    {
+        var key = Encrypter.GenerateKey(cipher);
+        var previous = Encrypter.GenerateKey(cipher);
+        var plain = new Encrypter(key, cipher, [previous]);
+        var isolation = new SettableScope { Current = "tenant-a" };
+        var scoped = new ScopedEncrypter(plain, isolation);
+
+        var first = scoped.EncryptString("value-1");
+        var second = scoped.EncryptString("value-2");
+
+        Assert.Equal("value-1", scoped.DecryptString(first));
+        Assert.Equal("value-2", scoped.DecryptString(second));
+        Assert.Equal(key, plain.Key.ToArray());
+        Assert.Equal(previous, plain.GetAllKeys()[1].ToArray());
+    }
 }

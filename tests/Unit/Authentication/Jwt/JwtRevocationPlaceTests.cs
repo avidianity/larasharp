@@ -72,7 +72,7 @@ public sealed class JwtRevocationPlaceTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(Options);
-        services.AddSingleton<ITokenRevocationStore, NullTokenRevocationStore>();
+        services.AddSingleton<ITokenRevocationStore, MemoryRevocationStore>();
         new JwtAuthenticationServiceProvider().Register(services);
         if (place is not null)
             services.AddSingleton(new JwtRevocationPlace(place));
@@ -90,5 +90,22 @@ public sealed class JwtRevocationPlaceTests
     private static JwtTokenService TokensOf(string? place) => new(Options) { RevocationPlace = place };
 
     private static JwtAuthGuard GuardOf(IJwtTokenService tokens, string? place) =>
-        new(tokens, new NullTokenRevocationStore(), Options) { RevocationPlace = place };
+        new(tokens, new MemoryRevocationStore(), Options) { RevocationPlace = place };
+
+    private sealed class MemoryRevocationStore : ITokenRevocationStore
+    {
+        private readonly HashSet<string> revoked = new(StringComparer.Ordinal);
+
+        public Task RevokeAsync(string tokenId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+        {
+            revoked.Add(tokenId);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> TryRevokeAsync(string tokenId, TimeSpan ttl, CancellationToken cancellationToken = default) =>
+            Task.FromResult(revoked.Add(tokenId));
+
+        public Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(revoked.Contains(tokenId));
+    }
 }

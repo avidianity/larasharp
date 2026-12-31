@@ -82,6 +82,7 @@ Encrypted payloads are Base64-encoded UTF-8 JSON envelopes with four string fiel
 
 For GCM ciphers, `iv` is a 12-byte random nonce, `tag` is the 16-byte authentication tag, and `mac` is empty.
 For CBC ciphers, `iv` is a 16-byte random IV, `mac` is the lowercase hex `HMACSHA256(key, UTF8(iv + value))`, and `tag` is empty.
+CBC ciphers intentionally reuse the encryption key for HMAC-SHA256 to remain wire-compatible with Laravel's encrypter; prefer the default `AES-256-GCM` AEAD cipher for new applications.
 CBC decryption verifies the MAC in constant time using `CryptographicOperations.FixedTimeEquals` before attempting decryption to prevent padding oracle attacks.
 Malformed envelopes, extra or missing fields, wrong lengths, wrong ciphers, and tampered ciphertext, IVs, tags, or MACs all throw `DecryptException`.
 

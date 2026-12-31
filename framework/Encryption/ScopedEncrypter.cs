@@ -1,6 +1,8 @@
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace Larasharp.Framework.Encryption;
 
@@ -15,8 +17,46 @@ internal sealed class ScopedEncrypter(Encrypter encrypter, IIsolationScope isola
             if (isolation.Current is not { } scope)
                 return encrypter;
 
-            var keys = encrypter.GetAllKeys().Select(key => IsolationKey.DeriveKey(key.Span, scope)[..key.Length]).ToArray();
-            return new Encrypter(keys[0], encrypter.Cipher, keys[1..]);
+            var rawKeys = encrypter.GetAllKeys();
+            var derived = new byte[rawKeys.Count][];
+            try
+            {
+                for (var i = 0; i < rawKeys.Count; i++)
+                {
+                    var full = IsolationKey.DeriveKey(rawKeys[i].Span, scope);
+                    if (full.Length == rawKeys[i].Length)
+                    {
+                        derived[i] = full;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            derived[i] = full[..rawKeys[i].Length];
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(full);
+                        }
+                    }
+                }
+
+                return new Encrypter(derived[0], encrypter.Cipher, derived[1..]);
+            }
+            finally
+            {
+                foreach (var key in derived)
+                {
+                    if (key is not null)
+                        CryptographicOperations.ZeroMemory(key);
+                }
+
+                foreach (var raw in rawKeys)
+                {
+                    if (MemoryMarshal.TryGetArray(raw, out var segment) && segment.Array is not null)
+                        CryptographicOperations.ZeroMemory(segment.Array.AsSpan(segment.Offset, segment.Count));
+                }
+            }
         }
     }
 

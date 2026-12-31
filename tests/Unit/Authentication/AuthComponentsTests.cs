@@ -243,7 +243,7 @@ public sealed class AuthComponentsTests
 
         var nullStore = new NullTokenRevocationStore();
         await nullStore.RevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token);
-        Assert.True(await nullStore.TryRevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token));
+        Assert.False(await nullStore.TryRevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token));
         Assert.False(await nullStore.IsRevokedAsync("tok-1", Token));
 
         var clock = new Clock();

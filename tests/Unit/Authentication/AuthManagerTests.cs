@@ -257,6 +257,26 @@ public sealed class AuthManagerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => authProvider.BootAsync(invalidProvider, Token));
     }
 
+    [Fact]
+    public async Task ServerCheckFlagsNullTokenRevocationStoreWhenJwtGuardIsActive()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new AuthOptions(JwtAuthGuard.GuardName));
+        services.AddSingleton(new JwtOptions
+        {
+            SigningKey = JwtSigningKey.FromSymmetric(new Larasharp.Framework.Support.Secret(new string('k', 32))),
+        });
+        new AuthenticationServiceProvider().Register(services);
+        new JwtAuthenticationServiceProvider().Register(services);
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        var issues = new Larasharp.Framework.Foundation.ServerIssues();
+        foreach (var check in provider.GetServices<Larasharp.Framework.Foundation.ServerCheck>())
+            check(provider, issues);
+
+        Assert.Contains(issues.Messages, message => message.Contains("ITokenRevocationStore", StringComparison.Ordinal));
+    }
+
     private static async Task RunWithProviderAsync(
         Action<IServiceCollection> configure,
         Action<IServiceProvider, IServiceProvider> assert)

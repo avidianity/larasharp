@@ -9,8 +9,4 @@ internal sealed record AccessToken(
     IReadOnlyList<string> Audiences,
     IReadOnlyList<string> Scopes,
     DateTimeOffset IssuedAt,
-    DateTimeOffset ExpiresAt)
-{
-    /// <summary>Gets the user behind the token, or null when the client acts for itself.</summary>
-    internal string? UserId => Subject == ClientId ? null : Subject;
-}
+    DateTimeOffset ExpiresAt);

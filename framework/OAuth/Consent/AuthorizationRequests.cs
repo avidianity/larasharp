@@ -18,10 +18,11 @@ internal sealed class AuthorizationRequests(
         var clientId = parameters.Required("client_id");
         var client = await clients.DescribeAsync(clientId, caller, cancellationToken).ConfigureAwait(false)
             ?? throw new OAuthException("invalid_client", "The client is unknown, revoked, or its metadata document is not valid.");
-        var redirectUri = ResolveRedirectUri(client, parameters.Optional("redirect_uri"));
+        var requestedRedirectUri = parameters.Optional("redirect_uri");
+        var redirectUri = ResolveRedirectUri(client, requestedRedirectUri);
         try
         {
-            var request = Validate(client, redirectUri, parameters);
+            var request = Validate(client, requestedRedirectUri ?? string.Empty, parameters);
             var id = await requests.AddAsync(request, browser(), cancellationToken).ConfigureAwait(false);
             return WebAddress.AddQuery(addresses.ConsentUrl.AbsoluteUri, ("request", id));
         }

@@ -60,17 +60,19 @@ public sealed class BcryptHasherTests
         Assert.Throws<ArgumentException>(() => limited.Make(new string('a', 73)));
         Assert.Throws<ArgumentException>(() => limited.Make(new string('\u00e9', 37)));
 
-        var unlimited = new BcryptHasher(FastOptions);
-        var shortHash = unlimited.Make("1234567890");
-        Assert.True(unlimited.Check("1234567890", shortHash, new HashParameters { Limit = 10 }));
-        Assert.False(unlimited.Check("12345678901", shortHash, new HashParameters { Limit = 10 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => unlimited.Check("1234567890", shortHash, new HashParameters { Limit = 0 }));
-        Assert.Throws<ArgumentException>(() => unlimited.Make("12345678901", new HashParameters { Limit = 10 }));
+        var defaultLimited = new BcryptHasher(FastOptions);
+        Assert.Throws<ArgumentException>(() => defaultLimited.Make(new string('a', 73)));
+        Assert.False(defaultLimited.Check(exact72 + "extra", hash));
+        var shortHash = defaultLimited.Make("1234567890");
+        Assert.True(defaultLimited.Check("1234567890", shortHash, new HashParameters { Limit = 10 }));
+        Assert.False(defaultLimited.Check("12345678901", shortHash, new HashParameters { Limit = 10 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => defaultLimited.Check("1234567890", shortHash, new HashParameters { Limit = 0 }));
+        Assert.Throws<ArgumentException>(() => defaultLimited.Make("12345678901", new HashParameters { Limit = 10 }));
 
         var argonHash = new Argon2IdHasher(new ArgonOptions(Memory: 1024, Threads: 1, Time: 1)).Make("secret");
-        Assert.Throws<InvalidOperationException>(() => unlimited.Check("secret", argonHash));
-        Assert.Throws<InvalidOperationException>(() => unlimited.Check("secret", "plain-text"));
-        Assert.False(unlimited.Check("secret", argonHash, new HashParameters { Verify = false }));
+        Assert.Throws<InvalidOperationException>(() => defaultLimited.Check("secret", argonHash));
+        Assert.Throws<InvalidOperationException>(() => defaultLimited.Check("secret", "plain-text"));
+        Assert.False(defaultLimited.Check("secret", argonHash, new HashParameters { Verify = false }));
 
         var nonVerifying = new BcryptHasher(new BcryptOptions(Rounds: 4, Verify: false));
         Assert.False(nonVerifying.Check("secret", argonHash));

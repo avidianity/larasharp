@@ -202,4 +202,31 @@ public sealed class AuthorizationCodeTests
         app.Time.Advance(TimeSpan.FromSeconds(61));
         (await browser.RedeemAsync(client, late)).AssertBadRequest().AssertJsonPath("error", "invalid_grant");
     }
+
+    [Fact]
+    public async Task RedirectUriMustBeIncludedAtTokenWhenSuppliedAtAuthorize()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var lifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var browser = new OAuthBrowser(app);
+
+        var code = await browser.GetCodeAsync(browser.Request(client));
+        var omittedForm = browser.CodeForm(client, code);
+        omittedForm.Remove("redirect_uri");
+        (await app.TokenAsync(omittedForm)).AssertBadRequest().AssertJsonPath("error", "invalid_grant");
+        (await browser.RedeemAsync(client, code)).AssertBadRequest().AssertJsonPath("error", "invalid_grant");
+
+        var omittedAuthRequest = browser.Request(client);
+        omittedAuthRequest["redirect_uri"] = null;
+        var omittedCode = await browser.GetCodeAsync(omittedAuthRequest);
+        var omittedTokenForm = browser.CodeForm(client, omittedCode);
+        omittedTokenForm.Remove("redirect_uri");
+        (await app.TokenAsync(omittedTokenForm)).AssertOk();
+
+        var wrongRedirectCode = await browser.GetCodeAsync(omittedAuthRequest);
+        var wrongRedirectForm = browser.CodeForm(client, wrongRedirectCode);
+        wrongRedirectForm["redirect_uri"] = "https://client.example.com/other";
+        (await app.TokenAsync(wrongRedirectForm)).AssertBadRequest().AssertJsonPath("error", "invalid_grant");
+    }
 }

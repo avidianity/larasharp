@@ -167,4 +167,19 @@ public sealed class ResourceProtectionTests
         (await app.OrdersAsync(tokens.JsonPath("access_token"))).AssertUnauthorized();
         (await app.RefreshAsync(client, tokens.JsonPath("refresh_token")!)).AssertUnauthorized().AssertJsonPath("error", "invalid_client");
     }
+
+    [Fact]
+    public async Task UserWhoseIdMatchesClientIdStillAuthenticatesAsThatUser()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var lifetime = app.ConfigureAwait(true);
+        var browser = new OAuthBrowser(app);
+        var clientId = await app.CreatePublicClientAsync();
+        var token = (await browser.RedeemAsync(clientId, await browser.GetCodeAsync(browser.Request(clientId), user: clientId)))
+            .AssertOk().JsonPath("access_token");
+
+        (await app.OrdersAsync(token)).AssertOk()
+            .AssertJsonPath("user", clientId)
+            .AssertJsonPath("client", clientId);
+    }
 }

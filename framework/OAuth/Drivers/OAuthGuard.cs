@@ -31,7 +31,7 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
         var grant = await services.GetRequiredService<GrantStore>().FindActiveAsync(token.GrantId, cancellationToken).ConfigureAwait(false);
         return grant is null
             ? AuthResult.Failed(GuardName, "token_revoked")
-            : AuthResult.Succeeded(GuardName, CreatePrincipal(token, resource), tokenId: token.Id);
+            : AuthResult.Succeeded(GuardName, CreatePrincipal(token, grant.UserId, resource), tokenId: token.Id);
     }
 
     /// <inheritdoc />
@@ -57,7 +57,7 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
         new("The oauth guard only accepts tokens. Clients get, refresh, and revoke them at the OAuth endpoints.");
 
     /// <summary>Leaves out the user identifier for a client that acts for itself, so it is never mistaken for a user.</summary>
-    private static ClaimsPrincipal CreatePrincipal(AccessToken token, OAuthResource resource)
+    private static ClaimsPrincipal CreatePrincipal(AccessToken token, string? userId, OAuthResource resource)
     {
         List<Claim> claims =
         [
@@ -66,7 +66,7 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
             new("aud", resource.Identifier),
             .. token.Scopes.Select(scope => new Claim("scope", scope)),
         ];
-        if (token.UserId is { } userId)
+        if (userId is not null)
             claims.AddRange([new Claim(ClaimTypes.NameIdentifier, userId), new Claim("sub", userId)]);
         return new ClaimsPrincipal(new ClaimsIdentity(claims, GuardName));
     }

@@ -44,7 +44,7 @@ ARGON_TIME=4
 ```
 
 `BCRYPT_ROUNDS` accepts values from `4` through `31` (default `12`).
-`BCRYPT_LIMIT` is optional and rejects passwords whose UTF-8 byte length exceeds the configured limit.
+`BCRYPT_LIMIT` defaults to `72` (matching bcrypt's 72-byte input limit) and rejects passwords whose UTF-8 byte length exceeds the configured limit.
 `HASH_VERIFY` defaults to `true` and causes `Check` to reject hashes produced by a different algorithm with `InvalidOperationException`.
 `ARGON_MEMORY` configures memory in KiB (default `65536`, equal to 64 MiB), `ARGON_TIME` sets iteration count (default `4`), and `ARGON_THREADS` sets parallelism lanes (default `1`).
 The highest accepted values are `2097152` (2 GiB) for memory, `100` for iterations, and `64` for lanes; the Argon2 drivers do not recognize a stored hash with a higher cost, and never run it.

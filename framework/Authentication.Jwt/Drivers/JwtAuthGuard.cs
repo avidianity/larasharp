@@ -159,18 +159,15 @@ public sealed partial class JwtAuthGuard : IAuthGuard
         if (!tokens.TryValidate(refreshToken, out var parsed, out _, expectedTokenType: "refresh"))
             return null;
 
-        if (!BelongsHere(parsed) || string.IsNullOrWhiteSpace(parsed.Subject))
+        if (!BelongsHere(parsed) || string.IsNullOrWhiteSpace(parsed.Subject) || string.IsNullOrWhiteSpace(parsed.TokenId))
             return null;
 
-        if (!string.IsNullOrWhiteSpace(parsed.TokenId))
-        {
-            var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.RefreshTokenTtl);
-            if (remaining <= TimeSpan.Zero)
-                return null;
+        var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.RefreshTokenTtl);
+        if (remaining <= TimeSpan.Zero)
+            return null;
 
-            if (!await revocations.TryRevokeAsync(parsed.TokenId, remaining, cancellationToken).ConfigureAwait(false))
-                return null;
-        }
+        if (!await revocations.TryRevokeAsync(parsed.TokenId, remaining, cancellationToken).ConfigureAwait(false))
+            return null;
 
         IAuthenticatable? user;
         if (users is not null)

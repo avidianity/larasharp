@@ -15,10 +15,11 @@ internal sealed class Approvals(
             ?? throw OAuthException.RequestNotFound();
         var client = await clients.FindAsync(request.ClientId, cancellationToken).ConfigureAwait(false)
             ?? throw OAuthException.RequestNotFound();
+        var resolved = request with { RedirectUri = ResolveRedirectUri(request, client) };
         return new OpenedRequest(
-            request,
+            resolved,
             client.IsSelfRegistered,
-            await RequiresConsentAsync(client, request, userId, cancellationToken).ConfigureAwait(false),
+            await RequiresConsentAsync(client, resolved, userId, cancellationToken).ConfigureAwait(false),
             BrowserBinding.ApprovalToken(browser, id, userId));
     }
 
@@ -27,22 +28,31 @@ internal sealed class Approvals(
         sql.TransactionAsync(async () =>
         {
             var request = await TakeAsync(id, browser, userId, cancellationToken).ConfigureAwait(false);
-            _ = await clients.FindAsync(request.ClientId, cancellationToken).ConfigureAwait(false) ?? throw OAuthException.RequestNotFound();
+            var client = await clients.FindAsync(request.ClientId, cancellationToken).ConfigureAwait(false) ?? throw OAuthException.RequestNotFound();
+            var redirectUri = ResolveRedirectUri(request, client);
             await consents.RememberAsync(userId, request, cancellationToken).ConfigureAwait(false);
             var grant = await grants.CreateAsync(
                 request.ClientId, userId, request.Scopes, request.Resource, request.IsRefreshable, options.CodeLifetime,
                 cancellationToken).ConfigureAwait(false);
             var code = await grants.AddCodeAsync(
                 grant.Id, request.RedirectUri, request.Challenge, options.CodeLifetime, cancellationToken).ConfigureAwait(false);
-            return WebAddress.AddQuery(request.RedirectUri, ("code", code), ("state", request.State), ("iss", addresses.Issuer));
+            return WebAddress.AddQuery(redirectUri, ("code", code), ("state", request.State), ("iss", addresses.Issuer));
         }, cancellationToken);
 
     internal async Task<string> DenyAsync(string id, string browser, string userId, CancellationToken cancellationToken)
     {
         var request = await TakeAsync(id, browser, userId, cancellationToken).ConfigureAwait(false);
-        return WebAddress.AddQuery(request.RedirectUri,
+        var redirectUri = request.RedirectUri.Length > 0
+            ? request.RedirectUri
+            : ResolveRedirectUri(request, await clients.FindAsync(request.ClientId, cancellationToken).ConfigureAwait(false) ?? throw OAuthException.RequestNotFound());
+        return WebAddress.AddQuery(redirectUri,
             ("error", "access_denied"), ("error_description", "The user denied the request."), ("state", request.State), ("iss", addresses.Issuer));
     }
+
+    private static string ResolveRedirectUri(PendingRequest request, OAuthClient client) =>
+        request.RedirectUri.Length > 0
+            ? request.RedirectUri
+            : client.RedirectUris is [var only] ? only : throw OAuthException.RequestNotFound();
 
     private async Task<PendingRequest> TakeAsync(string id, string browser, string userId, CancellationToken cancellationToken) =>
         await requests.TakeAsync(id, browser, userId, cancellationToken).ConfigureAwait(false) ?? throw OAuthException.RequestNotFound();
