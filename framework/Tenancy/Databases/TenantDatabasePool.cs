@@ -35,7 +35,9 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
     }
 
     /// <summary>Keeps the pool of a tenant open until the lease is disposed.</summary>
-    internal TenantDatabaseLease Lease(Tenant tenant)
+    internal TenantDatabaseLease Lease(Tenant tenant) => Lease(tenant, static connection => connection.CreateScope());
+
+    internal TenantDatabaseLease Lease(Tenant tenant, Func<DatabaseConnection, DatabaseConnection> createScope)
     {
         lock (gate)
         {
@@ -43,8 +45,9 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
             var key = (tenant.Id, tenant.DatabaseName);
             if (!open.TryGetValue(key, out var database))
                 open[key] = database = new PooledDatabase(tenant.Id, tenant.DatabaseName, connections.Open(tenant));
+            var scope = createScope(database.Connection);
             database.Leases++;
-            return new TenantDatabaseLease(database.Connection.CreateScope(), () => Release(database));
+            return new TenantDatabaseLease(scope, () => Release(database));
         }
     }
 

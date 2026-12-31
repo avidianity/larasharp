@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Queue.Failures;
 /// <summary>Stores failed jobs in the central <c>failed_jobs</c> table.</summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The store uses the central one.</param>
-public sealed class DatabaseFailedJobStore(PackageSqlFiles files, IDatabaseManager databases) : IFailedJobStore
+public sealed class DatabaseFailedJobStore(PackageSqlFiles files, IDatabaseManager databases) : IConditionalFailedJobStore
 {
     private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
@@ -23,6 +23,13 @@ public sealed class DatabaseFailedJobStore(PackageSqlFiles files, IDatabaseManag
     {
         ArgumentNullException.ThrowIfNull(job);
         return sql.ExecuteAsync("failed_insert", cancellationToken, Values(job));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryLogAsync(FailedJob job, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return await sql.ExecuteAsync("failed_insert_if_absent", cancellationToken, Values(job)).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />

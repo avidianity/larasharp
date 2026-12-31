@@ -92,7 +92,13 @@ internal sealed class ExceptionLogSink : IExceptionReportSink, IDisposable
         foreach (var (key, value) in context)
             if (!string.IsNullOrWhiteSpace(key) && value is not null)
                 fields[key] = value;
-        fields["exception"] = exception.ToString();
+        fields["exception"] = FormatException(exception);
         await log.WriteAsync(severity, EventName, exception, fields, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string FormatException(Exception exception)
+    {
+        var type = exception.GetType().FullName ?? exception.GetType().Name;
+        return string.IsNullOrEmpty(exception.StackTrace) ? type : $"{type}\n{exception.StackTrace}";
     }
 }

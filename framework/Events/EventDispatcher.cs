@@ -12,9 +12,11 @@ public sealed class EventDispatcher : IEventDispatcher
 {
     private readonly EventDeferralScope deferral = new();
     private readonly RuntimeListeners runtimeListeners;
+    private readonly RuntimeListeners subscriberListeners = new();
     private readonly QueueManager queue;
     private readonly IEventDispatchInterceptor[] interceptors;
     private readonly DispatchScope? scope;
+    private bool attachingSubscribers;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventDispatcher"/> class from the registry's listeners and DI subscribers.
@@ -45,8 +47,21 @@ public sealed class EventDispatcher : IEventDispatcher
         this.runtimeListeners = runtimeListeners;
         scope = queue.Jobs.Services?.GetService(typeof(DispatchScope)) as DispatchScope;
         if (queue.Jobs.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
-            runtimeListeners.AttachSubscribers(subscribers, this);
+        {
+            attachingSubscribers = true;
+            try
+            {
+                foreach (var subscriber in subscribers)
+                    subscriber.Subscribe(this);
+            }
+            finally
+            {
+                attachingSubscribers = false;
+            }
+        }
     }
+
+    private RuntimeListeners TargetListeners => attachingSubscribers ? subscriberListeners : runtimeListeners;
 
     private static IEnumerable<IEventDispatchInterceptor> ResolveInterceptors(QueueManager queue)
     {
@@ -72,7 +87,7 @@ public sealed class EventDispatcher : IEventDispatcher
     public EventDispatcher Listen<TEvent>(Func<TEvent, CancellationToken, Task> handler)
         where TEvent : class
     {
-        runtimeListeners.AddTyped(handler);
+        TargetListeners.AddTyped(handler);
         return this;
     }
 
@@ -87,7 +102,7 @@ public sealed class EventDispatcher : IEventDispatcher
     /// <summary>Registers a wildcard listener matching event short or full type names using <c>*</c>.</summary>
     public EventDispatcher Listen(string pattern, Func<string, object, CancellationToken, Task> handler)
     {
-        runtimeListeners.AddWildcard(pattern, handler);
+        TargetListeners.AddWildcard(pattern, handler);
         return this;
     }
 
@@ -107,6 +122,7 @@ public sealed class EventDispatcher : IEventDispatcher
     public EventDispatcher Forget(Type eventType)
     {
         runtimeListeners.RemoveTyped(eventType);
+        subscriberListeners.RemoveTyped(eventType);
         return this;
     }
 
@@ -114,6 +130,7 @@ public sealed class EventDispatcher : IEventDispatcher
     public EventDispatcher ForgetWildcards()
     {
         runtimeListeners.ClearWildcards();
+        subscriberListeners.ClearWildcards();
         return this;
     }
 
@@ -125,7 +142,7 @@ public sealed class EventDispatcher : IEventDispatcher
     public bool HasListeners(Type eventType)
     {
         ArgumentNullException.ThrowIfNull(eventType);
-        return Catalog.Match(eventType).Length > 0 || runtimeListeners.HasMatch(eventType);
+        return Catalog.Match(eventType).Length > 0 || runtimeListeners.HasMatch(eventType) || subscriberListeners.HasMatch(eventType);
     }
 
     /// <inheritdoc />
@@ -170,7 +187,7 @@ public sealed class EventDispatcher : IEventDispatcher
     private async Task DeliverAllAsync(ListenerEntry[] entries, Type concrete, object value, CancellationToken cancellationToken)
     {
         var eventName = concrete.Name;
-        var listenerCount = entries.Length + runtimeListeners.CountMatches(concrete);
+        var listenerCount = entries.Length + runtimeListeners.CountMatches(concrete) + subscriberListeners.CountMatches(concrete);
         using var activity = EventTelemetry.StartDispatch(eventName, listenerCount);
         try
         {
@@ -188,6 +205,9 @@ public sealed class EventDispatcher : IEventDispatcher
                 cancellationToken.ThrowIfCancellationRequested();
                 await DeliverAsync(entry, value, cancellationToken).ConfigureAwait(false);
             }
+            if (value is IStoppableEvent { IsPropagationStopped: true })
+                return;
+            await subscriberListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);
             if (value is IStoppableEvent { IsPropagationStopped: true })
                 return;
             await runtimeListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);

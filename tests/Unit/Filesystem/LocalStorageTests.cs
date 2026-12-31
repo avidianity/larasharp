@@ -227,6 +227,18 @@ public sealed class LocalStorageTests
                 Assert.Equal(Visibility.Private, privResult.Value.Visibility);
 
             Assert.Null(await storage.GetWithVisibilityAsync("missing", token));
+
+            // Deleting a file while a reader holds it open succeeds and the reader can still read its payload.
+            using var openPayload = new MemoryStream([42, 43]);
+            await storage.PutAsync("open-delete", openPayload, Visibility.Private, token);
+            var openStream = await storage.GetAsync("open-delete", publicOnly: false, token);
+            Assert.NotNull(openStream);
+            await using (openStream.ConfigureAwait(true))
+            {
+                Assert.True(await storage.DeleteAsync("open-delete", token));
+                Assert.False(await storage.ExistsAsync("open-delete", token));
+                Assert.Equal(42, openStream.ReadByte());
+            }
         }
         finally
         {

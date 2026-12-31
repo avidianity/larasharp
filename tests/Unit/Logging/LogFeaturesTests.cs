@@ -286,4 +286,60 @@ public sealed class LogFeaturesTests
             await cts.CancelAsync().ConfigureAwait(false);
         }
     }
+
+    [Fact]
+    public async Task SharedPathLocksCoordinateLogFilesAndSinglePathDriverAndTolerateCleanFailures()
+    {
+        using var fixture = new Fixture();
+        using var files = new LogFiles(fixture.Root, fixture.Clock, singleFile: true);
+        var path = Path.Combine(fixture.Root, "larasharp.log");
+        var log = fixture.CreateLog();
+        var single = log.BuildSingle(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? path.ToUpperInvariant() : path, Severity.Debug);
+
+        await Task.WhenAll(Enumerable.Range(0, 12).Select(i =>
+            i % 2 == 0
+                ? files.AppendAsync(daily: false, fixture.Clock.Today(), 14, $"{{\"n\":{i}}}", Token)
+                : single.InfoAsync($"single.{i}", Token)));
+
+        var lines = await File.ReadAllLinesAsync(path, Token);
+        Assert.Equal(12, lines.Length);
+        Assert.Equal(0, SinglePathLogDriver.ActiveLockCount);
+
+        var dailyDir = Path.Combine(fixture.Root, "clean-resilient");
+        Directory.CreateDirectory(dailyDir);
+        var stale = Path.Combine(dailyDir, "larasharp-2031-01-01.log");
+        await File.WriteAllTextAsync(stale, "old\n", Token);
+        LogFiles.CleanDirectory(dailyDir, new DateOnly(2031, 2, 1), 7);
+        Assert.False(File.Exists(stale));
+    }
+
+    [Fact]
+    public async Task PailAsyncTruncatesOversizedLinesAndContinuesToNextLine()
+    {
+        using var fixture = new Fixture();
+        using var files = new LogFiles(fixture.Root, fixture.Clock, singleFile: true);
+        var path = Path.Combine(fixture.Root, "larasharp.log");
+        var oversized = new string('x', LogFiles.MaxLineBytes + 2048);
+        await File.WriteAllTextAsync(path, oversized + "\nafter-oversized\n", Token);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var lines = new List<string>();
+        using var output = new CancelAfterLinesWriter(cts, lines, expectedLines: 2);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.PailAsync(output, filter: null, cts.Token));
+
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(LogFiles.MaxLineBytes, lines[0].Length);
+        Assert.Equal("after-oversized", lines[1]);
+    }
+
+    private sealed class CancelAfterLinesWriter(CancellationTokenSource cts, List<string> lines, int expectedLines)
+        : StringWriter(System.Globalization.CultureInfo.InvariantCulture)
+    {
+        public override async Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            lines.Add(buffer.ToString());
+            if (lines.Count >= expectedLines)
+                await cts.CancelAsync().ConfigureAwait(false);
+        }
+    }
 }

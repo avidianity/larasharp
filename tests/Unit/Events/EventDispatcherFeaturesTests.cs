@@ -418,4 +418,44 @@ public sealed class EventDispatcherFeaturesTests
                 await callback(token).ConfigureAwait(false);
         }
     }
+
+    [Fact]
+    public async Task ScopedEventSubscriberDoesNotLeakOrDuplicateAcrossScopes()
+    {
+        var clock = new Clock();
+        var registry = new JobRegistry();
+        var calls = new List<Guid>();
+        var services = new ServiceCollection();
+        services.AddSingleton(registry);
+        services.AddScoped<IEventSubscriber>(_ => new ScopedTrackingSubscriber(calls));
+        services.AddSingleton<RuntimeListeners>();
+        services.AddScoped(provider => BuildQueue(clock, registry, provider, new QueueConnection("main", new NullQueueDriver())));
+        services.AddScoped(provider => new EventDispatcher(
+            provider.GetRequiredService<QueueManager>(),
+            provider.GetServices<IEventDispatchInterceptor>(),
+            provider.GetRequiredService<RuntimeListeners>()));
+
+        await using var root = services.BuildServiceProvider();
+        for (var i = 0; i < 3; i++)
+        {
+            await using var scope = root.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<EventDispatcher>();
+            await dispatcher.DispatchAsync(new LateAddedEvent(i), Token).ConfigureAwait(true);
+        }
+
+        Assert.Equal(3, calls.Count);
+        Assert.Equal(3, calls.Distinct().Count());
+    }
+
+    private sealed class ScopedTrackingSubscriber(List<Guid> calls) : IEventSubscriber
+    {
+        private readonly Guid instanceId = Guid.NewGuid();
+
+        public void Subscribe(EventDispatcher events) =>
+            events.Listen<LateAddedEvent>((_, _) =>
+            {
+                calls.Add(instanceId);
+                return Task.CompletedTask;
+            });
+    }
 }

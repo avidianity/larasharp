@@ -26,6 +26,8 @@ public sealed class LogContextRedactionTests
                 ["authorization"] = "Bearer raw-bearer",
                 ["password"] = "raw-password",
                 ["api_key"] = "raw-api-key",
+                ["privateKey"] = "raw-private-key-camel",
+                ["private-key"] = "raw-private-key-kebab",
                 ["accept"] = "application/json",
             })
             .Add("readonly", new ReadOnlyDictionary<string, string>(new Dictionary<string, string>
@@ -37,7 +39,7 @@ public sealed class LogContextRedactionTests
 
         AssertContext(context, """
             {
-              "headers": { "authorization": "***", "password": "***", "api_key": "***", "accept": "application/json" },
+              "headers": { "authorization": "***", "password": "***", "api_key": "***", "privateKey": "***", "private-key": "***", "accept": "application/json" },
               "readonly": { "Cookie": "***", "host": "example.test" },
               "numbered": { "1": "one" }
             }

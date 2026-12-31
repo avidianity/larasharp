@@ -99,6 +99,25 @@ public sealed class RouteChoiceTests
         Assert.Null(RouteMap.From([]));
     }
 
+    [Theory]
+    [InlineData("https://admin.example.com")]
+    [InlineData("https://api.example.com")]
+    public void ReservedHostInTenantHostnamesIsIgnoredForOrigin(string origin)
+    {
+        var (first, main) = (Guid.NewGuid(), Guid.NewGuid());
+        var map = RouteMap.From(
+        [
+            new RouteRow("hostname", A, null, "admin.example.com", false),
+            new RouteRow("hostname", A, null, Shared, false),
+            new RouteRow("tenant", A, first, "aa", false),
+            new RouteRow("cell", first, null, "http://a/", false),
+            new RouteRow("cell", main, null, "http://default", true),
+            new RouteRow("revision", Guid.NewGuid(), null, string.Empty, false),
+        ])!;
+
+        Assert.Equal("default", Find(map, new Asked(Shared, "/", "Origin", origin), ("TENANCY_SHARED_HOSTS", Shared)));
+    }
+
     private static string Find(RouteMap map, Asked asked, params (string Name, string Value)[] settings)
     {
         var context = new DefaultHttpContext();

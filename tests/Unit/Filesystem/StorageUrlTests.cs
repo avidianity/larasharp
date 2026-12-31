@@ -60,4 +60,42 @@ public sealed class StorageUrlTests
         Assert.Throws<ArgumentNullException>("clock", () => new StorageDisk(new MemoryStorage(), origin, key, null!));
         Assert.Throws<ArgumentException>("origin", () => new StorageDisk(new MemoryStorage(), new Uri("/files/", UriKind.Relative), key, () => DateTimeOffset.UnixEpoch));
     }
+
+    [Fact]
+    public async Task OpenUrlAsyncPreservesConfiguredOriginPortForScopedHosts()
+    {
+        var key = new byte[32];
+        var origin = new Uri("https://files.example.org:8443/files/");
+        var disk = new StorageDisk(
+            new MemoryStorage(),
+            origin,
+            key,
+            () => DateTimeOffset.UnixEpoch,
+            pathPrefix: "tenant-1",
+            guard: null,
+            host: new RewritingScopedHost("acme.example.org"));
+        var token = TestContext.Current.CancellationToken;
+        using var payload = new MemoryStream([7, 8, 9]);
+        await disk.PutAsync("report", payload, Visibility.Private, token);
+
+        var signed = disk.TemporaryUrl("report", TimeSpan.FromMinutes(5));
+        Assert.Equal("acme.example.org", signed.Host);
+        Assert.Equal(443, signed.Port);
+
+        var opened = await disk.OpenUrlAsync(signed, token);
+        Assert.NotNull(opened);
+        await using (opened.ConfigureAwait(true))
+            Assert.Equal(7, opened.ReadByte());
+    }
+
+    private sealed class RewritingScopedHost(string host) : Larasharp.Framework.Foundation.Contracts.IScopedApplication
+    {
+        public string MigrationFolder => "tenants";
+        public string MigrateCommand => "tenancy:migrate";
+        public string MigrationNextStep => "Run tenancy:migrate.";
+        public bool HasHost => true;
+        public Uri Apply(Uri address, bool isOwn) => new UriBuilder(address) { Host = host, Port = -1 }.Uri;
+        public Uri ApplyToLink(Uri address, bool isOwn) => new UriBuilder(address) { Host = host, Port = -1 }.Uri;
+        public string? ExplainMissingScope(string command) => null;
+    }
 }

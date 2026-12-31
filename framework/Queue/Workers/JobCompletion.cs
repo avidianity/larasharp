@@ -160,11 +160,26 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
             }, cancellationToken).ConfigureAwait(false);
             return owned;
         }
-        await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+        var inserted = await TryLogFailedAsync(failed, cancellationToken).ConfigureAwait(false);
         if (await driver.DeleteOwnedAsync(reserved, cancellationToken).ConfigureAwait(false))
+        {
+            if (!inserted)
+                await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
             return true;
-        await Runtime.Failed.ForgetLoggedAsync(failed, cancellationToken).ConfigureAwait(false);
+        }
+        if (inserted)
+            await Runtime.Failed.ForgetLoggedAsync(failed, cancellationToken).ConfigureAwait(false);
         return false;
+    }
+
+    private async Task<bool> TryLogFailedAsync(FailedJob failed, CancellationToken cancellationToken)
+    {
+        if (Runtime.Failed is IConditionalFailedJobStore conditional)
+            return await conditional.TryLogAsync(failed, cancellationToken).ConfigureAwait(false);
+        if ((await Runtime.Failed.ListAsync(failed.Id, cancellationToken).ConfigureAwait(false)).Count > 0)
+            return false;
+        await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     public async Task FinishFailureAsync(

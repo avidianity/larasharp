@@ -111,31 +111,35 @@ public sealed class SchedulerWorkTests
         Assert.Equal(["02:00", "02:03", "02:05"], executed);
     });
 
-    [Fact]
-    public Task RunMinuteWithSubMinuteDoesNotBurstAfterSlowMinuteTask() => Harness.RunAsync(Harness.Memory, async harness =>
-    {
-        harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
-        var subTicks = new List<DateTimeOffset>();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-
-        var schedule = new Schedule();
-        schedule.Call("slow-minute", _ =>
+    [Theory]
+    [InlineData(30, 1)]
+    [InlineData(2, 15)]
+    public Task RunMinuteWithSubMinutePreservesZeroSecondTickWithoutBursting(int minuteJobSeconds, int subMinuteIntervalSeconds) =>
+        Harness.RunAsync(Harness.Memory, async harness =>
         {
-            harness.Time.Advance(TimeSpan.FromSeconds(30));
-            return Task.CompletedTask;
-        }).EveryMinute();
-        schedule.Call("every-second", _ =>
-        {
-            subTicks.Add(harness.Time.GetUtcNow());
-            return stop.CancelAsync();
-        }).EverySecond();
+            harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+            var subTicks = new List<DateTimeOffset>();
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var scheduler = new Scheduler(schedule, harness.Manager());
-        await scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
+            var schedule = new Schedule();
+            schedule.Call("slow-minute", _ =>
+            {
+                harness.Time.Advance(TimeSpan.FromSeconds(minuteJobSeconds));
+                return Task.CompletedTask;
+            }).EveryMinute();
+            var sub = schedule.Call("sub-minute", _ =>
+            {
+                subTicks.Add(harness.Time.GetUtcNow());
+                return stop.CancelAsync();
+            });
+            _ = subMinuteIntervalSeconds == 1 ? sub.EverySecond() : sub.EveryFifteenSeconds();
 
-        var onlyTick = Assert.Single(subTicks);
-        Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 0, 30, TimeSpan.Zero), onlyTick);
-    });
+            var scheduler = new Scheduler(schedule, harness.Manager());
+            await scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
+
+            var onlyTick = Assert.Single(subTicks);
+            Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 0, minuteJobSeconds, TimeSpan.Zero), onlyTick);
+        });
 
     [Fact]
     public Task WorkCapsLargeClockJumpsAndSkipsSubMinuteCatchUpForPastMinutes() => Harness.RunAsync(Harness.Memory, async harness =>
@@ -417,5 +421,48 @@ public sealed class SchedulerWorkTests
             await stop.CancelAsync().ConfigureAwait(false);
             throw new IOException("push failed during shutdown");
         }
+    }
+
+    [Fact]
+    public async Task WorkDoesNotExitOnOldInterruptAfterTransientStartupReadFailure()
+    {
+        var clock = new Clock();
+        var started = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        clock.Freeze(started);
+        var inner = new SharedAtomicStoreFake(clock);
+        var oldInterruptMs = started.AddMinutes(-5).ToUnixTimeMilliseconds();
+        await inner.SetAsync(ScheduleObservability.InterruptKey, oldInterruptMs, TimeSpan.FromHours(24), Token).ConfigureAwait(true);
+
+        var attempts = 0;
+        var atomics = new DelegatingAtomicStore(inner)
+        {
+            OnGet = key =>
+            {
+                if (key == ScheduleObservability.InterruptKey && Interlocked.Increment(ref attempts) == 1)
+                    throw new InvalidOperationException("transient read failure");
+                return inner.GetAsync(key, Token);
+            },
+        };
+        var queue = new QueueManager(new QueueSetup
+        {
+            Default = "main",
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Atomics = atomics,
+            Failed = new NullFailedJobStore(),
+            Time = clock,
+            Logger = new RecordingLogger(),
+        });
+        var ran = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var schedule = new Schedule();
+        schedule.Call("minute-task", _ =>
+        {
+            ran++;
+            return stop.CancelAsync();
+        }).EveryMinute();
+
+        await new Scheduler(schedule, queue).WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+        Assert.Equal(1, ran);
     }
 }

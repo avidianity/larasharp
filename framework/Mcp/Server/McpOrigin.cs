@@ -8,7 +8,12 @@ internal static class McpOrigin
 
     /// <summary>Returns the normalized origin, or null for anything else, including the opaque origin <c>null</c>.</summary>
     public static string? TryParse(string? origin) =>
-        Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Host.Length > 0 && uri.PathAndQuery == "/" && uri.Fragment.Length == 0
+        Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.UserInfo.Length == 0
+        && uri.Host.Length > 0
+        && uri.PathAndQuery == "/"
+        && uri.Fragment.Length == 0
             ? Of(uri)
             : null;
 

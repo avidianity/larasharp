@@ -238,7 +238,10 @@ public sealed class LocalStorage : IFilesystemDriver, ISingleServerOnly, IHealth
             }
         }
 
-        File.Delete(temp);
+        if (OperatingSystem.IsWindows())
+            TryDelete(temp);
+        else
+            File.Delete(temp);
         return Task.FromResult(true);
     }
 }

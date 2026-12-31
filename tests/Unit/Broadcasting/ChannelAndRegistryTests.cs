@@ -92,6 +92,33 @@ public sealed class ChannelAndRegistryTests
         Assert.Equal(false, await replaced.InvokeAsync(provider, user, replaced.Parameters, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public void ExplicitPrefixRestrictionsPreventCrossPrefixAuthorization()
+    {
+        var registry = new BroadcastChannelRegistry();
+        registry.Channel("presence-room.{id}", (_, _) => true);
+        registry.Channel("private-secret.{id}", (_, _) => true);
+        registry.Channel("private-encrypted-vault.{id}", (_, _) => true);
+        registry.Channel("shared.{id}", (_, _) => true);
+
+        Assert.True(registry.TryMatch("presence-room.1", out _));
+        Assert.False(registry.TryMatch("private-room.1", out _));
+        Assert.False(registry.TryMatch("private-encrypted-room.1", out _));
+        Assert.False(registry.TryMatch("room.1", out _));
+
+        Assert.True(registry.TryMatch("private-secret.1", out _));
+        Assert.False(registry.TryMatch("presence-secret.1", out _));
+        Assert.False(registry.TryMatch("private-encrypted-secret.1", out _));
+
+        Assert.True(registry.TryMatch("private-encrypted-vault.1", out _));
+        Assert.False(registry.TryMatch("private-vault.1", out _));
+        Assert.False(registry.TryMatch("presence-vault.1", out _));
+
+        Assert.True(registry.TryMatch("private-shared.1", out _));
+        Assert.True(registry.TryMatch("private-encrypted-shared.1", out _));
+        Assert.True(registry.TryMatch("presence-shared.1", out _));
+    }
+
     private static ClaimsPrincipal AuthenticatedUser(string id) =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id)], "Test"));
 

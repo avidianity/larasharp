@@ -35,7 +35,8 @@ public sealed class ExceptionLogSinkTests
         await sink.ReportAsync(error, level, context, token);
         var entry = Assert.Single(recorder.Entries);
         Assert.Equal(severity, entry.Level);
-        Assert.Contains("System.InvalidOperationException: private", entry.Json, StringComparison.Ordinal);
+        Assert.Contains("System.InvalidOperationException", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", entry.Json, StringComparison.Ordinal);
         Assert.Contains("import", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("overwritten", entry.Json, StringComparison.Ordinal);
@@ -45,4 +46,32 @@ public sealed class ExceptionLogSinkTests
         await stream.WriteAsync(entry, token);
         Assert.Equal(entry.Json, output.ToString().Trim());
     }
+
+    [Fact]
+    public async Task ThrownExceptionIncludesStackTraceWithoutRawMessageSecrets()
+    {
+        using var fixture = new Fixture();
+        var recorder = new ChannelTests.Recorder();
+        var log = fixture.CreateLog().Build(recorder, Severity.Debug);
+        using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
+        using var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
+        Exception? thrown = null;
+        try
+        {
+            ThrowWithSecret();
+        }
+        catch (InvalidOperationException error)
+        {
+            thrown = error;
+        }
+
+        await sink.ReportAsync(thrown!, LogLevel.Error, new Dictionary<string, object?>(), TestContext.Current.CancellationToken);
+        var entry = Assert.Single(recorder.Entries);
+        Assert.Contains("System.InvalidOperationException", entry.Json, StringComparison.Ordinal);
+        Assert.Contains(nameof(ThrowWithSecret), entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("super-secret-token-value", entry.Json, StringComparison.Ordinal);
+    }
+
+    private static void ThrowWithSecret() =>
+        throw new InvalidOperationException("Bearer super-secret-token-value");
 }

@@ -20,7 +20,7 @@ public sealed class DatabaseQueueAdapterUnitTests
         "atomic_lock", "atomic_prune", "atomic_set", "atomic_unlock",
         "batch_add", "batch_cancel", "batch_failure", "batch_find",
         "batch_insert", "batch_lock", "batch_prune", "batch_success",
-        "failed_forget", "failed_forget_logged", "failed_insert", "failed_list", "failed_prune",
+        "failed_forget", "failed_forget_logged", "failed_insert", "failed_insert_if_absent", "failed_list", "failed_prune",
         "queue_clear", "queue_delete", "queue_pop", "queue_postpone", "queue_push",
         "queue_release", "queue_size",
     ];
@@ -187,5 +187,52 @@ public sealed class DatabaseQueueAdapterUnitTests
         public object? Resource => resource;
         public void AfterCommit(Func<CancellationToken, Task> callback) { }
         public void AfterRollback(Func<CancellationToken, Task> callback) { }
+    }
+
+    [Fact]
+    public async Task DatabaseFailedJobStoreTryLogDoesNotOverwriteExistingRow()
+    {
+        var sqlitePath = Path.Combine(Path.GetTempPath(), $"failed-try-log-{Guid.NewGuid():N}.sqlite");
+        try
+        {
+            await File.WriteAllBytesAsync(sqlitePath, [], Token).ConfigureAwait(true);
+            var manager = new Larasharp.Framework.Database.DatabaseManager(
+                new Dictionary<string, Larasharp.Framework.Database.Contracts.IDatabaseDriver>
+                {
+                    ["sqlite"] = new Larasharp.Framework.Database.Drivers.SqliteDatabaseDriver(),
+                },
+                new Larasharp.Framework.Database.SqliteConnectionOptions("default", sqlitePath));
+            await using (manager.ConfigureAwait(true))
+            {
+                var sqlPackage = new Larasharp.Framework.Database.PackageSql(
+                    DatabaseQueueServiceProvider.Package,
+                    "sqlite",
+                    typeof(DatabaseQueueServiceProvider).Assembly,
+                    "Larasharp.Framework.Queue.Sql");
+                var files = new Larasharp.Framework.Database.PackageSqlFiles(manager, [sqlPackage]);
+                await using (files.ConfigureAwait(true))
+                {
+                    await manager.CentralConnection().ExecuteAsync(
+                        Larasharp.Framework.Database.SqlQuery.Raw(
+                            "create table failed_jobs (id integer primary key autoincrement, uuid text not null unique, connection text not null, queue text not null, payload text not null, exception text not null, failed_at text not null)"),
+                        Token).ConfigureAwait(true);
+
+                    var store = new DatabaseFailedJobStore(files, manager);
+                    var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", Attempts = 1, CreatedAt = DateTimeOffset.UnixEpoch };
+                    var rival = new FailedJob(payload.Id, "main", "default", payload with { Attempts = 2 }, "rival", DateTimeOffset.UnixEpoch);
+                    var stale = new FailedJob(payload.Id, "main", "default", payload, "stale", DateTimeOffset.UnixEpoch);
+
+                    Assert.True(await store.TryLogAsync(rival, Token).ConfigureAwait(true));
+                    Assert.False(await store.TryLogAsync(stale, Token).ConfigureAwait(true));
+                    var stored = Assert.Single(await store.ListAsync(payload.Id, Token).ConfigureAwait(true));
+                    Assert.Equal("rival", stored.Exception);
+                }
+            }
+        }
+        finally
+        {
+            if (File.Exists(sqlitePath))
+                File.Delete(sqlitePath);
+        }
     }
 }

@@ -56,6 +56,7 @@ public sealed partial class BroadcastChannelRegistry : IBroadcastChannelRegistry
     public bool TryMatch(string channelName, out BroadcastChannelMatch match)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
+        var prefix = ExtractPrefix(channelName);
         var normalized = Broadcasting.Channel.NormalizeName(channelName);
         Registration[] snapshot;
         lock (gate)
@@ -63,6 +64,8 @@ public sealed partial class BroadcastChannelRegistry : IBroadcastChannelRegistry
 
         foreach (var entry in snapshot)
         {
+            if (entry.Prefix is not null && !string.Equals(entry.Prefix, prefix, StringComparison.Ordinal))
+                continue;
             var result = entry.Matcher.Match(normalized);
             if (!result.Success)
                 continue;
@@ -81,18 +84,32 @@ public sealed partial class BroadcastChannelRegistry : IBroadcastChannelRegistry
         string pattern,
         Func<IServiceProvider, ClaimsPrincipal, IReadOnlyDictionary<string, string>, CancellationToken, Task<object?>> invokeAsync)
     {
+        var prefix = ExtractPrefix(pattern);
         var normalized = Broadcasting.Channel.NormalizeName(pattern);
         var (matcher, names) = Compile(normalized);
-        var registration = new Registration(normalized, matcher, names, invokeAsync);
+        var registration = new Registration(normalized, prefix, matcher, names, invokeAsync);
 
         lock (gate)
         {
-            var existing = registrations.FindIndex(item => string.Equals(item.Pattern, normalized, StringComparison.Ordinal));
+            var existing = registrations.FindIndex(item =>
+                string.Equals(item.Pattern, normalized, StringComparison.Ordinal)
+                && string.Equals(item.Prefix, prefix, StringComparison.Ordinal));
             if (existing >= 0)
                 registrations[existing] = registration;
             else
                 registrations.Add(registration);
         }
+    }
+
+    private static string? ExtractPrefix(string channelName)
+    {
+        if (channelName.StartsWith("private-encrypted-", StringComparison.Ordinal))
+            return "private-encrypted-";
+        if (channelName.StartsWith("private-", StringComparison.Ordinal))
+            return "private-";
+        if (channelName.StartsWith("presence-", StringComparison.Ordinal))
+            return "presence-";
+        return null;
     }
 
     private static (Regex Matcher, string[] Names) Compile(string pattern)
@@ -121,6 +138,7 @@ public sealed partial class BroadcastChannelRegistry : IBroadcastChannelRegistry
 
     private sealed record Registration(
         string Pattern,
+        string? Prefix,
         Regex Matcher,
         string[] ParameterNames,
         Func<IServiceProvider, ClaimsPrincipal, IReadOnlyDictionary<string, string>, CancellationToken, Task<object?>> InvokeAsync);

@@ -182,7 +182,9 @@ public sealed class StorageDisk
 
     /// <summary>A signature covers the configured host, so a URL opens on every host of its isolation scope.</summary>
     private Uri WithConfiguredHost(Uri url) =>
-        host is not null && pathPrefix is not null && url.IsAbsoluteUri ? new UriBuilder(url) { Host = origin.Host }.Uri : url;
+        host is not null && pathPrefix is not null && url.IsAbsoluteUri
+            ? new UriBuilder(url) { Host = origin.Host, Port = origin.Port }.Uri
+            : url;
 
     private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
     {

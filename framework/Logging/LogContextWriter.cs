@@ -18,7 +18,7 @@ internal static class LogContextWriter
     private static readonly string[] SensitiveKeys =
     [
         "body", "webhook", "api_key", "api-key", "apikey", "password", "secret",
-        "token", "authorization", "cookie", "credential", "private_key", "passphrase",
+        "token", "authorization", "cookie", "credential", "private_key", "private-key", "privatekey", "passphrase",
     ];
 
     internal static bool IsSensitive(string key) =>

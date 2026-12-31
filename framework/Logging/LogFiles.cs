@@ -8,28 +8,45 @@ namespace Larasharp.Framework.Logging;
 public sealed class LogFiles(string directory, Clock clock, bool singleFile) : IDisposable
 {
     private const string Prefix = "larasharp-";
+    internal const int MaxLineBytes = 1024 * 1024;
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly Lock PathLockGate = new();
+    private static readonly Dictionary<string, PathLock> PathLocks = new(PathComparer);
     private readonly SemaphoreSlim writer = new(1, 1);
     private DateOnly? lastCleanup;
 
     public LogFiles(string directory, Clock clock) : this(directory, clock, false) { }
 
+    internal static int ActivePathLockCount
+    {
+        get
+        {
+            lock (PathLockGate)
+                return PathLocks.Count;
+        }
+    }
+
     public void Dispose() => writer.Dispose();
 
     internal async Task AppendAsync(bool daily, DateOnly date, int retention, string line, CancellationToken token)
     {
-        await writer.WaitAsync(token).ConfigureAwait(false);
-        try
+        var path = Path.GetFullPath(daily ? DailyPath(date) : SinglePath());
+        await WithPathLockAsync(path, async ct =>
         {
-            Directory.CreateDirectory(directory);
-            var path = daily ? DailyPath(date) : SinglePath();
-            await AppendLineAsync(path, line, token).ConfigureAwait(false);
-            if (daily && lastCleanup != date)
-                Clean(date, retention);
-        }
-        finally
-        {
-            writer.Release();
-        }
+            await writer.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                Directory.CreateDirectory(directory);
+                await AppendLineAsync(path, line, ct).ConfigureAwait(false);
+                if (daily && lastCleanup != date)
+                    Clean(date, retention);
+            }
+            finally
+            {
+                writer.Release();
+            }
+        }, token).ConfigureAwait(false);
     }
 
     public Task PailAsync(TextWriter output, CancellationToken cancellationToken) =>
@@ -98,6 +115,7 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
         stream.Position = position;
         var chunk = new byte[4096];
         var pending = new ArrayBufferWriter<byte>();
+        var skipped = 0L;
         int read;
         while ((read = await stream.ReadAsync(chunk, token).ConfigureAwait(false)) > 0)
         {
@@ -106,18 +124,34 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
             {
                 if (chunk[i] != (byte)'\n')
                     continue;
-                pending.Write(chunk.AsSpan(start, i - start));
-                position += pending.WrittenCount + 1;
+                AppendBounded(pending, chunk.AsSpan(start, i - start), ref skipped);
+                position += pending.WrittenCount + skipped + 1;
                 var line = DecodeLine(pending.WrittenSpan);
                 pending.ResetWrittenCount();
+                skipped = 0;
                 if (filter is null || filter.Matches(line))
                     await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
                 start = i + 1;
             }
             if (start < read)
-                pending.Write(chunk.AsSpan(start, read - start));
+                AppendBounded(pending, chunk.AsSpan(start, read - start), ref skipped);
         }
         return position;
+    }
+
+    private static void AppendBounded(ArrayBufferWriter<byte> pending, ReadOnlySpan<byte> segment, ref long skipped)
+    {
+        var remaining = MaxLineBytes - pending.WrittenCount;
+        if (remaining > 0)
+        {
+            var take = Math.Min(remaining, segment.Length);
+            pending.Write(segment[..take]);
+            skipped += segment.Length - take;
+        }
+        else
+        {
+            skipped += segment.Length;
+        }
     }
 
     private static string DecodeLine(ReadOnlySpan<byte> bytes)
@@ -146,9 +180,28 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
             FileMode.Append,
             FileAccess.Write,
             FileShare.ReadWrite | FileShare.Delete,
-            bufferSize: 4096,
+            bufferSize: 0,
             useAsync: true);
         await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+    }
+
+    internal static async Task WithPathLockAsync(string path, Func<CancellationToken, Task> action, CancellationToken token)
+    {
+        var key = Path.GetFullPath(path);
+        var pathLock = RentLock(key);
+        var acquired = false;
+        try
+        {
+            await pathLock.Gate.WaitAsync(token).ConfigureAwait(false);
+            acquired = true;
+            await action(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (acquired)
+                pathLock.Gate.Release();
+            ReturnLock(key, pathLock);
+        }
     }
 
     internal static void CleanDirectory(string directory, DateOnly date, int retention)
@@ -158,7 +211,50 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
             var suffix = Path.GetFileNameWithoutExtension(path)[Prefix.Length..];
             if (DateOnly.TryParseExact(suffix, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
                 out var day) && date.DayNumber - day.DayNumber >= retention)
-                File.Delete(path);
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Another reader or process may hold an old log file open or remove it concurrently.
+                }
+            }
         }
+    }
+
+    private static PathLock RentLock(string key)
+    {
+        lock (PathLockGate)
+        {
+            if (!PathLocks.TryGetValue(key, out var entry))
+            {
+                entry = new PathLock();
+                PathLocks[key] = entry;
+            }
+            entry.RefCount++;
+            return entry;
+        }
+    }
+
+    private static void ReturnLock(string key, PathLock entry)
+    {
+        bool dispose;
+        lock (PathLockGate)
+        {
+            entry.RefCount--;
+            dispose = entry.RefCount == 0;
+            if (dispose)
+                PathLocks.Remove(key);
+        }
+        if (dispose)
+            entry.Gate.Dispose();
+    }
+
+    private sealed class PathLock
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public int RefCount;
     }
 }

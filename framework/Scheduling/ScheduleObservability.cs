@@ -8,11 +8,28 @@ internal static class ScheduleObservability
 {
     internal const string InterruptKey = "schedule:interrupt";
 
-    public static async Task<long?> ReadInterruptAsync(QueueManager queue, CancellationToken cancellationToken)
+    public static async Task<long?> ReadInterruptAsync(QueueManager queue, CancellationToken cancellationToken) =>
+        (await TryReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false)).Value;
+
+    public static async Task<InterruptBaseline> ReadInterruptBaselineAsync(
+        QueueManager queue, DateTimeOffset started, CancellationToken cancellationToken)
+    {
+        var startedMs = started.ToUnixTimeMilliseconds();
+        var (ok, value) = await TryReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
+        return new InterruptBaseline(ok, value, startedMs);
+    }
+
+    public static async Task<bool> IsInterruptedAsync(QueueManager queue, InterruptBaseline baseline, CancellationToken cancellationToken)
+    {
+        var (ok, current) = await TryReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
+        return ok && baseline.Observe(current);
+    }
+
+    private static async Task<(bool Ok, long? Value)> TryReadInterruptAsync(QueueManager queue, CancellationToken cancellationToken)
     {
         try
         {
-            return await queue.ScheduledJobs.Atomics.GetAsync(queue.ScheduledJobs.ForInstance(InterruptKey), cancellationToken).ConfigureAwait(false);
+            return (true, await queue.ScheduledJobs.Atomics.GetAsync(queue.ScheduledJobs.ForInstance(InterruptKey), cancellationToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -22,14 +39,22 @@ internal static class ScheduleObservability
         {
             await ScheduleFailure.ReportAsync(queue, error).ConfigureAwait(false);
             ScheduleLog.ScheduleFailed(queue.ScheduledJobs.Logger, InterruptKey, queue.ScheduledJobs.Time.GetUtcNow(), error);
-            return null;
+            return (false, null);
         }
     }
 
-    public static async Task<bool> IsInterruptedAsync(QueueManager queue, long? baseline, CancellationToken cancellationToken)
+    internal sealed class InterruptBaseline(bool initialized, long? value, long startedMs)
     {
-        var current = await ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
-        return current is not null && current != baseline;
+        public bool Observe(long? current)
+        {
+            if (!initialized)
+            {
+                initialized = true;
+                value = current;
+                return current >= startedMs;
+            }
+            return current is not null && current != value;
+        }
     }
 
     public static Task NotifyStartingAsync(

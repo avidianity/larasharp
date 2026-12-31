@@ -222,4 +222,42 @@ public sealed class TenantConnectionsTests
                 ? Inner.GetManifestResourceStream(SqlitePrefix + name[AcmePrefix.Length..])
                 : null;
     }
+
+    [Fact]
+    public async Task PoolLeaseDoesNotLeakRefCountWhenCreateScopeThrows()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("tenant-pool-lease-");
+        try
+        {
+            var centralPath = Path.Combine(tempDir.FullName, "central.sqlite");
+            var tenantPath = Path.Combine(tempDir.FullName, "app_12.sqlite");
+            await File.WriteAllBytesAsync(centralPath, [], TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await File.WriteAllBytesAsync(tenantPath, [], TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var sqliteDriver = new SqliteDatabaseDriver();
+            var centralOptions = new SqliteConnectionOptions("default", centralPath)
+            {
+                BasePath = tempDir.FullName,
+                DatabaseDirectory = ".",
+            };
+            var sqliteManager = new DatabaseManager(
+                new Dictionary<string, IDatabaseDriver> { ["sqlite"] = sqliteDriver },
+                centralOptions);
+            await using (sqliteManager.ConfigureAwait(true))
+            {
+                var connections = new TenantConnections(sqliteManager, new TenancyOptions());
+                var pool = new TenantDatabasePool(connections, new TenancyOptions(), TimeProvider.System);
+                await using (pool.ConfigureAwait(true))
+                {
+                    Assert.Throws<InvalidOperationException>(() => pool.Lease(Sample, _ => throw new InvalidOperationException("scope failed")));
+                    Assert.Equal(1, pool.OpenCount);
+                    await pool.CloseUnusedAsync(Sample).ConfigureAwait(true);
+                    Assert.Equal(0, pool.OpenCount);
+                }
+            }
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
 }

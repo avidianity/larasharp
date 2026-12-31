@@ -46,7 +46,9 @@ internal sealed class RouteChoice(RouterSettings settings)
     private IEnumerable<Guid?> OnSharedHost(HttpRequest request, RouteMap map)
     {
         yield return FindByToken(request);
-        yield return TenantSources.FindOriginHostname(request.Headers) is { } origin && map.FindByHostname(origin) is { IsClosed: false } page ? page.Id : null;
+        yield return TenantSources.FindOriginHostname(request.Headers) is { } origin
+            && !options.IsReservedHost(origin)
+            && map.FindByHostname(origin) is { IsClosed: false } page ? page.Id : null;
         yield return FindByHeader(request, map, isServed: true);
         yield return FindByLink(request);
         yield return TenantKey.Read(request.Path) is [var key] ? map.FindByKey(key)?.Id : null;

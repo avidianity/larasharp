@@ -67,7 +67,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
             return runs;
         }
 
-        var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
+        var baseline = await ScheduleObservability.ReadInterruptBaselineAsync(queue, now, cancellationToken).ConfigureAwait(false);
         var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
         await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
         return results;
@@ -105,7 +105,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         RefuseInsideScope();
         CheckLocks();
         var time = queue.ScheduledJobs.Time;
-        var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
+        var baseline = await ScheduleObservability.ReadInterruptBaselineAsync(queue, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         DateTimeOffset? nextMinute = null;
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -125,7 +125,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     }
 
     private async Task<bool> RunWorkPassAsync(
-        DateTimeOffset now, DateTimeOffset currentMinute, DateTimeOffset minute, long? baseline, CancellationToken cancellationToken)
+        DateTimeOffset now, DateTimeOffset currentMinute, DateTimeOffset minute, ScheduleObservability.InterruptBaseline baseline, CancellationToken cancellationToken)
     {
         try
         {
@@ -188,7 +188,7 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     private bool HasSubMinuteTasks() => schedule.Jobs.Any(job => job.RepeatSeconds is not null);
 
     private async Task<IReadOnlyList<ScheduleRun>> RunMinuteWithSubMinuteAsync(
-        DateTimeOffset startedAt, DateTimeOffset minute, long? interruptBaseline, CancellationToken cancellationToken)
+        DateTimeOffset startedAt, DateTimeOffset minute, ScheduleObservability.InterruptBaseline interruptBaseline, CancellationToken cancellationToken)
     {
         var time = queue.ScheduledJobs.Time;
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
@@ -196,9 +196,10 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         pruner.Start(cancellationToken);
         var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();
         var minuteEnd = minute.AddMinutes(1);
-        var afterMinuteJobs = ScheduleObservability.FloorSecond(time.GetUtcNow());
+        if (time.GetUtcNow() >= minuteEnd)
+            return runs;
         var startedSecond = ScheduleObservability.FloorSecond(startedAt);
-        var tick = afterMinuteJobs > startedSecond ? afterMinuteJobs : startedSecond;
+        var tick = startedSecond < minute ? minute : startedSecond;
         while (tick < minuteEnd && !cancellationToken.IsCancellationRequested)
         {
             if (await ScheduleObservability.IsInterruptedAsync(queue, interruptBaseline, cancellationToken).ConfigureAwait(false))

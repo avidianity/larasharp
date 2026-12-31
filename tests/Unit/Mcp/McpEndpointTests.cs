@@ -128,4 +128,51 @@ public sealed class McpEndpointTests
         using var body = new StringContent(message, Encoding.UTF8, "application/json");
         return await client.WithHeader("Accept", "application/json, text/event-stream").SendAsync(HttpMethod.Post, "/mcp", body, Token);
     }
+
+    [Fact]
+    public async Task BatchRequestInspectsAllItemsForPrimitiveScopes()
+    {
+        await using var app = await StartAsync(server => server.Resource<McpNotes.ScopedNote>());
+        var client = app.Client.ActingAs("ada", claims: [new("aud", Resource)], authenticationType: "token");
+        var batch = """
+            [
+              {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"who-am-i"}},
+              {"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"notes://team/scoped-plan"}}
+            ]
+            """;
+        var response = await PostAsync(client, batch);
+        response.AssertForbidden();
+    }
+
+    [Fact]
+    public async Task ScopeReaderEnforcesBodySizeCapWithPayloadTooLarge()
+    {
+        var server = new ServiceCollection()
+            .AddMcpServer("docs", docs => docs.Tool<WhoAmITool>())
+            .BuildServiceProvider()
+            .GetRequiredService<McpServerDefinition>();
+        var payload = Encoding.UTF8.GetBytes(new string('a', 128));
+
+        var withHeader = new DefaultHttpContext();
+        withHeader.Request.Body = new MemoryStream(payload);
+        withHeader.Request.ContentLength = payload.Length;
+        var headerError = await Assert.ThrowsAsync<Larasharp.Framework.Http.Exceptions.HttpException>(
+            () => McpScopeReader.ReadAsync(withHeader, server, new HashSet<string>(StringComparer.Ordinal), maxBodyBytes: 64));
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, headerError.Status);
+
+        var streaming = new DefaultHttpContext();
+        streaming.Request.Body = new MemoryStream(payload);
+        var streamError = await Assert.ThrowsAsync<Larasharp.Framework.Http.Exceptions.HttpException>(
+            () => McpScopeReader.ReadAsync(streaming, server, new HashSet<string>(StringComparer.Ordinal), maxBodyBytes: 64));
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, streamError.Status);
+    }
+
+    [Theory]
+    [InlineData("https://app.example.com", "https://app.example.com")]
+    [InlineData("http://localhost:8080", "http://localhost:8080")]
+    [InlineData("https://user:pass@app.example.com", null)]
+    [InlineData("ftp://app.example.com", null)]
+    [InlineData("javascript://app.example.com", null)]
+    public void OriginParserRejectsUserInfoAndNonHttpSchemes(string input, string? expected) =>
+        Assert.Equal(expected, McpOrigin.TryParse(input));
 }

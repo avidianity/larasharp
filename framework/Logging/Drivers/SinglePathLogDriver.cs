@@ -6,8 +6,6 @@ namespace Larasharp.Framework.Logging.Drivers;
 internal sealed class SinglePathLogDriver : ILogDriver
 {
     private const string DailyPrefix = "larasharp-";
-    private static readonly Lock RegistryGate = new();
-    private static readonly Dictionary<string, PathLock> PathLocks = new(StringComparer.Ordinal);
     private readonly string path;
     private readonly bool daily;
     private readonly int retentionDays;
@@ -28,85 +26,34 @@ internal sealed class SinglePathLogDriver : ILogDriver
         this.retentionDays = retentionDays;
     }
 
-    internal static int ActiveLockCount
-    {
-        get
-        {
-            lock (RegistryGate)
-                return PathLocks.Count;
-        }
-    }
+    internal static int ActiveLockCount => LogFiles.ActivePathLockCount;
 
-    public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
+    public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
     {
-        var pathLock = RentLock(path);
-        var acquired = false;
-        try
+        if (daily)
         {
-            await pathLock.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            acquired = true;
-            if (daily)
-            {
-                await WriteDailyAsync(entry, cancellationToken).ConfigureAwait(false);
-                return;
-            }
+            var date = DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
+            var target = Path.Combine(path, DailyPrefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
+            return LogFiles.WithPathLockAsync(target, ct => WriteDailyAsync(target, date, entry, ct), cancellationToken);
+        }
+
+        return LogFiles.WithPathLockAsync(path, async ct =>
+        {
             var parent = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
-            await LogFiles.AppendLineAsync(path, entry.Json, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (acquired)
-                pathLock.Gate.Release();
-            ReturnLock(path, pathLock);
-        }
+            await LogFiles.AppendLineAsync(path, entry.Json, ct).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
-    private async Task WriteDailyAsync(LogEntry entry, CancellationToken cancellationToken)
+    private async Task WriteDailyAsync(string target, DateOnly date, LogEntry entry, CancellationToken cancellationToken)
     {
-        var date = DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
         Directory.CreateDirectory(path);
-        var target = Path.Combine(path, DailyPrefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
         await LogFiles.AppendLineAsync(target, entry.Json, cancellationToken).ConfigureAwait(false);
         if (lastCleanup != date)
         {
             LogFiles.CleanDirectory(path, date, retentionDays);
             lastCleanup = date;
         }
-    }
-
-    private static PathLock RentLock(string key)
-    {
-        lock (RegistryGate)
-        {
-            if (!PathLocks.TryGetValue(key, out var entry))
-            {
-                entry = new PathLock();
-                PathLocks[key] = entry;
-            }
-            entry.RefCount++;
-            return entry;
-        }
-    }
-
-    private static void ReturnLock(string key, PathLock entry)
-    {
-        bool dispose;
-        lock (RegistryGate)
-        {
-            entry.RefCount--;
-            dispose = entry.RefCount == 0;
-            if (dispose)
-                PathLocks.Remove(key);
-        }
-        if (dispose)
-            entry.Gate.Dispose();
-    }
-
-    private sealed class PathLock
-    {
-        public SemaphoreSlim Gate { get; } = new(1, 1);
-        public int RefCount;
     }
 }

@@ -180,6 +180,27 @@ public sealed partial class QueueCoreHardeningTests
     }
 
     [Fact]
+    public async Task StaleWorkerDoesNotOverwriteOrDeleteExistingRivalFailedRow()
+    {
+        var clock = FrozenClock();
+        var failedStore = new InMemoryFailedStore();
+        var driver = new FakeQueueDriver { OnDeleteOwned = _ => Task.FromResult(false) };
+        var queue = CreateManager(clock, driver, failed: failedStore, jobTypes: [typeof(UniqueFailingJob)]);
+        var id = Guid.NewGuid();
+        var jobName = JobRegistry.NameOf(typeof(UniqueFailingJob));
+        var stalePayload = new JobPayload { Id = id, Job = jobName, Data = "{\"Key\":\"already-failed\"}", Attempts = 1, CreatedAt = BaseTime };
+        await driver.PushAsync(stalePayload, TimeSpan.Zero, Token);
+        var rivalPayload = stalePayload with { Attempts = 2 };
+        await failedStore.LogAsync(new FailedJob(id, "main", "default", rivalPayload, "existing-rival", BaseTime), Token);
+
+        var worker = new Worker(queue, new WorkerOptions { Tries = 1 });
+        Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
+
+        var kept = Assert.Single(await failedStore.ListAsync(id, Token));
+        Assert.Equal("existing-rival", kept.Exception);
+    }
+
+    [Fact]
     public async Task ForgetLoggedDeletesOnlyTheExactEntry()
     {
         IFailedJobStore store = new InMemoryFailedStore();
