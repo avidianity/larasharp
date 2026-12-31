@@ -75,6 +75,9 @@ internal static class MarkupHeadReader
         if (TryConsumePrefix(reader, pending, "<!--", ignoreCase: false))
             return SkipUntil(reader, pending, "-->");
 
+        if (TryConsumePrefix(reader, pending, "<?", ignoreCase: false))
+            return SkipUntil(reader, pending, "?>");
+
         if (!TryReadChar(reader, pending, out var ch))
             return false;
 

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using System.Text;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Http.ContentNegotiation;
 
@@ -47,10 +48,8 @@ internal sealed class NegotiationMiddleware(IOptions<HttpOptions> options) : IMi
     private static Task WriteBufferedAsync(HttpContext context, NegotiationBufferStream buffer, Stream original)
     {
         var isHead = HttpMethods.IsHead(context.Request.Method);
-        if (buffer.HasBufferedJson)
+        if (buffer.HasBufferedJson && TryEncodeToon(buffer.BufferedSpan, out var bytes))
         {
-            var encoded = ToonCodec.EncodeJson(buffer.BufferedSpan);
-            var bytes = Encoding.UTF8.GetBytes(encoded);
             context.Response.ContentType = MediaTypes.ToonUtf8;
             context.Response.ContentLength = bytes.Length;
             return isHead
@@ -61,5 +60,19 @@ internal sealed class NegotiationMiddleware(IOptions<HttpOptions> options) : IMi
         return isHead
             ? Task.CompletedTask
             : buffer.FlushUnconvertedAsync(context.RequestAborted);
+    }
+
+    private static bool TryEncodeToon(ReadOnlySpan<byte> buffered, out byte[] bytes)
+    {
+        try
+        {
+            bytes = Encoding.UTF8.GetBytes(ToonCodec.EncodeJson(buffered));
+            return true;
+        }
+        catch (JsonException)
+        {
+            bytes = [];
+            return false;
+        }
     }
 }

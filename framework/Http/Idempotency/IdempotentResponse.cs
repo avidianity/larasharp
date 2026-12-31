@@ -39,7 +39,7 @@ internal static class IdempotentResponse
             }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
             {
-                if (buffer.Overflowed)
+                if (buffer.Overflowed || context.Response.HasStarted)
                     throw;
 
                 if (await TryReleaseOnErrorAsync(context, store, owner, error).ConfigureAwait(false))

@@ -83,10 +83,9 @@ public sealed class ResourcePolicyTests
     [Fact]
     public async Task ResourcePolicySupportsStandardCrudCustomActionsBeforeHookAndUsePolicyAttribute()
     {
-        var services = new ServiceCollection()
+        var services = BuildValidatedProvider(s => s
             .AddScoped<ScopedTenant>()
-            .AddResourcePolicy<Article, ArticlePolicy>()
-            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+            .AddResourcePolicy<Article, ArticlePolicy>());
         await using var lifetime = services.ConfigureAwait(false);
 
         using var scope = services.CreateScope();
@@ -260,9 +259,11 @@ public sealed class ResourcePolicyTests
     public async Task TypeLevelGateChecksNeverInvokeInstancePolicyMethodsForStructResources()
     {
         var tracker = new StructPolicyTracker();
-        var services = new ServiceCollection()
+        var directTracker = new DirectStructPolicyTracker();
+        var services = BuildValidatedProvider(s => s
             .AddSingleton(tracker)
-            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+            .AddSingleton(directTracker)
+            .AddResourcePolicy<DirectStructItem, DirectStructPolicy>());
         await using var lifetime = services.ConfigureAwait(false);
 
         using var scope = services.CreateScope();
@@ -290,6 +291,23 @@ public sealed class ResourcePolicyTests
         Assert.False(await bob.AllowsAsync("publish", owned, Token));
         Assert.Equal(instanceAbilities.Length * 2, tracker.InstanceCalls);
         Assert.Equal(2, tracker.CustomCalls);
+
+        // Direct IResourcePolicy<T> on a struct must not be invoked with default(T) on type-level checks.
+        Assert.False(await alice.AllowsAsync<DirectStructItem>("update", Token));
+        Assert.False(await alice.AllowsAsync<DirectStructItem>("viewAny", Token));
+        Assert.Equal(0, directTracker.AuthorizeCalls);
+
+        var directOwned = new DirectStructItem("alice");
+        Assert.True(await alice.AllowsAsync("update", directOwned, Token));
+        Assert.False(await bob.AllowsAsync("update", directOwned, Token));
+        Assert.Equal(2, directTracker.AuthorizeCalls);
+    }
+
+    private static ServiceProvider BuildValidatedProvider(Action<IServiceCollection> configure)
+    {
+        var services = new ServiceCollection();
+        configure(services);
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
@@ -517,6 +535,30 @@ public sealed class ResourcePolicyTests
             tracker.CustomCalls++;
             return ValueTask.FromResult<AuthorizationResponse?>(
                 ability == "publish" && (resource.Owner is null || actor.Name == resource.Owner) ? Allow() : null);
+        }
+    }
+
+    private sealed class DirectStructPolicyTracker
+    {
+        public int AuthorizeCalls { get; set; }
+    }
+
+    private readonly record struct DirectStructItem(string Owner);
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
+    private sealed class DirectStructPolicy(DirectStructPolicyTracker tracker) : IResourcePolicy<DirectStructItem>
+    {
+        public ValueTask<AuthorizationResponse?> AuthorizeAsync(
+            AccessActor actor,
+            string ability,
+            DirectStructItem resource,
+            CancellationToken cancellationToken = default)
+        {
+            tracker.AuthorizeCalls++;
+            return ValueTask.FromResult<AuthorizationResponse?>(
+                ability == "update" && actor.Name == resource.Owner
+                    ? AuthorizationResponse.Allow()
+                    : AuthorizationResponse.Deny());
         }
     }
 }

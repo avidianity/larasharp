@@ -285,9 +285,13 @@ public sealed class Gate : IGate
             if (before is not null)
                 return before;
 
-            var response = policy is ResourcePolicy<T> resourcePolicy
-                ? await resourcePolicy.AuthorizeAsync(currentActor, ability, resource, hasResource, cancellationToken).ConfigureAwait(false)
-                : await policy.AuthorizeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
+            AuthorizationResponse? response;
+            if (policy is ResourcePolicy<T> resourcePolicy)
+                response = await resourcePolicy.AuthorizeAsync(currentActor, ability, resource, hasResource, cancellationToken).ConfigureAwait(false);
+            else if (!hasResource && typeof(T).IsValueType)
+                response = null;
+            else
+                response = await policy.AuthorizeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
             return response ?? defaultDenial;
         }
         finally

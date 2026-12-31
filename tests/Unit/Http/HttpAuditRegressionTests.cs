@@ -12,6 +12,7 @@ using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Configuration;
 using Larasharp.Tests.Support.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Options;
@@ -206,9 +207,7 @@ public sealed class HttpAuditRegressionTests
     [Fact]
     public async Task IdempotentResponseDoesNotAbandonClaimWhenFlushFailsAfterCompleteOrRelease()
     {
-        var clock = new ManualTime();
-        var claimStore = new TrackingClaimStore(new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10)));
-        var store = new IdempotencyStore(clock, Options.Create(new HttpOptions()), claimStore);
+        var (claimStore, store) = CreateTrackedIdempotencyStore();
 
         var completeOwner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("flush-after-complete", "fp1", Token));
         var completeCtx = new DefaultHttpContext();
@@ -233,6 +232,82 @@ public sealed class HttpAuditRegressionTests
         Assert.Equal(1, claimStore.CompleteCount);
         Assert.Equal(1, claimStore.ReleaseCount);
         Assert.Equal(0, claimStore.AbandonCount);
+    }
+
+    [Fact]
+    public async Task IdempotentResponseRethrowsWithoutMutatingHeadersOrReleasingClaimWhenResponseHasStarted()
+    {
+        var (claimStore, store) = CreateTrackedIdempotencyStore();
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("started-boom", "fp1", Token));
+
+        var responseFeature = new StartedResponseFeature();
+        var ctx = new DefaultHttpContext();
+        ctx.Features.Set<IHttpResponseFeature>(responseFeature);
+        ctx.Response.Body = new MemoryStream();
+
+        var thrown = await Assert.ThrowsAsync<IOException>(() => IdempotentResponse.RunAsync(ctx, async c =>
+        {
+            c.Response.Headers["X-Custom"] = "sent";
+            await c.Response.Body.WriteAsync("{\"partial\":true}"u8.ToArray(), Token).ConfigureAwait(false);
+            responseFeature.MarkStarted();
+            throw new IOException("downstream failure after headers sent");
+        }, store, owner));
+
+        Assert.Equal("downstream failure after headers sent", thrown.Message);
+        Assert.Equal("sent", ctx.Response.Headers["X-Custom"].ToString());
+        Assert.Equal(0, claimStore.ReleaseCount);
+        Assert.Equal(0, claimStore.CompleteCount);
+        Assert.Equal(1, claimStore.AbandonCount);
+    }
+
+    private static (TrackingClaimStore ClaimStore, IdempotencyStore Store) CreateTrackedIdempotencyStore()
+    {
+        var clock = new ManualTime();
+        var claimStore = new TrackingClaimStore(new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10)));
+        var store = new IdempotencyStore(clock, Options.Create(new HttpOptions()), claimStore);
+        return (claimStore, store);
+    }
+
+    [Fact]
+    public async Task NegotiationMiddlewareFallsBackToOriginalPayloadWhenBufferedJsonHasUtf8BomOrInvalidJson()
+    {
+        var middleware = new NegotiationMiddleware(Options.Create(new HttpOptions()));
+
+        byte[] bomJson = [0xEF, 0xBB, 0xBF, .. "{\"ok\":true}"u8];
+        var (bomCtx, bomBody) = await InvokeToonNegotiationAsync(middleware, HttpMethods.Get, MediaTypes.JsonUtf8, bomJson);
+        Assert.Equal(StatusCodes.Status200OK, bomCtx.Response.StatusCode);
+        Assert.Equal(MediaTypes.JsonUtf8, bomCtx.Response.ContentType);
+        Assert.Equal(bomJson, bomBody);
+
+        var rawBytes = "not-valid-json"u8.ToArray();
+        var (invalidCtx, invalidBody) = await InvokeToonNegotiationAsync(middleware, HttpMethods.Get, MediaTypes.Json, rawBytes);
+        Assert.Equal(StatusCodes.Status200OK, invalidCtx.Response.StatusCode);
+        Assert.Equal(MediaTypes.Json, invalidCtx.Response.ContentType);
+        Assert.Equal(rawBytes, invalidBody);
+
+        var (headCtx, headBody) = await InvokeToonNegotiationAsync(middleware, HttpMethods.Head, MediaTypes.JsonUtf8, bomJson);
+        Assert.Equal(StatusCodes.Status200OK, headCtx.Response.StatusCode);
+        Assert.Equal(MediaTypes.JsonUtf8, headCtx.Response.ContentType);
+        Assert.Empty(headBody);
+    }
+
+    private static async Task<(DefaultHttpContext Context, byte[] Body)> InvokeToonNegotiationAsync(
+        NegotiationMiddleware middleware,
+        string method,
+        string contentType,
+        byte[] payload)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Method = method;
+        ctx.Request.Headers.Accept = MediaTypes.Toon;
+        using var output = new MemoryStream();
+        ctx.Response.Body = output;
+        await middleware.InvokeAsync(ctx, async c =>
+        {
+            c.Response.ContentType = contentType;
+            await c.Response.Body.WriteAsync(payload, Token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return (ctx, output.ToArray());
     }
 
     private static async Task CompleteEntryAsync(MemoryIdempotencyClaimStore store, string key, string fingerprint, int bodyLength)
@@ -596,6 +671,20 @@ public sealed class HttpAuditRegressionTests
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             ValueTask.FromException(new IOException("Client disconnected."));
+    }
+
+    private sealed class StartedResponseFeature : HttpResponseFeature
+    {
+        private bool started;
+
+        public override bool HasStarted => started;
+
+        public void MarkStarted()
+        {
+            started = true;
+            if (Headers is HeaderDictionary dictionary)
+                dictionary.IsReadOnly = true;
+        }
     }
 
     private sealed class UnbufferedCheckContent(string text) : HttpContent
