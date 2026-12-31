@@ -156,8 +156,16 @@ internal static class JsonAssertions
         }
         if (value.TryGetValue<double>(out var f64) && double.IsFinite(f64))
         {
-            number = Number.ToDecimal(f64);
-            return true;
+            try
+            {
+                number = Number.ToDecimal(f64);
+                return true;
+            }
+            catch (OverflowException)
+            {
+                number = 0;
+                return false;
+            }
         }
 
         number = 0;

@@ -25,6 +25,7 @@ using Larasharp.Framework.Queue;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Queue;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -596,7 +597,89 @@ public sealed class TestApplicationTests
         Assert.False(Directory.Exists(root));
     }
 
+    [Fact]
+    public async Task AssertJsonHandlesNumbersOutsideDecimalRange()
+    {
+        var app = await TestApplication.Create()
+            .MapRoutes(routes => routes.MapGet("/big", () => Results.Ok(new
+            {
+                huge = 1e30,
+                max = double.MaxValue,
+            })))
+            .BuildHttpAsync(Token);
+        await using (app.ConfigureAwait(true))
+        {
+            var response = (await app.Client.GetJsonAsync("/big", Token)).AssertOk();
+            response
+                .AssertJsonPath("huge", 1e30)
+                .AssertJsonPath("max", double.MaxValue)
+                .AssertJson(new { huge = 1e30, max = double.MaxValue });
+            Assert.Throws<TestAssertionException>(() => response.AssertJsonPath("huge", 2e30));
+        }
+    }
+
+    [Fact]
+    public async Task EventFakeAssertListeningWorksBeforeEventDispatcherIsResolved()
+    {
+        await using var app = TestApplication.Create()
+            .ConfigureServices(services =>
+            {
+                var registry = services.Last(item => item.ServiceType == typeof(JobRegistry)).ImplementationInstance as JobRegistry;
+                Assert.NotNull(registry);
+                registry.Add(typeof(SampleEventListener));
+            })
+            .FakeEvents()
+            .Build();
+
+        app.Events.AssertListening<SampleEvent, SampleEventListener>();
+        Assert.Throws<InvalidOperationException>(() => app.Events.AssertListening<CustomNamedNowEvent, SampleEventListener>());
+    }
+
+    [Fact]
+    public async Task BuildHttpAsyncStopsAndDisposesWebAppWhenPostStartFails()
+    {
+        var stopped = false;
+        var disposedCount = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TestApplication.Create()
+            .ConfigureServices(services =>
+            {
+                services.Configure<KestrelServerOptions>(kestrel =>
+                {
+                    kestrel.Listen(IPAddress.Loopback, 0);
+                    kestrel.Listen(IPAddress.Loopback, 0);
+                });
+                services.AddSingleton(_ => new TrackingDisposable(() => disposedCount++));
+                services.AddSingleton<IHostedService>(sp =>
+                {
+                    _ = sp.GetRequiredService<TrackingDisposable>();
+                    return new TrackingStopHostedService(() => stopped = true);
+                });
+            })
+            .BuildHttpAsync(Token));
+
+        Assert.True(stopped);
+        Assert.Equal(1, disposedCount);
+    }
+
     private static void DisposeSync(TestApplication app) => app.Dispose();
+
+    private sealed class TrackingStopHostedService(Action onStop) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            onStop();
+            return Task.CompletedTask;
+        }
+    }
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Registered in JobRegistry for EventFake.AssertListening verification.")]
+    private sealed class SampleEventListener : IListener<SampleEvent>
+    {
+        public Task HandleAsync(SampleEvent value, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     private sealed class TrackingDisposable(Action onDispose) : IDisposable
     {

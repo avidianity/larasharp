@@ -19,19 +19,19 @@ from cells_proof.traffic import Traffic
 from cells_proof.verdict import Verdict
 from process import exit_on_stop_signals
 from services import HOST, runs_linux_containers
-from verify_packages import Installer, pack_all
+from verify_packages import Installer, default_version, pack_all
 
 TENANTS = ("acme", "beta")
 # A router reads the routes once a second.
 ROUTES_LIMIT = 5
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.5.2", help="Package version to pack and test")
+    parser.add_argument("--version", default=default_version(), help="Package version to pack and test")
     parser.add_argument("--feed", type=Path, help="Use the packages in this directory instead of packing them")
     parser.add_argument("--keep", type=Path, help="Copy the logs, the answers and the journal into this directory")
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def build(options, scratch, programs):

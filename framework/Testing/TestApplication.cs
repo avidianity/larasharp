@@ -29,6 +29,7 @@ public sealed class TestApplication : IAsyncDisposable, IDisposable
         this.serviceProvider = serviceProvider;
         this.webApplication = webApplication;
         this.httpClient = httpClient;
+        fakes.Events?.Bind(services);
         client = httpClient is null ? null : new TestClient(httpClient, services);
     }
 

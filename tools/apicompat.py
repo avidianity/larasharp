@@ -11,6 +11,8 @@ import tempfile
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
+from verify_packages import default_version
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_PACKAGE = "Microsoft.DotNet.ApiCompat.Tool"
 TOOL_VERSION = "11.0.101"
@@ -20,7 +22,7 @@ NUGET_FLAT = "https://api.nuget.org/v3-flatcontainer"
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--feed", type=Path, required=True, help="Directory containing newly packed .nupkg files")
-    parser.add_argument("--version", default="0.5.2", help="Candidate package version")
+    parser.add_argument("--version", default=default_version(), help="Candidate package version")
     return parser.parse_args(argv)
 
 

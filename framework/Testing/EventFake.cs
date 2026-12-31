@@ -15,6 +15,7 @@ public sealed class EventFake : IEventDispatcher
     private readonly List<Type> excluded = [];
     private readonly IEventDispatcher? inner;
     private EventDispatcher? boundDispatcher;
+    private IServiceProvider? boundServices;
     private readonly bool allowForward;
     private readonly bool fakeByDefault;
 
@@ -135,11 +136,28 @@ public sealed class EventFake : IEventDispatcher
     public void AssertListening<TEvent, TListener>(EventDispatcher? dispatcher = null)
         where TEvent : class
     {
-        var target = dispatcher ?? inner as EventDispatcher ?? Volatile.Read(ref boundDispatcher)
-            ?? throw new InvalidOperationException("AssertListening requires an EventDispatcher argument or an inner EventDispatcher.");
-        var listening = target.Entries.Any(entry =>
+        var entries = ResolveEntries(dispatcher);
+        var listening = entries.Any(entry =>
             entry.Event.IsAssignableFrom(typeof(TEvent)) && entry.Listener == typeof(TListener));
         FakeCheck.That(listening, $"Expected {typeof(TListener).Name} to listen for {typeof(TEvent).Name}.");
+    }
+
+    internal void Bind(IServiceProvider services) =>
+        Volatile.Write(ref boundServices, services);
+
+    private IReadOnlyList<ListenerEntry> ResolveEntries(EventDispatcher? dispatcher)
+    {
+        var target = dispatcher ?? inner as EventDispatcher ?? Volatile.Read(ref boundDispatcher);
+        if (target is not null)
+            return target.Entries;
+        if (Volatile.Read(ref boundServices) is { } services)
+        {
+            using var scope = services.CreateScope();
+            var resolved = scope.ServiceProvider.GetService<EventDispatcher>();
+            if (resolved is not null)
+                return resolved.Entries;
+        }
+        throw new InvalidOperationException("AssertListening requires an EventDispatcher argument or an inner EventDispatcher.");
     }
 
     /// <summary>Throws unless the exact total number of events were recorded by the fake.</summary>

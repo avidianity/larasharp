@@ -165,6 +165,14 @@ def changed_files(base, root=ROOT):
     return sorted({name for output in found for name in output.split("\0") if name})
 
 
+def _test_area(parts, path, repository):
+    if parts[:2] == ["tests", "Architecture"]:
+        return "architecture", path
+    if len(parts) > 3 and "/".join(parts[1:3]) in repository.folders:
+        return "tests", "/".join(parts[1:3])
+    return "everything", path
+
+
 def area(path, repository):
     """Return what a path belongs to: documentation, architecture, a module, a test folder, or everything."""
     if DOCUMENTATION.fullmatch(path):
@@ -176,10 +184,8 @@ def area(path, repository):
         return "module", "Installer"
     if parts[0] == "framework" and len(parts) > 2 and parts[1] in repository.modules:
         return "module", parts[1]
-    if parts[:2] == ["tests", "Architecture"]:
-        return "architecture", path
-    if len(parts) > 3 and "/".join(parts[1:3]) in repository.folders:
-        return "tests", "/".join(parts[1:3])
+    if parts[0] == "tests":
+        return _test_area(parts, path, repository)
     return "everything", path
 
 

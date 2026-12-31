@@ -67,6 +67,7 @@ internal static class TestApplicationRuntime
         var fakes = new TestApplicationFakes();
         WebApplication? webApp = null;
         HttpClient? httpClient = null;
+        var started = false;
         try
         {
             var options = LoadOptions(rootPath, builder.Env);
@@ -100,21 +101,49 @@ internal static class TestApplicationRuntime
                 });
 
             await webApp.StartAsync(cancellationToken).ConfigureAwait(false);
+            started = true;
+            var baseAddress = new Uri(webApp.Urls.Single());
             var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
             httpClient = new HttpClient(handler, disposeHandler: true)
             {
-                BaseAddress = new Uri(webApp.Urls.Single()),
+                BaseAddress = baseAddress,
             };
             return new TestApplication(rootPath, builder.Clock, webApp.Services, fakes, webApplication: webApp, httpClient: httpClient);
         }
         catch
         {
+            await CleanupHttpAsync(httpClient, webApp, started, fakes, rootPath).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async Task CleanupHttpAsync(
+        HttpClient? httpClient,
+        WebApplication? webApp,
+        bool started,
+        TestApplicationFakes fakes,
+        string rootPath)
+    {
+        try
+        {
             httpClient?.Dispose();
             if (webApp is not null)
-                await webApp.DisposeAsync().ConfigureAwait(false);
+            {
+                try
+                {
+                    if (started)
+                        await webApp.StopAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    await webApp.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
             fakes.Dispose();
             TestApplication.DeleteDirectorySafe(rootPath);
-            throw;
         }
     }
 

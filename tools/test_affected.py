@@ -145,7 +145,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_unknown_paths_select_everything(self):
         for path in ("new-file", "framework/New/Any.cs", "framework/Any.cs", "tests/Unit/New/Any.cs", "tests/Unit/Any.cs",
-                     "tests/Support/Core/Any.cs", "tests/Interop/Echo/package.json", "app/Any.cs", "tools/check.py",
+                     "tests/Support/Core/Any.cs", "tests/Interop/Echo/package.json", "other/Unit/Queue/Any.cs", "app/Any.cs", "tools/check.py",
                      "framework/Queue/Larasharp.Queue.csproj", "framework/Queue/packages.lock.json", "global.json",
                      "Directory.Packages.props", ".github/workflows/ci.yml", "README.md.cs/x"):
             with self.subTest(path):

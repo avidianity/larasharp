@@ -5,6 +5,8 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
+import apicompat
+import verify_cells
 import verify_packages
 
 
@@ -13,6 +15,8 @@ class DefaultVersionTests(unittest.TestCase):
         expected = ET.parse(verify_packages.INSTALLER_PROJECT).findtext("./PropertyGroup/VersionPrefix").strip()
         self.assertEqual(expected, verify_packages.default_version())
         self.assertEqual(expected, verify_packages.parse_args([]).version)
+        self.assertEqual(expected, verify_cells.parse_args([]).version)
+        self.assertEqual(expected, apicompat.parse_args(["--feed", "."]).version)
 
     def test_default_version_reads_custom_project_and_rejects_missing_prefix(self):
         with tempfile.TemporaryDirectory() as directory:
