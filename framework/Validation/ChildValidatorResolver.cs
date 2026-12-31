@@ -12,6 +12,14 @@ internal static class ChildValidatorResolver
         "Trimming",
         "IL2075:Target parameter argument does not satisfy DynamicallyAccessedMembersAttribute",
         Justification = "FluentValidation's ChildValidatorAdaptor exposes the public GetValidator method.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2062:Value passed to parameter 'type' of method 'System.Activator.CreateInstance(Type)' can not be statically determined",
+        Justification = "The validated model and property types are already rooted by the enclosing validator registration.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2072:Target parameter argument does not satisfy DynamicallyAccessedMembersAttribute",
+        Justification = "ValidationContext<T> and validated property types are already rooted by the enclosing validator registration.")]
     public static IValidator? TryGet(IChildValidatorAdaptor adaptor)
     {
         var getValidator = adaptor.GetType().GetMethod("GetValidator", BindingFlags.Instance | BindingFlags.Public);
