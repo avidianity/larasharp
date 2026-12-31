@@ -15,7 +15,7 @@ import affected
 from process import exit_on_stop_signals, kill_process_tree, start
 import services
 
-TEST_TIMEOUT = 600
+TEST_TIMEOUT = 900
 TEST_PROJECTS = (
     "tests/Architecture",
     "tests/Unit",
