@@ -59,6 +59,12 @@ internal sealed partial class HttpErrorReportSink(
 
     private sealed class ReportScope(ActiveReport? previous) : IDisposable
     {
-        public void Dispose() => Current.Value = previous;
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+                Current.Value = previous;
+        }
     }
 }

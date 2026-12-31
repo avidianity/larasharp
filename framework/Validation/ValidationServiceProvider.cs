@@ -111,7 +111,7 @@ public sealed class ValidationServiceProvider : IServiceProviderModule
             }
 
             if (validator is FluentValidation.Validators.IChildValidatorAdaptor adaptor
-                && TryGetChildValidator(adaptor) is { } child)
+                && ChildValidatorResolver.TryGet(adaptor) is { } child)
             {
                 InspectValidator(services, isService, child, visited);
             }
@@ -148,9 +148,6 @@ public sealed class ValidationServiceProvider : IServiceProviderModule
                 }
             }
         }
-
-        private static IValidator? TryGetChildValidator(FluentValidation.Validators.IChildValidatorAdaptor adaptor) =>
-            adaptor.GetType().GetField("_validator", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(adaptor) as IValidator;
 
         private static void EnsureRequiredService(
             IServiceProvider services,

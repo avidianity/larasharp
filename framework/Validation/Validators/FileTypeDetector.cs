@@ -13,6 +13,7 @@ namespace Larasharp.Framework.Validation.Validators;
 internal static class FileTypeDetector
 {
     internal const string Html = "text/html";
+    internal const string Svg = "image/svg+xml";
     internal const string PlainText = "text/plain";
     internal const string Csv = "text/csv";
     internal const string Json = "application/json";
@@ -43,7 +44,7 @@ internal static class FileTypeDetector
             return null;
         }
 
-        if (ImageHeader.Inspect(file, allowSvg: true) is { } image)
+        if (ImageHeader.Inspect(file, allowSvg: false) is { } image)
         {
             return image.MimeType;
         }
@@ -54,7 +55,7 @@ internal static class FileTypeDetector
             return null;
         }
 
-        return DetectBinary(file, head, declaredType) ?? DetectText(file, head, declaredType);
+        return DetectBinary(file, head, declaredType) ?? DetectText(file, declaredType);
     }
 
     private static byte[] ReadHead(IFormFile file)
@@ -165,26 +166,50 @@ internal static class FileTypeDetector
         return !NonVideoFtypBrands.Contains(brand, StringComparer.Ordinal);
     }
 
-    private static string? DetectText(IFormFile file, ReadOnlySpan<byte> head, string declaredType)
+    internal static bool IsSvgDocument(IFormFile file)
+    {
+        var text = MarkupHeadReader.ReadSignificantHead(file, HeadBytes);
+        if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return MarkupHeadReader.ReadXmlRootHead(file, HeadBytes).StartsWith("<svg", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? DetectText(IFormFile file, string declaredType)
     {
         if (!IsCleanUtf8Text(file))
         {
             return null;
         }
 
-        var start = head.StartsWith(Utf8Bom) ? head[Utf8Bom.Length..] : head;
-        var text = Encoding.UTF8.GetString(start).TrimStart();
+        var text = MarkupHeadReader.ReadSignificantHead(file, HeadBytes);
         if ((text.StartsWith('{', StringComparison.Ordinal) || text.StartsWith('[', StringComparison.Ordinal)) && IsJsonDocument(file))
             return Json;
-        if (HtmlMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase)))
-            return Html;
+        if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+            return Svg;
         if (text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
-            return Xml;
+            return ClassifyXmlDocument(file, text);
+        if (ContainsHtmlMarker(text))
+            return Html;
         return Csv.Equals(declaredType, StringComparison.OrdinalIgnoreCase) ? Csv : PlainText;
     }
 
+    private static string ClassifyXmlDocument(IFormFile file, string text)
+    {
+        var root = MarkupHeadReader.ReadXmlRootHead(file, HeadBytes);
+        if (root.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+            return Svg;
+        if (ContainsHtmlMarker(root) || ContainsHtmlMarker(text))
+            return Html;
+        return Xml;
+    }
+
+    private static bool ContainsHtmlMarker(string text) =>
+        HtmlMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Streams the whole file and accepts it only when every byte is valid UTF-8 without NUL or binary control characters.</summary>
-    private static bool IsCleanUtf8Text(IFormFile file)
+    internal static bool IsCleanUtf8Text(IFormFile file)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(TextChunkBytes + 4);
         try

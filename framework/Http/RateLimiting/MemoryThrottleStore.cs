@@ -4,10 +4,24 @@ using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Http.RateLimiting;
 
-internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, ISingleServerOnly
+internal sealed class MemoryThrottleStore : IThrottleStore, ISingleServerOnly
 {
+    internal const int DefaultMaxEntries = 10_000;
+
+    private readonly TimeProvider time;
+    private readonly int maxEntries;
     private readonly ConcurrentDictionary<(string Name, string Caller), Counter> local = new();
+    private readonly Lock evictionGate = new();
     private long nextSweep;
+    private long accessSequence;
+
+    public MemoryThrottleStore(TimeProvider time, int maxEntries = DefaultMaxEntries)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxEntries, 0);
+        this.time = time;
+        this.maxEntries = maxEntries;
+    }
 
     public string SingleServerReason => "MemoryThrottleStore keeps HTTP rate-limit counters in process memory.";
     public string SingleServerFix => "Set CACHE_STORE to a shared cache driver or register a shared IThrottleStore. See docs/modules.md#package-directory.";
@@ -27,8 +41,12 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, I
         var key = (limiter, caller);
         while (true)
         {
-            var counter = local.GetOrAdd(key, _ => new Counter(now + window));
-            if (counter.TryIncrement(now, window) is { } result)
+            if (local.Count >= maxEntries && !local.ContainsKey(key))
+                EvictIfNeeded(now);
+
+            var sequence = Interlocked.Increment(ref accessSequence);
+            var counter = local.GetOrAdd(key, _ => new Counter(now + window, sequence));
+            if (counter.TryIncrement(now, window, sequence) is { } result)
                 return ValueTask.FromResult(((long)result.Count, result.ResetAt));
 
             local.TryRemove(new KeyValuePair<(string, string), Counter>(key, counter));
@@ -52,6 +70,36 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, I
             return;
         }
 
+        EvictExpired(now);
+    }
+
+    private void EvictIfNeeded(DateTimeOffset now)
+    {
+        if (local.Count < maxEntries)
+            return;
+
+        lock (evictionGate)
+        {
+            EvictExpired(now);
+            if (local.Count < maxEntries)
+                return;
+
+            var oldest = local
+                .OrderBy(static pair => pair.Value.LastAccessed)
+                .ToArray();
+
+            foreach (var (key, counter) in oldest)
+            {
+                if (local.Count < maxEntries)
+                    break;
+                if (counter.TryForceEvict())
+                    local.TryRemove(new KeyValuePair<(string, string), Counter>(key, counter));
+            }
+        }
+    }
+
+    private void EvictExpired(DateTimeOffset now)
+    {
         foreach (var (key, counter) in local)
         {
             if (counter.TryEvict(now))
@@ -59,15 +107,19 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, I
         }
     }
 
-    private sealed class Counter(DateTimeOffset resetAt)
+    private sealed class Counter(DateTimeOffset resetAt, long initialSequence)
     {
         private readonly Lock gate = new();
         private DateTimeOffset resetAt = resetAt;
+        private long lastAccessed = initialSequence;
         private int count;
         private bool evicted;
 
-        public (int Count, DateTimeOffset ResetAt)? TryIncrement(DateTimeOffset now, TimeSpan window)
+        public long LastAccessed => Volatile.Read(ref lastAccessed);
+
+        public (int Count, DateTimeOffset ResetAt)? TryIncrement(DateTimeOffset now, TimeSpan window, long sequence)
         {
+            Volatile.Write(ref lastAccessed, sequence);
             lock (gate)
             {
                 if (evicted)
@@ -97,6 +149,17 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, I
             lock (gate)
             {
                 if (evicted || now < resetAt)
+                    return false;
+                evicted = true;
+                return true;
+            }
+        }
+
+        public bool TryForceEvict()
+        {
+            lock (gate)
+            {
+                if (evicted)
                     return false;
                 evicted = true;
                 return true;

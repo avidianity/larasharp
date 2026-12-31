@@ -25,6 +25,7 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
             return;
 
         List<Waiter>? matched = null;
+        List<(Waiter Waiter, Exception Error)>? failed = null;
         lock (gate)
         {
             if (closed)
@@ -33,17 +34,31 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
             var target = type == ProcessOutputType.Out ? stdout : stderr;
             target.Append(chunk);
             Volatile.Write(ref lastActivityTimestamp, Stopwatch.GetTimestamp());
-            matched = MatchWaitersLocked(type, chunk);
+            if (waiters.Count > 0)
+                (matched, failed) = MatchWaitersLocked(type, target.ToString());
         }
 
+        CompleteWaiterOutcomes(matched, failed);
+
+        if (!quiet && callback is not null && CallbackError is null)
+            InvokeCallback(type, chunk);
+    }
+
+    private static void CompleteWaiterOutcomes(
+        List<Waiter>? matched,
+        List<(Waiter Waiter, Exception Error)>? failed)
+    {
         if (matched is not null)
         {
             foreach (var waiter in matched)
                 waiter.Signal.TrySetResult(true);
         }
 
-        if (!quiet && callback is not null && CallbackError is null)
-            InvokeCallback(type, chunk);
+        if (failed is not null)
+        {
+            foreach (var (waiter, error) in failed)
+                waiter.Signal.TrySetException(error);
+        }
     }
 
     /// <summary>Stops accepting output once the result has been captured, even if readers are still attached.</summary>
@@ -99,6 +114,21 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
         }
     }
 
+    public void UnregisterWaiter(Task<bool> waiterTask)
+    {
+        lock (gate)
+        {
+            for (var i = waiters.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(waiters[i].Signal.Task, waiterTask))
+                {
+                    waiters.RemoveAt(i);
+                    break;
+                }
+            }
+        }
+    }
+
     public void CompleteWaiters()
     {
         List<Waiter> pending;
@@ -129,23 +159,33 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
         }
     }
 
-    private List<Waiter>? MatchWaitersLocked(ProcessOutputType type, string chunk)
+    private (List<Waiter>? Matched, List<(Waiter Waiter, Exception Error)>? Failed) MatchWaitersLocked(
+        ProcessOutputType type,
+        string accumulated)
     {
-        if (waiters.Count == 0)
-            return null;
-
         List<Waiter>? matched = null;
+        List<(Waiter Waiter, Exception Error)>? failed = null;
         for (var i = waiters.Count - 1; i >= 0; i--)
         {
-            if (!waiters[i].Predicate(type, chunk))
-                continue;
+            var waiter = waiters[i];
+            try
+            {
+                if (!waiter.Predicate(type, accumulated))
+                    continue;
 
-            matched ??= [];
-            matched.Add(waiters[i]);
-            waiters.RemoveAt(i);
+                matched ??= [];
+                matched.Add(waiter);
+                waiters.RemoveAt(i);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                failed ??= [];
+                failed.Add((waiter, error));
+                waiters.RemoveAt(i);
+            }
         }
 
-        return matched;
+        return (matched, failed);
     }
 
     private static string ReadCursorLocked(StringBuilder builder, ref int cursor)

@@ -54,12 +54,8 @@ public sealed class HttpHardeningTests
 
         var missingIpA = new DefaultHttpContext();
         var missingIpB = new DefaultHttpContext();
-        var callerA = options.Caller(missingIpA);
-        var callerB = options.Caller(missingIpB);
-        Assert.NotEqual("anonymous:", callerA);
-        Assert.NotEqual("anonymous:", callerB);
-        Assert.NotEqual(callerA, callerB);
-        Assert.Equal(callerA, options.Caller(missingIpA));
+        Assert.Equal("anonymous:unknown", options.Caller(missingIpA));
+        Assert.Equal("anonymous:unknown", options.Caller(missingIpB));
 
         var bearerA = new DefaultHttpContext();
         bearerA.Connection.RemoteIpAddress = IPAddress.Loopback;
@@ -207,6 +203,67 @@ public sealed class HttpHardeningTests
             store.IncrementAsync("api", "caller", TimeSpan.Zero, TestApi.Cancellation).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             store.IncrementAsync("api", "caller", TimeSpan.FromSeconds(-1), TestApi.Cancellation).AsTask());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MemoryThrottleStore(new ManualTime(), maxEntries: 0));
+    }
+
+    [Fact]
+    public async Task MemoryThrottleStoreEnforcesMaxEntriesAndEvictsOldest()
+    {
+        var clock = new ManualTime();
+        var store = new MemoryThrottleStore(clock, maxEntries: 3);
+        var window = TimeSpan.FromMinutes(1);
+
+        Assert.Equal(1, (await store.IncrementAsync("api", "c1", window, TestApi.Cancellation)).Count);
+        Assert.Equal(1, (await store.IncrementAsync("api", "c2", window, TestApi.Cancellation)).Count);
+        Assert.Equal(1, (await store.IncrementAsync("api", "c3", window, TestApi.Cancellation)).Count);
+        Assert.Equal(3, store.TrackedCount);
+
+        // Touch c1 so c2 becomes the least recently accessed entry.
+        Assert.Equal(2, (await store.IncrementAsync("api", "c1", window, TestApi.Cancellation)).Count);
+
+        // Adding c4 must evict c2 and keep TrackedCount bounded at 3.
+        Assert.Equal(1, (await store.IncrementAsync("api", "c4", window, TestApi.Cancellation)).Count);
+        Assert.Equal(3, store.TrackedCount);
+        Assert.Equal(3, (await store.IncrementAsync("api", "c1", window, TestApi.Cancellation)).Count);
+        Assert.Equal(1, (await store.IncrementAsync("api", "c2", window, TestApi.Cancellation)).Count);
+        Assert.Equal(3, store.TrackedCount);
+    }
+
+    [Fact]
+    public async Task ReportScopeDoubleDisposeDoesNotClobberLaterScope()
+    {
+        await using var app = CreateHardeningApp();
+        IReadOnlyDictionary<string, object?>? captured = null;
+        var channel = new CaptureReportSink(fields => captured = fields);
+        var sink = new HttpErrorReportSink(
+            app.Service<ErrorReporter>(),
+            app.Service<ILogger<Larasharp.Framework.Foundation.ExceptionHandler>>(),
+            channel);
+        var firstContext = new DefaultHttpContext { TraceIdentifier = "req-1" };
+        var secondContext = new DefaultHttpContext { TraceIdentifier = "req-2" };
+
+        var firstScope = HttpErrorReportSink.BeginScope(firstContext, new HttpException("first", new InvalidOperationException("first")));
+        firstScope.Dispose();
+
+        using var secondScope = HttpErrorReportSink.BeginScope(secondContext, new HttpException("second", new InvalidOperationException("second")));
+        firstScope.Dispose();
+
+        await sink.ReportAsync(new InvalidOperationException("boom"), LogLevel.Error, new Dictionary<string, object?>(), TestApi.Cancellation);
+        Assert.NotNull(captured);
+        Assert.Equal("req-2", captured["requestId"]);
+    }
+
+    private sealed class CaptureReportSink(Action<IReadOnlyDictionary<string, object?>> onReport) : Larasharp.Framework.Foundation.Contracts.IExceptionReportSink
+    {
+        public Task ReportAsync(
+            Exception exception,
+            LogLevel level,
+            IReadOnlyDictionary<string, object?> context,
+            CancellationToken cancellationToken = default)
+        {
+            onReport(context);
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

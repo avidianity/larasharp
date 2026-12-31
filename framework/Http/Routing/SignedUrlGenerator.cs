@@ -98,7 +98,8 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
                 nameof(url));
         }
 
-        var segments = SignedUrlCodec.ParseQuerySegments(rawQuery);
+        if (!SignedUrlCodec.TryParseQuerySegments(rawQuery, out var segments))
+            throw new ArgumentException("A valid URL is required.", nameof(url));
         EnsureNoReservedParameters(segments, nameof(url));
 
         var queryParts = new List<string>(segments.Count + 2);
@@ -122,7 +123,8 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
             if (!SignedUrlCodec.TryParseTarget(url, absolute, out var prefix, out var rawQuery, out _))
                 return false;
 
-            var segments = SignedUrlCodec.ParseQuerySegments(rawQuery);
+            if (!SignedUrlCodec.TryParseQuerySegments(rawQuery, out var segments))
+                return false;
 
             var ignored = BuildIgnoredSet(ignoreQuery);
             if (!TryExtractVerificationData(segments, ignored, out var signatureHex, out var canonicalParts))
@@ -156,9 +158,8 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
         {
             if (string.Equals(segment.DecodedKey, SignedUrlCodec.SignatureParameter, StringComparison.OrdinalIgnoreCase))
             {
-                if (hasSignature || segment.RawValue is null)
+                if (hasSignature || segment.RawValue is null || !SignedUrlCodec.TryDecodeComponent(segment.RawValue, out signatureHex))
                     return false;
-                signatureHex = SignedUrlCodec.DecodeComponent(segment.RawValue);
                 hasSignature = true;
                 continue;
             }
@@ -181,7 +182,8 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
 
     private bool IsValidFutureExpiry(string? rawValue) =>
         rawValue is not null
-        && SignedUrlCodec.TryParseUnixSeconds(SignedUrlCodec.DecodeComponent(rawValue), out var expiresUnix)
+        && SignedUrlCodec.TryDecodeComponent(rawValue, out var decoded)
+        && SignedUrlCodec.TryParseUnixSeconds(decoded, out var expiresUnix)
         && expiresUnix > timeProvider.GetUtcNow().ToUnixTimeSeconds();
 
     private HashSet<string> BuildIgnoredSet(IEnumerable<string>? ignoreQuery)

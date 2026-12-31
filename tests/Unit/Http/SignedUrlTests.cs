@@ -141,6 +141,10 @@ public sealed class SignedUrlTests
         Assert.False(generator.HasValidSignature("https://example.com/files/doc?signature"));
         Assert.False(generator.HasValidSignature("https://example.com/files/doc?signature=%ZZ"));
         Assert.False(generator.HasValidSignature("https://example.com/files/doc?%ZZ=1&signature=" + new string('a', 64)));
+        Assert.False(generator.HasValidSignature("https://example.com/files/doc?%E0%A4%A=1&signature=" + new string('a', 64)));
+        Assert.False(generator.HasValidSignature("https://example.com/files/doc?id=%&signature=" + new string('a', 64)));
+        Assert.False(generator.HasValidSignature("https://example.com/files/doc?signature=%2"));
+        Assert.False(generator.HasValidSignature("https://example.com/files/doc?expires=%2&signature=" + new string('a', 64)));
         Assert.False(generator.HasValidSignature(""));
         Assert.False(generator.HasValidSignature("   "));
         Assert.False(generator.HasValidSignature("//example.com/files/doc?signature=" + new string('a', 64), absolute: false));

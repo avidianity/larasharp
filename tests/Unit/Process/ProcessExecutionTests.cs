@@ -236,6 +236,53 @@ public sealed class ProcessExecutionTests
     }
 
     [Fact]
+    public async Task WaitUntilHandlesPredicateExceptionsCrossChunkMatchesAndCancelledWaiters()
+    {
+        var buffer = new ProcessOutputBuffer(callback: null, quiet: false);
+        var throwingWaiter = buffer.RegisterWaiter((_, _) => throw new InvalidOperationException("predicate boom"));
+        var crossChunkWaiter = buffer.RegisterWaiter((type, data) => type == ProcessOutputType.Out && data.Contains("READY", StringComparison.Ordinal));
+        var cancelledCalls = 0;
+        var cancelledWaiter = buffer.RegisterWaiter((_, _) =>
+        {
+            Interlocked.Increment(ref cancelledCalls);
+            return false;
+        });
+
+        buffer.UnregisterWaiter(cancelledWaiter);
+        buffer.Append(ProcessOutputType.Out, "REA");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => throwingWaiter);
+        Assert.False(crossChunkWaiter.IsCompleted);
+
+        buffer.Append(ProcessOutputType.Out, "DY\nMORE");
+        Assert.True(await crossChunkWaiter.ConfigureAwait(true));
+        Assert.Equal("READY\nMORE", buffer.GetOutput());
+        Assert.Equal(0, Volatile.Read(ref cancelledCalls));
+
+        var factory = CreateFactory();
+        var token = TestContext.Current.CancellationToken;
+        var splitCommand = OperatingSystem.IsWindows()
+            ? "powershell -NoProfile -Command \"[Console]::Out.Write('REA'); [Console]::Out.Flush(); Start-Sleep -Milliseconds 100; [Console]::Out.WriteLine('DY'); [Console]::Out.WriteLine('TAIL')\""
+            : "printf 'REA'; sleep 0.1; printf 'DY\\nTAIL\\n'";
+
+        var started = factory.Start(splitCommand);
+        var matched = await started.WaitUntilAsync((_, data) => data.Contains("READY", StringComparison.Ordinal), token);
+        Assert.Contains("READY", matched.Output, StringComparison.Ordinal);
+        var completed = await started.WaitAsync(token);
+        Assert.True(completed.Successful);
+        Assert.Contains("TAIL", completed.Output, StringComparison.Ordinal);
+
+        var sleeper = OperatingSystem.IsWindows() ? "ping -n 31 127.0.0.1 >nul" : "sleep 30";
+        var running = factory.Start(sleeper);
+        using var cancelWait = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            running.WaitUntilAsync((_, _) => false, cancelWait.Token));
+        ((IDisposable)running).Dispose();
+        var disposedResult = await running.WaitAsync(token);
+        Assert.False(running.Running);
+        Assert.NotNull(disposedResult);
+    }
+
+    [Fact]
     public async Task ValidatesConfigurationGuardsAndExecutableExtraction()
     {
         var factory = CreateFactory();

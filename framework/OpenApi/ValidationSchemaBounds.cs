@@ -1,10 +1,10 @@
 using FluentValidation;
 using FluentValidation.Validators;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Validation;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.OpenApi;
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace Larasharp.Framework.OpenApi;
@@ -43,7 +43,7 @@ internal static class ValidationSchemaBounds
     }
 
     public static IValidator? TryGetChildValidator(IChildValidatorAdaptor adaptor) =>
-        adaptor.GetType().GetField("_validator", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(adaptor) as IValidator;
+        ChildValidatorResolver.TryGet(adaptor);
 
     private static void ApplyNestedItemRules(OpenApiSchema schema, IPreflightInspectable inspectable)
     {

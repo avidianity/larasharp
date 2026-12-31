@@ -27,7 +27,8 @@ internal static class InstalledPackages
         var ordered = new List<string>();
         while (waiting.Count > 0)
         {
-            var next = waiting.First(package => !waiting.Any(other => package.References.Contains(other.Name)));
+            var next = waiting.FirstOrDefault(package => !waiting.Any(other => package.References.Contains(other.Name)))
+                ?? waiting[0];
             waiting.Remove(next);
             ordered.AddRange(next.Providers);
         }

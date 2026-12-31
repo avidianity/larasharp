@@ -146,19 +146,22 @@ public sealed partial class SettingsStore
         var processEnv = ReadProcessEnvironment();
         if (read(new Env(processEnv)) is { } fromProcess)
             return fromProcess;
-        var path = SelectFallbackEnvironmentFile(root, processEnv);
-        return path is null ? null : read(new Env(new Dictionary<string, string>(ReadFileRaw(path), StringComparer.Ordinal)));
+        if (SelectFallbackEnvironmentFile(root, processEnv) is not { } fallback)
+            return null;
+        if (!fallback.IsSample)
+            FileProtection.Check(fallback.Path);
+        return read(new Env(new Dictionary<string, string>(ReadFileRaw(fallback.Path), StringComparer.Ordinal)));
     }
 
-    private static string? SelectFallbackEnvironmentFile(string root, Dictionary<string, string> processEnv)
+    private static (string Path, bool IsSample)? SelectFallbackEnvironmentFile(string root, Dictionary<string, string> processEnv)
     {
         var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
         var selected = EnvironmentSelection.SelectFile(root, target);
         if (File.Exists(selected))
-            return selected;
+            return (selected, IsSample: false);
         if (processEnv.ContainsKey("APP_NAME") || target is not (null or "local"))
             return null;
         var sample = Path.Combine(root, ".env.example");
-        return File.Exists(sample) ? sample : null;
+        return File.Exists(sample) ? (sample, IsSample: true) : null;
     }
 }

@@ -87,9 +87,6 @@ public sealed class HttpOptions
         if (NormalizeIp(context.Connection.RemoteIpAddress) is { } ip)
             return "anonymous:" + ip;
 
-        var scope = !string.IsNullOrWhiteSpace(context.TraceIdentifier)
-            ? context.TraceIdentifier
-            : Guid.NewGuid().ToString("N");
-        return "anonymous:ephemeral:" + scope;
+        return "anonymous:unknown";
     }
 }

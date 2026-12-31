@@ -82,7 +82,8 @@ public sealed class PackageListGeneratorTests
             Assert.Contains($"\"Shop.{name}\", ", generated, StringComparison.Ordinal);
         foreach (var name in new[] { "Base", "Generic" })
             Assert.DoesNotContain($"Shop.{name}", generated, StringComparison.Ordinal);
-        Assert.Contains("Shop.Other.Hidden", generated, StringComparison.Ordinal);
+        Assert.Contains("\"Shop.Other+Hidden\", ", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("Shop.Other.Hidden", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("\"Shop.Other\"", generated, StringComparison.Ordinal);
     }
 
@@ -136,6 +137,51 @@ public sealed class PackageListGeneratorTests
         var generated = Assert.Single(Run(source, FirstParty).Sources);
         foreach (var name in new[] { "Derived", "Listener", "Seed", "Handler", "Job", "Notice", "Policy" })
             Assert.Contains($"\"Shop.{name}\", ", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmitsClrReflectionNamesForDeeplyNestedAndGlobalNestedTypes()
+    {
+        var source = """
+            [Larasharp.Framework.Foundation.PackageList]
+            internal static partial class Packages;
+
+            internal sealed class GlobalOuter
+            {
+                private sealed class GlobalInner : Larasharp.Framework.Foundation.Contracts.IServiceProviderModule
+                {
+                    public void Register(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+                }
+            }
+
+            namespace Shop.@event
+            {
+                internal sealed class Outer
+                {
+                    private sealed class Middle
+                    {
+                        private sealed class Inner : Larasharp.Framework.Foundation.Contracts.IServiceProviderModule
+                        {
+                            public void Register(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+                        }
+                    }
+                }
+            }
+            """;
+        var generated = Assert.Single(Run(source).Sources);
+        Assert.Contains("\"GlobalOuter+GlobalInner\", ", generated, StringComparison.Ordinal);
+        Assert.Contains("\"Shop.event.Outer+Middle+Inner\", ", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CyclicPackageReferencesBreakDeterministicallyWithoutCrashing()
+    {
+        var betaStub = Compile("Acme.Beta", Provider("Acme.Beta"));
+        var alpha = Compile("Acme.Alpha", Provider("Acme.Alpha") + " public class UseBeta { public Acme.Beta.Provider? Used; }", betaStub);
+        var beta = Compile("Acme.Beta", Provider("Acme.Beta") + " public class UseAlpha { public Acme.Alpha.Provider? Used; }", alpha);
+
+        Assert.Equal(["Acme.Alpha.Provider", "Acme.Beta.Provider"], List(Run(Marked, beta, alpha)));
+        Assert.Equal(["Acme.Alpha.Provider", "Acme.Beta.Provider"], List(Run(Marked, alpha, beta)));
     }
 
     [Fact]

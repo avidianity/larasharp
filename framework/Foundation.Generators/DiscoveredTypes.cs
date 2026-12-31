@@ -83,8 +83,19 @@ internal static class DiscoveredTypes
     /// <summary>Names the type as text, because generated code cannot refer to private or obsolete types.</summary>
     private static string Argument(INamedTypeSymbol type)
     {
-        // The linker accepts documentation names without the T: prefix.
-        var name = type.GetDocumentationCommentId()!.Substring(2);
+        var name = ReflectionName(type);
         return SymbolDisplay.FormatLiteral(name, true) + ", " + SymbolDisplay.FormatLiteral(type.ContainingAssembly.Name, true);
+    }
+
+    private static string ReflectionName(INamedTypeSymbol type)
+    {
+        if (type.ContainingType is { } containing)
+            return ReflectionName(containing) + "+" + type.MetadataName;
+
+        var parts = new Stack<string>();
+        parts.Push(type.MetadataName);
+        for (var ns = type.ContainingNamespace; ns is { IsGlobalNamespace: false }; ns = ns.ContainingNamespace)
+            parts.Push(ns.MetadataName);
+        return string.Join(".", parts);
     }
 }

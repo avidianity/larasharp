@@ -138,6 +138,12 @@ internal static class ValidationSetup
 
     private sealed class CatalogScope(MessageCatalog? previous) : IDisposable
     {
-        public void Dispose() => Scoped.Value = previous;
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+                Scoped.Value = previous;
+        }
     }
 }

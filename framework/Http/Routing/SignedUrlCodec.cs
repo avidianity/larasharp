@@ -62,25 +62,38 @@ internal static class SignedUrlCodec
         return true;
     }
 
-    internal static List<QuerySegment> ParseQuerySegments(string rawQuery)
+    internal static bool TryParseQuerySegments(string rawQuery, out List<QuerySegment> segments)
     {
-        var segments = new List<QuerySegment>();
+        segments = [];
         if (rawQuery.Length == 0)
-            return segments;
+            return true;
 
         foreach (var rawSegment in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var eqIndex = rawSegment.IndexOf('=', StringComparison.Ordinal);
             var rawKey = eqIndex < 0 ? rawSegment : rawSegment[..eqIndex];
             var rawValue = eqIndex < 0 ? null : rawSegment[(eqIndex + 1)..];
-            segments.Add(new QuerySegment(rawSegment, DecodeComponent(rawKey), rawValue));
+            if (!TryDecodeComponent(rawKey, out var decodedKey))
+                return false;
+            segments.Add(new QuerySegment(rawSegment, decodedKey, rawValue));
         }
 
-        return segments;
+        return true;
     }
 
-    internal static string DecodeComponent(string value) =>
-        Uri.UnescapeDataString(value.Replace('+', ' '));
+    internal static bool TryDecodeComponent(string value, out string decoded)
+    {
+        try
+        {
+            decoded = Uri.UnescapeDataString(value.Replace('+', ' '));
+            return true;
+        }
+        catch (UriFormatException)
+        {
+            decoded = string.Empty;
+            return false;
+        }
+    }
 
     internal static bool TryDecodeSignature(string hex, Span<byte> destination)
     {

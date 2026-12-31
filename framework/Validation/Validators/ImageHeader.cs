@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 
 namespace Larasharp.Framework.Validation.Validators;
 
@@ -19,17 +18,19 @@ internal static class ImageHeader
         }
 
         var buffer = ReadHeader(file);
-        return buffer.Length == 0 ? null : DetectFormat(buffer, allowSvg);
+        return buffer.Length == 0 ? null : DetectFormat(file, buffer, allowSvg);
     }
 
-    private static ImageInfo? DetectFormat(ReadOnlySpan<byte> data, bool allowSvg) =>
+    private static ImageInfo? DetectFormat(IFormFile file, ReadOnlySpan<byte> data, bool allowSvg) =>
         TryPng(data)
         ?? TryGif(data)
         ?? TryBmp(data)
         ?? TryWebp(data)
         ?? TryJpeg(data)
         ?? TryAvif(data)
-        ?? (allowSvg ? TrySvg(data) : null);
+        ?? (allowSvg && FileTypeDetector.IsCleanUtf8Text(file) && FileTypeDetector.IsSvgDocument(file)
+            ? new ImageInfo("image/svg+xml", 0, 0)
+            : null);
 
     private static byte[] ReadHeader(IFormFile file)
     {
@@ -221,16 +222,6 @@ internal static class ImageHeader
         && (data.Slice(8, 4).SequenceEqual("avif"u8) || data.Slice(8, 4).SequenceEqual("avis"u8))
             ? new ImageInfo("image/avif", 0, 0)
             : null;
-
-    private static ImageInfo? TrySvg(ReadOnlySpan<byte> data)
-    {
-        var head = Encoding.UTF8.GetString(data[..Math.Min(data.Length, 512)]).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-        return head.StartsWith("<svg", StringComparison.OrdinalIgnoreCase)
-            || (head.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)
-                && head.Contains("<svg", StringComparison.OrdinalIgnoreCase))
-            ? new ImageInfo("image/svg+xml", 0, 0)
-            : null;
-    }
 
     private static ImageInfo? CreateIfPositive(string mime, int width, int height) =>
         width > 0 && height > 0 ? new ImageInfo(mime, width, height) : null;

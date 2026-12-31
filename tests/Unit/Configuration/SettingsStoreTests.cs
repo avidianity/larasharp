@@ -15,7 +15,7 @@ public sealed class SettingsStoreTests
         try
         {
             Assert.Null(SettingsStore.ReadEnvironmentValue(directory.FullName, key));
-            File.WriteAllText(Path.Combine(directory.FullName, ".env"), $"{key}=file\n");
+            FileProtection.WriteOwnerOnly(Path.Combine(directory.FullName, ".env"), $"{key}=file\n");
             Assert.Equal("file", SettingsStore.ReadEnvironmentValue(directory.FullName, key));
             Environment.SetEnvironmentVariable(key, "process");
             Assert.Equal("process", SettingsStore.ReadEnvironmentValue(directory.FullName, env => env.OptionalString(key)));
@@ -23,6 +23,33 @@ public sealed class SettingsStoreTests
         finally
         {
             Environment.SetEnvironmentVariable(key, null);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SingleSettingReaderChecksFileProtectionForEnvFilesButAllowsSample()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var key = "SAMPLE_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var samplePath = Path.Combine(directory.FullName, ".env.example");
+            File.WriteAllText(samplePath, $"{key}=sample\n");
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(samplePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+            Assert.Equal("sample", SettingsStore.ReadEnvironmentValue(directory.FullName, key));
+
+            var envPath = Path.Combine(directory.FullName, ".env");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.WriteAllText(envPath, $"{key}=secret\n");
+                File.SetUnixFileMode(envPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+                Assert.Throws<UnauthorizedAccessException>(() => SettingsStore.ReadEnvironmentValue(directory.FullName, key));
+            }
+        }
+        finally
+        {
             directory.Delete(recursive: true);
         }
     }

@@ -228,6 +228,45 @@ public sealed class FileMimeDetectionTests
     }
 
     [Fact]
+    public void LeadingWhitespaceCommentsAndPolyglotsCannotBypassHtmlOrSvgDetection()
+    {
+        var paddedHtml = MakeFile(
+            "notes.txt",
+            "text/plain",
+            Encoding.UTF8.GetBytes(new string(' ', 5_000) + "<!DOCTYPE html><html><body>xss</body></html>"));
+        Assert.False(Passes(paddedHtml, r => r.Mimes("txt", "csv")));
+        Assert.True(Passes(paddedHtml, r => r.Mimes("html")));
+
+        var commentedHtml = MakeFile(
+            "notes.txt",
+            "text/plain",
+            Encoding.UTF8.GetBytes("<!-- " + new string('x', 5_000) + " ---><script>alert(1)</script>"));
+        Assert.False(Passes(commentedHtml, r => r.Mimes("txt")));
+        Assert.True(Passes(commentedHtml, r => r.Mimes("html")));
+
+        var paddedSvg = MakeFile(
+            "icon.svg",
+            "text/plain",
+            Encoding.UTF8.GetBytes("   <!-- " + new string('y', 5_000) + " --><svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        Assert.True(Passes(paddedSvg, r => r.Mimes("svg")));
+        Assert.False(Passes(paddedSvg, r => r.Mimes("txt")));
+
+        var xmlPrologSvg = MakeFile(
+            "icon.svg",
+            "application/xml",
+            Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><!-- " + new string('z', 5_000) + " --><!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\"><svg/>"));
+        Assert.True(Passes(xmlPrologSvg, r => r.Mimes("svg")));
+        Assert.False(Passes(xmlPrologSvg, r => r.Mimes("xml")));
+
+        var svgPolyglotBytes = Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>" + new string(' ', 600))
+            .Concat(new byte[] { 0x00, 0xFF, 0xFE })
+            .ToArray();
+        var svgPolyglot = MakeFile("polyglot.svg", "image/svg+xml", svgPolyglotBytes);
+        Assert.False(Passes(svgPolyglot, r => r.Mimes("svg")));
+        Assert.False(Passes(svgPolyglot, r => r.MimeTypes("image/svg+xml")));
+    }
+
+    [Fact]
     public void MimesRejectsExtensionsWithoutContentDetection()
     {
         var error = Assert.Throws<ArgumentException>(() => new InlineValidator<FileBox>().RuleFor(x => x.File).Mimes("exe", "pdf", "custom"));

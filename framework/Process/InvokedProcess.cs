@@ -90,7 +90,16 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var matchTask = outputBuffer.RegisterWaiter(predicate);
-        var matched = await AwaitMatchOrExitAsync(matchTask, cancellationToken).ConfigureAwait(false);
+        bool matched;
+        try
+        {
+            matched = await AwaitMatchOrExitAsync(matchTask, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            outputBuffer.UnregisterWaiter(matchTask);
+        }
+
         if (matched)
             return new ProcessResult(command, 0, outputBuffer.GetOutput(), outputBuffer.GetErrorOutput());
 
@@ -112,10 +121,12 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
             return;
 
         if (Running)
+        {
             Stop();
-        else
-            TryCancelLifecycle();
+            return;
+        }
 
+        TryCancelLifecycle();
         DisposeOsProcess();
         DisposeLifecycleCts();
     }
@@ -170,6 +181,7 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
             TryCancelLifecycle();
             outputBuffer.CompleteWaiters();
             DisposeOsProcess();
+            DisposeLifecycleCts();
             activity?.Dispose();
         }
     }

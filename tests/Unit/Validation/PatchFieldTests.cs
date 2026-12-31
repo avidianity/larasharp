@@ -267,6 +267,79 @@ public sealed class PatchFieldTests
     }
 
     [Fact]
+    public void AotPatchFieldConverterHandlesValueTypesNullableAndCustomConverters()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new AotPatchFieldTestFactory());
+        options.Converters.Add(new SentinelNumberConverter());
+        options.Converters.Add(new SentinelTextConverter());
+
+        var payload = JsonSerializer.Deserialize<NullablePatchPayload>(
+            """{"number":42,"tags":["a"],"part":null,"notes":null}""",
+            options);
+        Assert.NotNull(payload);
+        Assert.True(payload.Number.IsSet);
+        Assert.Equal(42, payload.Number.Value);
+        Assert.True(payload.Tags.IsSet);
+        Assert.Equal(["a"], payload.Tags.Value!);
+        Assert.True(payload.Part.IsSet);
+        Assert.Null(payload.Part.Value);
+        Assert.True(payload.Notes.IsSet);
+        Assert.Null(payload.Notes.Value);
+
+        var serialized = JsonSerializer.Serialize(payload, options);
+        Assert.Contains("\"number\":42", serialized, StringComparison.Ordinal);
+
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<UpdateWidget>("""{"quantity":null}""", options));
+
+        var sentinel = JsonSerializer.Deserialize<SentinelPatch>("""{"number":null,"text":null}""", options);
+        Assert.NotNull(sentinel);
+        Assert.Equal(new SentinelNumber(-1), sentinel.Number.Value);
+        Assert.Equal("missing", sentinel.Text.Value?.Value);
+    }
+
+    [Fact]
+    public void ChildValidatorResolverUsesPublicGetValidatorAndHandlesProviderAdaptors()
+    {
+        var child = new InlineValidator<string>();
+        var directAdaptor = new FluentValidation.Validators.ChildValidatorAdaptor<NullablePatchPayload, string>(child, typeof(InlineValidator<string>));
+        Assert.Same(child, ChildValidatorResolver.TryGet(directAdaptor));
+
+        var throwingProviderAdaptor = new FluentValidation.Validators.ChildValidatorAdaptor<NullablePatchPayload, string>(
+            (ValidationContext<NullablePatchPayload> context, string value) =>
+            {
+                ArgumentNullException.ThrowIfNull(context.InstanceToValidate);
+                return child;
+            },
+            typeof(InlineValidator<string>));
+        Assert.Null(ChildValidatorResolver.TryGet(throwingProviderAdaptor));
+    }
+
+    [Fact]
+    public void CatalogScopeDoubleDisposeDoesNotClobberLaterScope()
+    {
+        var catalogA = MessageCatalog.Load(AppContext.BaseDirectory);
+        var catalogB = MessageCatalog.Load(AppContext.BaseDirectory);
+        ValidationSetup.Apply(catalogA);
+
+        var first = ValidationSetup.UseCatalog(catalogA);
+        first.Dispose();
+
+        using var second = ValidationSetup.UseCatalog(catalogB);
+        first.Dispose();
+        Assert.NotEmpty(ValidatorOptions.Global.LanguageManager.GetString("NotNullValidator"));
+    }
+
+    private sealed class AotPatchFieldTestFactory : System.Text.Json.Serialization.JsonConverterFactory
+    {
+        public override bool CanConvert(Type typeToConvert) => PatchFieldType.IsPatchField(typeToConvert);
+
+        public override System.Text.Json.Serialization.JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+            PatchFieldConverterFactory.CreateAotConverter(typeToConvert, typeToConvert.GetGenericArguments()[0]);
+    }
+
+    [Fact]
     public async Task SecondCollectionElementAndExactMaxItemsBoundaryWork()
     {
         var (status, body) = await SendNestedPatchAsync("/v1/nested-orders", """{"lines":[{"city":"Austin"},{"city":null}]}""");
