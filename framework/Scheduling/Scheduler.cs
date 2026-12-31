@@ -68,9 +68,20 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         }
 
         var baseline = await ScheduleObservability.ReadInterruptBaselineAsync(queue, now, cancellationToken).ConfigureAwait(false);
-        var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken, cancellationToken).ConfigureAwait(false);
-        await pruner.FinishPassAsync().ConfigureAwait(false);
-        return results;
+        using var pruneStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var completed = false;
+        try
+        {
+            var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, pruneStop.Token, cancellationToken).ConfigureAwait(false);
+            completed = true;
+            return results;
+        }
+        finally
+        {
+            if (!completed)
+                await pruneStop.CancelAsync().ConfigureAwait(false);
+            await pruner.FinishPassAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Immediately runs a single scheduled entry by name, like Laravel's <c>schedule:test</c>.</summary>

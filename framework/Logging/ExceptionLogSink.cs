@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Larasharp.Framework.Configuration;
 using Microsoft.Extensions.Options;
@@ -160,10 +161,37 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
 
     private static string FormatException(Exception exception)
     {
-        var text = exception.ToString();
+        var text = RedactPemBlocks(exception.ToString());
         text = AuthHeaderSecretPattern().Replace(text, "$1 [REDACTED]");
         text = UrlCredentialPattern().Replace(text, "$1:[REDACTED]@");
         return KeyValueSecretPattern().Replace(text, "$1$2[REDACTED]");
+    }
+
+    private static string RedactPemBlocks(string text)
+    {
+        var start = text.IndexOf("-----BEGIN ", StringComparison.Ordinal);
+        if (start < 0)
+            return text;
+
+        var builder = new StringBuilder(text.Length);
+        var cursor = 0;
+        while (start >= 0 && TryFindPemEnd(text, start, out var end))
+        {
+            builder.Append(text, cursor, start - cursor).Append("[REDACTED]");
+            cursor = end;
+            start = text.IndexOf("-----BEGIN ", cursor, StringComparison.Ordinal);
+        }
+
+        return cursor == 0 ? text : builder.Append(text, cursor, text.Length - cursor).ToString();
+    }
+
+    private static bool TryFindPemEnd(string text, int start, out int end)
+    {
+        var headerEnd = text.IndexOf("-----", start + 11, StringComparison.Ordinal);
+        var footerStart = headerEnd >= 0 ? text.IndexOf("-----END ", headerEnd + 5, StringComparison.Ordinal) : -1;
+        var footerEnd = footerStart >= 0 ? text.IndexOf("-----", footerStart + 9, StringComparison.Ordinal) : -1;
+        end = footerEnd + 5;
+        return footerEnd >= 0;
     }
 
     [GeneratedRegex(@"\b(Bearer|Basic)\s+[^\s""',;]+", RegexOptions.IgnoreCase)]
@@ -172,6 +200,6 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     [GeneratedRegex(@"(?<=://)([^/\s:@]+):([^/\s@]+)@")]
     private static partial Regex UrlCredentialPattern();
 
-    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)((?:\\?[""'])?\s*[=:]\s*)(?:\\""(?:\\[^""\r\n]|[^""\\\r\n])+(?:\\"")?|""(?:\\.|[^""\\\r\n])+""?|'(?:\\.|[^'\\\r\n])+'?|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)((?:\\?[""'])?\s*[=:]\s*)(?:\\""(?:\\(?:\\(?:\\""|\\\\|[^""\\\r\n])|[^""\\\r\n])|[^""\\\r\n])+(?:\\"")?|""(?:\\.|[^""\\\r\n])+""?|'(?:\\.|[^'\\\r\n])+'?|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecretPattern();
 }

@@ -171,7 +171,7 @@ internal static class FileTypeDetector
         var text = MarkupHeadReader.ReadSignificantHead(file, HeadBytes);
         if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
             return true;
-        if (!text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) && !IsNonHtmlDoctype(text))
+        if (!text.StartsWith("<?", StringComparison.Ordinal) && !IsNonHtmlDoctype(text))
             return false;
         return MarkupHeadReader.ReadXmlRootHead(file, HeadBytes).StartsWith("<svg", StringComparison.OrdinalIgnoreCase);
     }
@@ -197,8 +197,9 @@ internal static class FileTypeDetector
             return Svg;
         if (text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
             return ClassifyXmlDocument(file, text);
-        if (IsNonHtmlDoctype(text) && ClassifyDoctypeDocument(file) is { } doctypeMime)
-            return doctypeMime;
+        if ((text.StartsWith("<?", StringComparison.Ordinal) || IsNonHtmlDoctype(text))
+            && ClassifyPrologDocument(file) is { } prologMime)
+            return prologMime;
         return ContainsHtmlMarker(text) ? Html : null;
     }
 
@@ -206,7 +207,7 @@ internal static class FileTypeDetector
         text.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase)
         && !text.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase);
 
-    private static string? ClassifyDoctypeDocument(IFormFile file)
+    private static string? ClassifyPrologDocument(IFormFile file)
     {
         var root = MarkupHeadReader.ReadXmlRootHead(file, HeadBytes);
         if (root.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))

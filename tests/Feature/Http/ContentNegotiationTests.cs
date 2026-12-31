@@ -1,8 +1,11 @@
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Validation;
 using Larasharp.Tests.Support.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -243,6 +246,33 @@ public sealed class ContentNegotiationTests
         Assert.Equal("new-id", decoded["request_id"]?.GetValue<string>());
         Assert.Equal("bad_gateway", decoded["code"]?.GetValue<string>());
         Assert.Throws<ToonFormatException>(() => ToonCodec.RewriteRequestId(Encoding.UTF8.GetBytes("hello"), "id"));
+    }
+
+    [Fact]
+    public async Task NegotiationMiddlewareDoesNotMutateHeadersWhenResponseAlreadyStarted()
+    {
+        var middleware = new NegotiationMiddleware(Options.Create(new HttpOptions()));
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Headers.Accept = MediaTypes.Toon;
+        var startedFeature = new StartedResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(startedFeature);
+        var output = new MemoryStream();
+        context.Response.Body = output;
+
+        await middleware.InvokeAsync(context, static async ctx =>
+        {
+            ctx.Response.ContentType = MediaTypes.JsonUtf8;
+            await ctx.Response.Body.WriteAsync("{\"ok\":true}"u8.ToArray(), TestApi.Cancellation).ConfigureAwait(false);
+        });
+
+        Assert.Equal(MediaTypes.JsonUtf8, context.Response.ContentType);
+        Assert.Equal("{\"ok\":true}", Encoding.UTF8.GetString(output.ToArray()));
+    }
+
+    private sealed class StartedResponseFeature : HttpResponseFeature
+    {
+        public override bool HasStarted => true;
     }
 
     private static WebApplication CreateApp() => TestApi.Create(NegotiationProbeController.Setup());

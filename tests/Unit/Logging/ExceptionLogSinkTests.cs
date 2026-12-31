@@ -74,6 +74,7 @@ public sealed class ExceptionLogSinkTests
     [InlineData("private_key=\"-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\"", "BEGIN PRIVATE KEY")]
     [InlineData("password=\"truncated-secret token='single-truncated", "truncated-secret", "single-truncated")]
     [InlineData("""{\"password\":\"s3cr3t\",\"access_token\":\"eyJ123\"}""", "s3cr3t", "eyJ123")]
+    [InlineData("""{\"password\":\"foo\\\"bar\",\"token\":\"baz\"}""", "foo", "bar", "baz")]
     public async Task RedactsStructuredQuotedAndEscapedSecretsInExceptionText(string message, params string[] secrets)
     {
         ArgumentNullException.ThrowIfNull(secrets);
@@ -81,6 +82,17 @@ public sealed class ExceptionLogSinkTests
         Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
         foreach (var secret in secrets)
             Assert.DoesNotContain(secret, entry.Json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RedactsMultilinePemBlocksInExceptionText()
+    {
+        const string dashes = "-----";
+        var pem = $"private_key=\"{dashes}BEGIN PRIVATE KEY{dashes}\nLINE1_SECRET\nLINE2_SECRET\n{dashes}END PRIVATE KEY{dashes}\"";
+        var entry = await ReportSingleAsync(new InvalidOperationException(pem));
+        Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("LINE1_SECRET", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("LINE2_SECRET", entry.Json, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -48,7 +48,7 @@ internal sealed class NegotiationMiddleware(IOptions<HttpOptions> options) : IMi
     private static Task WriteBufferedAsync(HttpContext context, NegotiationBufferStream buffer, Stream original)
     {
         var isHead = HttpMethods.IsHead(context.Request.Method);
-        if (buffer.HasBufferedJson && TryEncodeToon(buffer.BufferedSpan, out var bytes))
+        if (!context.Response.HasStarted && buffer.HasBufferedJson && TryEncodeToon(buffer.BufferedSpan, out var bytes))
         {
             context.Response.ContentType = MediaTypes.ToonUtf8;
             context.Response.ContentLength = bytes.Length;

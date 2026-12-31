@@ -22,7 +22,8 @@ internal static class SqliteTableRebuildRenderer
 
         AppendBackfillInsert(builder, table, preservedColumns, addedColumnDefaults, quotedTemp, quotedTable);
 
-        if (table.Columns.Any(static c => c.IsAutoIncrement))
+        var preservedSet = new HashSet<string>(preservedColumns, StringComparer.OrdinalIgnoreCase);
+        if (table.Columns.Any(col => col.IsAutoIncrement && preservedSet.Contains(col.Name)))
         {
             var litTemp = SqliteQuoting.QuoteStringLiteral(tempName);
             var litTable = SqliteQuoting.QuoteStringLiteral(table.Name);
@@ -61,6 +62,21 @@ internal static class SqliteTableRebuildRenderer
             selectExpressions.Add(quoted);
         }
 
+        AppendAddedBackfillColumns(table, addedColumnDefaults, insertColumns, selectExpressions);
+
+        if (insertColumns.Count > 0)
+        {
+            builder.Append(CultureInfo.InvariantCulture,
+                $"INSERT INTO {quotedTemp} ({string.Join(", ", insertColumns)}) SELECT {string.Join(", ", selectExpressions)} FROM {quotedTable};\n");
+        }
+    }
+
+    private static void AppendAddedBackfillColumns(
+        SqliteTableModel table,
+        IReadOnlyDictionary<string, string?> addedColumnDefaults,
+        List<string> insertColumns,
+        List<string> selectExpressions)
+    {
         foreach (var col in table.Columns)
         {
             if (col.GeneratedExprAst is null
@@ -72,10 +88,11 @@ internal static class SqliteTableRebuildRenderer
             }
         }
 
-        if (insertColumns.Count > 0)
+        if (insertColumns.Count == 0
+            && table.Columns.FirstOrDefault(static col => col.GeneratedExprAst is null) is { } fallback)
         {
-            builder.Append(CultureInfo.InvariantCulture,
-                $"INSERT INTO {quotedTemp} ({string.Join(", ", insertColumns)}) SELECT {string.Join(", ", selectExpressions)} FROM {quotedTable};\n");
+            insertColumns.Add(SqliteQuoting.QuoteIdentifier(fallback.Name));
+            selectExpressions.Add(addedColumnDefaults.GetValueOrDefault(fallback.Name) ?? "NULL");
         }
     }
 }

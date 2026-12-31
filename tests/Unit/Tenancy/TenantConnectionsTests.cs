@@ -238,12 +238,49 @@ public sealed class TenantConnectionsTests
     public Task PoolLeaseReleasesRefCountWhenConnectionDisposeThrows() =>
         WithSqlitePoolAsync(async (pool, sqliteDriver) =>
         {
-            var lease = pool.Lease(Sample, _ => new DatabaseConnection("tenant", sqliteDriver, new ThrowingDisposeDataSource(), ownsSources: true));
+            var lease = pool.Lease(Sample, _ => new DatabaseConnection("tenant", sqliteDriver, new TrackingDisposeDataSource(throwOnDispose: true), ownsSources: true));
             Assert.Throws<InvalidOperationException>(() => lease.Dispose());
             Assert.Equal(1, pool.OpenCount);
             await pool.CloseUnusedAsync(Sample).ConfigureAwait(true);
             Assert.Equal(0, pool.OpenCount);
         });
+
+    [Fact]
+    public async Task PoolDisposeAsyncDisposesRemainingConnectionsWhenOneThrows()
+    {
+        var opened = new List<TrackingDisposeDataSource>(2);
+        var second = new Tenant(Guid.NewGuid(), "bb", "bb", "UTC", TenantStatus.Active, "app_13");
+        var sqliteDriver = new SqliteDatabaseDriver();
+        var manager = new DatabaseManager(
+            new Dictionary<string, IDatabaseDriver> { ["sqlite"] = sqliteDriver },
+            new SqliteConnectionOptions("default", ":memory:"));
+        await using (manager.ConfigureAwait(true))
+        {
+            var connections = new TenantConnections(manager, new TenancyOptions());
+            var pool = new TenantDatabasePool(connections, new TenancyOptions(), TimeProvider.System, tenant =>
+            {
+                var source = new TrackingDisposeDataSource(throwOnDispose: tenant.Id == Sample.Id);
+                opened.Add(source);
+                return new DatabaseConnection(tenant.DatabaseName, sqliteDriver, source, ownsSources: true);
+            });
+            try
+            {
+                using (pool.Lease(Sample))
+                using (pool.Lease(second))
+                {
+                }
+
+                await Assert.ThrowsAsync<InvalidOperationException>(async () => await pool.DisposeAsync().ConfigureAwait(true)).ConfigureAwait(true);
+            }
+            finally
+            {
+                await pool.DisposeAsync().ConfigureAwait(true);
+            }
+
+            Assert.Equal(2, opened.Count);
+            Assert.All(opened, static source => Assert.True(source.Disposed));
+        }
+    }
 
     private static async Task WithSqlitePoolAsync(Func<TenantDatabasePool, IDatabaseDriver, Task> action)
     {
@@ -277,16 +314,20 @@ public sealed class TenantConnectionsTests
         }
     }
 
-    private sealed class ThrowingDisposeDataSource : DbDataSource
+    private sealed class TrackingDisposeDataSource(bool throwOnDispose) : DbDataSource
     {
+        public bool Disposed { get; private set; }
+
         public override string ConnectionString => string.Empty;
 
         protected override DbConnection CreateDbConnection() => throw new NotSupportedException();
 
         protected override void Dispose(bool disposing)
         {
+            Disposed = true;
             base.Dispose(disposing);
-            throw new InvalidOperationException("dispose failed");
+            if (throwOnDispose)
+                throw new InvalidOperationException("dispose failed");
         }
     }
 }

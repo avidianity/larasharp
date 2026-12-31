@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
@@ -7,6 +8,7 @@ namespace Larasharp.Framework.Tenancy.Databases;
 internal sealed class TenantDatabasePool : IAsyncDisposable
 {
     private readonly TenantConnections connections;
+    private readonly Func<Tenant, DatabaseConnection> opener;
     private readonly TimeProvider time;
     private readonly TimeSpan idleTimeout;
     private readonly Dictionary<(Guid Tenant, string Database), PooledDatabase> open = [];
@@ -15,8 +17,14 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
     private bool disposed;
 
     public TenantDatabasePool(TenantConnections connections, TenancyOptions options, TimeProvider time)
+        : this(connections, options, time, connections.Open)
+    {
+    }
+
+    internal TenantDatabasePool(TenantConnections connections, TenancyOptions options, TimeProvider time, Func<Tenant, DatabaseConnection> opener)
     {
         this.connections = connections;
+        this.opener = opener;
         this.time = time;
         idleTimeout = options.DatabaseIdleTimeout;
         var interval = idleTimeout / 2;
@@ -44,7 +52,7 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var key = (tenant.Id, tenant.DatabaseName);
             if (!open.TryGetValue(key, out var database))
-                open[key] = database = new PooledDatabase(tenant.Id, tenant.DatabaseName, connections.Open(tenant));
+                open[key] = database = new PooledDatabase(tenant.Id, tenant.DatabaseName, opener(tenant));
             var scope = createScope(database.Connection);
             database.Leases++;
             return new TenantDatabaseLease(scope, () => Release(database));
@@ -76,6 +84,8 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
         }
     }
 
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Every remaining pooled connection must still dispose when one throws during shutdown.")]
     public async ValueTask DisposeAsync()
     {
         DatabaseConnection[] remaining;
@@ -89,8 +99,21 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
         }
 
         await sweep.DisposeAsync().ConfigureAwait(false);
+        Exception? firstError = null;
         foreach (var connection in remaining)
-            await connection.DisposeAsync().ConfigureAwait(false);
+        {
+            try
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                firstError ??= error;
+            }
+        }
+
+        if (firstError is not null)
+            ExceptionDispatchInfo.Capture(firstError).Throw();
     }
 
     private List<DatabaseConnection> TakeUnused(Func<PooledDatabase, bool> condition)

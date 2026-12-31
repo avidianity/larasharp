@@ -105,6 +105,22 @@ public sealed class SqliteSchemaRebuildTests
     }
 
     [Fact]
+    public void RebuildBackfillsWhenAllOriginalColumnsAreDroppedAndSkipsSequenceCopyForNewAutoIncrement()
+    {
+        var droppedAll = TranslateMigrations(
+            "create table t (id int primary key);",
+            "alter table t drop column id, add column code text default 'x';");
+        Assert.All(droppedAll, static o => Assert.True(o.Succeeded, string.Join('\n', o.Diagnostics.Select(static d => d.Format()))));
+        Assert.Contains("INSERT INTO \"__larasharp_rebuild_t\" (\"code\") SELECT 'x' FROM \"t\";", droppedAll[1].RenderedBody!, StringComparison.Ordinal);
+
+        var addedAutoIncrement = TranslateMigrations(
+            "create table items (code text);",
+            "alter table items add column id serial primary key;");
+        Assert.All(addedAutoIncrement, static o => Assert.True(o.Succeeded, string.Join('\n', o.Diagnostics.Select(static d => d.Format()))));
+        Assert.DoesNotContain("sqlite_sequence", addedAutoIncrement[1].RenderedBody!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RefusesUnsafeRebuildsForViewGeneratedColumnOrUnknownTableAndRebuildsAfterRename()
     {
         var afterRename = TranslateMigrations(

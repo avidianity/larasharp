@@ -284,6 +284,9 @@ public sealed class FileMimeDetectionTests
     [InlineData("<!DOCTYPE custom [ <?pi unterminated", "txt", false)]
     [InlineData("<!DOCTYPE custom [ <!ENTITY x \"unterminated", "txt", false)]
     [InlineData("<!DOCTYPE custom><custom/>", "txt", false)]
+    [InlineData("<?pi ?><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
+    [InlineData("<?pi {PAD} ?><script>alert(1)</script>", "html", false)]
+    [InlineData("<?php echo 'hello'; ?>", "txt", false)]
     public void DoctypeWithoutXmlDeclarationCannotBypassSvgOrHtmlDetection(string template, string expectedExt, bool isSvgImage)
     {
         ArgumentNullException.ThrowIfNull(template);

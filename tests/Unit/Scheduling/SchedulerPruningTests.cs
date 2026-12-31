@@ -127,9 +127,10 @@ public sealed class SchedulerPruningTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task WorkDrainsInFlightPruneOnCancellationAndInterrupt(bool interrupt) => Harness.RunAsync(Harness.Memory, async harness =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task DrainsInFlightPruneOnStop(bool interrupt, bool subMinuteRun) => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -153,10 +154,11 @@ public sealed class SchedulerPruningTests
             },
         };
         var schedule = new Schedule();
-        schedule.Call("minute", _ => Task.CompletedTask).EveryMinute();
+        var job = schedule.Call("minute", _ => Task.CompletedTask);
+        _ = subMinuteRun ? job.EverySecond() : job.EveryMinute();
         var scheduler = new Scheduler(schedule, harness.Manager(atomics: store));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var work = scheduler.WorkAsync(stop.Token);
+        var pass = subMinuteRun ? (Task)scheduler.RunAsync(stop.Token) : scheduler.WorkAsync(stop.Token);
         try
         {
             await started.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
@@ -170,9 +172,9 @@ public sealed class SchedulerPruningTests
                 await stop.CancelAsync().ConfigureAwait(true);
             }
             await cancelled.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
-            Assert.False(work.IsCompleted);
+            Assert.False(pass.IsCompleted);
             allowCleanup.SetResult();
-            await work.WaitAsync(Timeout, Token).ConfigureAwait(true);
+            await pass.WaitAsync(Timeout, Token).ConfigureAwait(true);
         }
         finally
         {
