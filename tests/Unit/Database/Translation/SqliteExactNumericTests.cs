@@ -54,9 +54,9 @@ public sealed class SqliteExactNumericTests
         Refuse($"{Table}alter table t alter column {column} type {target};");
 
     [Theory]
-    [InlineData("alter table t add column e numeric(8, 2) not null default 1.005;", "DEFAULT (1.01)")]
+    [InlineData("alter table t add column e numeric(8, 2) not null default 1.005;", "DEFAULT 1.01")]
     [InlineData("alter table t alter column a set default -0.005;", "DEFAULT ((-0.01))")]
-    [InlineData("alter table t add column e numeric(8, 2) not null default '2.5';", "DEFAULT (2.5)")]
+    [InlineData("alter table t add column e numeric(8, 2) not null default '2.5';", "DEFAULT 2.5")]
     [InlineData("alter table t add column e numeric(8, 2) not null default 3;", "DEFAULT 3")]
     public void DefaultsAreRoundedAsPostgresDoes(string sql, string expected) =>
         Assert.Contains(expected, Translate(Table + sql), StringComparison.Ordinal);

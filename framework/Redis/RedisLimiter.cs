@@ -59,11 +59,16 @@ public abstract class RedisLimiter<TSelf>
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
+        var acquired = false;
         try
         {
-            return await RunAsync(work, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(ct =>
+            {
+                acquired = true;
+                return work(ct);
+            }, cancellationToken).ConfigureAwait(false);
         }
-        catch (TimeoutException ex) when (onRejected is not null)
+        catch (TimeoutException ex) when (onRejected is not null && !acquired)
         {
             return await onRejected(ex, cancellationToken).ConfigureAwait(false);
         }
@@ -75,11 +80,16 @@ public abstract class RedisLimiter<TSelf>
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
+        var acquired = false;
         try
         {
-            await RunAsync(work, cancellationToken).ConfigureAwait(false);
+            await RunAsync(ct =>
+            {
+                acquired = true;
+                return work(ct);
+            }, cancellationToken).ConfigureAwait(false);
         }
-        catch (TimeoutException ex) when (onRejected is not null)
+        catch (TimeoutException ex) when (onRejected is not null && !acquired)
         {
             await onRejected(ex, cancellationToken).ConfigureAwait(false);
         }

@@ -71,7 +71,7 @@ internal static class SqliteAlterRebuildPlanner
         if (IsMissingOkNoOp(cmd, model, context))
             return true;
         if (cmd.Subtype == AlterTableType.AtAddColumn)
-            return !HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef);
+            return !HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef, context);
         if (cmd.Subtype != AlterTableType.AtDropColumn)
             return false;
 
@@ -160,20 +160,40 @@ internal static class SqliteAlterRebuildPlanner
         return col is not null && (col.IsPrimaryKey || col.IsUnique || col.InlineConstraints.Count > 0);
     }
 
-    private static bool HasNonInPlaceAddColumnConstraint(ColumnDef colDef)
+    private static bool HasNonInPlaceAddColumnConstraint(ColumnDef colDef, SqliteTranslationContext context)
     {
         var constraints = colDef.Constraints.Select(static n => n.Constraint).ToArray();
-        return Array.Exists(constraints, RequiresRebuild)
-            || (Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrForeign)
-                && Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrDefault && !c.RawExpr.AConst.Isnull));
+        if (Array.Exists(constraints, c => RequiresRebuild(c, colDef, context)))
+            return true;
+
+        var hasNotNull = Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrNotnull);
+        var hasNonNullDefault = Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrDefault
+            && c.RawExpr.Unwrap() is A_Const { Isnull: false });
+        if (hasNotNull && !hasNonNullDefault)
+            return true;
+
+        return Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrForeign)
+            && hasNonNullDefault;
     }
 
-    private static bool RequiresRebuild(Constraint constraint) =>
+    private static bool RequiresRebuild(Constraint constraint, ColumnDef colDef, SqliteTranslationContext context) =>
         constraint.Contype switch
         {
             ConstrType.ConstrPrimary or ConstrType.ConstrUnique or ConstrType.ConstrIdentity => true,
             ConstrType.ConstrGenerated => !string.Equals(constraint.GeneratedKind, "v", StringComparison.OrdinalIgnoreCase),
-            ConstrType.ConstrDefault => constraint.RawExpr.Unwrap() is not A_Const,
+            ConstrType.ConstrDefault => IsNonInPlaceDefault(constraint, colDef, context),
             _ => false,
         };
+
+    private static bool IsNonInPlaceDefault(Constraint constraint, ColumnDef colDef, SqliteTranslationContext context)
+    {
+        if (constraint.RawExpr.Unwrap() is not A_Const)
+            return true;
+        var (formatted, hadDiagnostics) = context.RunSilently(() =>
+        {
+            var colType = SqliteTypeTranslator.TranslateColumnType(colDef.TypeName, context);
+            return SqliteConstraintTranslator.FormatDefaultExpression(constraint.RawExpr, colType.ValueType, colType.SizeLimit, context);
+        });
+        return !hadDiagnostics && !SqliteConstraintTranslator.IsPlainSqliteLiteral(formatted);
+    }
 }

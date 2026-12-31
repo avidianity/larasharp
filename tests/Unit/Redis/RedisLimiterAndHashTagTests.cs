@@ -163,4 +163,62 @@ public sealed class RedisLimiterAndHashTagTests
         Assert.Equal(6, shaHost.EvalShaHashes.Count);
         Assert.Equal(2, shaHost.EvalScripts.Count);
     }
+
+    [Fact]
+    public async Task ThenAsyncPropagatesWorkTimeoutExceptionWithoutCallingOnRejected()
+    {
+        var host = new InMemoryRedisHost { OnEvaluate = (_, _, _) => RedisResult.Create(1) };
+        var redis = new RedisConnection("default", host.CreateMultiplexer());
+
+        var rejectedCalled = false;
+        var genericEx = await Assert.ThrowsAsync<TimeoutException>(() =>
+            redis.Funnel("work-timeout-generic").ThenAsync<string>(
+                _ => Task.FromException<string>(new TimeoutException("downstream timeout")),
+                (_, _) =>
+                {
+                    rejectedCalled = true;
+                    return Task.FromResult("rejected");
+                },
+                Token)).ConfigureAwait(true);
+        Assert.Equal("downstream timeout", genericEx.Message);
+        Assert.False(rejectedCalled);
+
+        var syncGenericEx = await Assert.ThrowsAsync<TimeoutException>(() =>
+            redis.Funnel("work-timeout-sync").ThenAsync<string>(
+                _ => throw new TimeoutException("sync downstream timeout"),
+                (_, _) =>
+                {
+                    rejectedCalled = true;
+                    return Task.FromResult("rejected");
+                },
+                Token)).ConfigureAwait(true);
+        Assert.Equal("sync downstream timeout", syncGenericEx.Message);
+        Assert.False(rejectedCalled);
+
+        var voidEx = await Assert.ThrowsAsync<TimeoutException>(() =>
+            redis.Funnel("work-timeout-void").ThenAsync(
+                _ => Task.FromException(new TimeoutException("void downstream timeout")),
+                (_, _) =>
+                {
+                    rejectedCalled = true;
+                    return Task.CompletedTask;
+                },
+                Token)).ConfigureAwait(true);
+        Assert.Equal("void downstream timeout", voidEx.Message);
+        Assert.False(rejectedCalled);
+
+        // Lock-acquisition timeout still invokes onRejected.
+        host.OnEvaluate = (_, _, _) => RedisResult.Create(0);
+        var fallback = await redis.Funnel("acquire-timeout")
+            .ThenAsync(_ => Task.FromResult("ran"), (_, _) => Task.FromResult("rejected"), Token).ConfigureAwait(true);
+        Assert.Equal("rejected", fallback);
+
+        await redis.Funnel("acquire-timeout-void")
+            .ThenAsync(_ => Task.CompletedTask, (_, _) =>
+            {
+                rejectedCalled = true;
+                return Task.CompletedTask;
+            }, Token).ConfigureAwait(true);
+        Assert.True(rejectedCalled);
+    }
 }

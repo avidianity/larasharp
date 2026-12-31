@@ -100,8 +100,21 @@ internal static class SqliteConstraintTranslator
             ? translated
             : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context, sizeLimit);
 
-        var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql.Text == translated.Sql.Text;
+        var isSimpleConst = IsPlainSqliteLiteral(converted.Sql.Text);
         return isSimpleConst ? converted.Sql.Text : $"({converted.Sql.Text})";
+    }
+
+    internal static bool IsPlainSqliteLiteral(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return false;
+        if (string.Equals(text, "NULL", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (text[0] == '\'')
+            return IsSingleQuotedStringLiteral(text);
+        if (text.Length >= 3 && (text[0] is 'X' or 'x') && text[1] == '\'' && text[^1] == '\'')
+            return IsBlobLiteral(text);
+        return IsSignedNumericLiteral(text);
     }
 
     internal static string RenderCheckConstraint(Node rawExpr, SqliteTranslationContext context)
@@ -229,6 +242,63 @@ internal static class SqliteConstraintTranslator
 
     private static string FormatKeyList(IList<Node> keys) =>
         string.Join(", ", keys.Select(k => SqliteQuoting.QuoteIdentifier(k.String.Sval)));
+
+    private static bool IsSingleQuotedStringLiteral(string text)
+    {
+        if (text.Length < 2 || text[^1] != '\'')
+            return false;
+        for (var i = 1; i < text.Length - 1; i++)
+        {
+            if (text[i] != '\'')
+                continue;
+            if (i + 1 >= text.Length - 1 || text[i + 1] != '\'')
+                return false;
+            i++;
+        }
+        return true;
+    }
+
+    private static bool IsBlobLiteral(string text)
+    {
+        if (((text.Length - 3) & 1) != 0)
+            return false;
+        for (var i = 2; i < text.Length - 1; i++)
+        {
+            if (!char.IsAsciiHexDigit(text[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsSignedNumericLiteral(string text)
+    {
+        var i = text[0] is '+' or '-' ? 1 : 0;
+        var hasDigits = ConsumeDigits(text, ref i);
+        if (i < text.Length && text[i] == '.')
+        {
+            i++;
+            hasDigits |= ConsumeDigits(text, ref i);
+        }
+        return hasDigits && TryConsumeExponent(text, ref i) && i == text.Length;
+    }
+
+    private static bool TryConsumeExponent(string text, ref int index)
+    {
+        if (index >= text.Length || text[index] is not ('e' or 'E'))
+            return true;
+        index++;
+        if (index < text.Length && text[index] is '+' or '-')
+            index++;
+        return ConsumeDigits(text, ref index);
+    }
+
+    private static bool ConsumeDigits(string text, ref int index)
+    {
+        var start = index;
+        while (index < text.Length && char.IsAsciiDigit(text[index]))
+            index++;
+        return index > start;
+    }
 
     private static void RejectConstraint(SqliteTranslationContext context, string construct, string reason) =>
         context.Fail(construct, reason, "Remove the constraint, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");

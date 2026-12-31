@@ -42,15 +42,20 @@ internal sealed class SqliteTranslationContext(
     }
 
     /// <summary>Translates an expression to look at its SQL, without a report of its problems.</summary>
-    internal SqlFragment TranslateSilently(Node node)
+    internal SqlFragment TranslateSilently(Node node) =>
+        RunSilently(() => SqliteExpressionTranslator.Translate(node, this).Sql).Result;
+
+    /// <summary>Runs an action without recording diagnostics or mutating refused-operand state.</summary>
+    internal (T Result, bool HadDiagnostics) RunSilently<T>(Func<T> action)
     {
         var hasRefusedOperand = Scope.HasRefusedOperand;
         var (count, withoutForeignKeys) = (diagnostics.Count, withoutForeignKeysDiagnostics.Count);
-        var sql = SqliteExpressionTranslator.Translate(node, this).Sql;
+        var result = action();
+        var hadDiagnostics = diagnostics.Count > count || withoutForeignKeysDiagnostics.Count > withoutForeignKeys;
         Scope.HasRefusedOperand = hasRefusedOperand;
         diagnostics.RemoveRange(count, diagnostics.Count - count);
         withoutForeignKeysDiagnostics.RemoveRange(withoutForeignKeys, withoutForeignKeysDiagnostics.Count - withoutForeignKeys);
-        return sql;
+        return (result, hadDiagnostics);
     }
 
     /// <summary>Translates a query that sees no table, column or CTE of the current one.</summary>
