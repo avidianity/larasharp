@@ -43,7 +43,7 @@ internal sealed record InstallerOptions
             var plus = info.IndexOf('+', StringComparison.Ordinal);
             return plus > 0 ? info[..plus] : info;
         }
-        return typeof(InstallerOptions).Assembly.GetName().Version?.ToString(3) ?? "0.5.3";
+        return typeof(InstallerOptions).Assembly.GetName().Version?.ToString(3) ?? "0.5.4";
     }
 
     public static string ValidateChoice(string option, string value, string[] allowed)

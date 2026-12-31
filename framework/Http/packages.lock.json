@@ -11,51 +11,51 @@
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.3, )"
+          "Larasharp.Foundation": "[0.5.4, )"
         }
       },
       "larasharp.cache": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.3, )",
-          "Larasharp.Console": "[0.5.3, )",
-          "Larasharp.Foundation": "[0.5.3, )",
-          "Larasharp.Support": "[0.5.3, )"
+          "Larasharp.Configuration": "[0.5.4, )",
+          "Larasharp.Console": "[0.5.4, )",
+          "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )"
         }
       },
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.3, )",
-          "Larasharp.Support": "[0.5.3, )",
+          "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.console": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.3, )"
+          "Larasharp.Foundation": "[0.5.4, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.3, )",
-          "Larasharp.Support": "[0.5.3, )"
+          "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )"
         }
       },
       "larasharp.encryption": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Configuration": "[0.5.3, )",
-          "Larasharp.Foundation": "[0.5.3, )",
-          "Larasharp.Support": "[0.5.3, )"
+          "Larasharp.Configuration": "[0.5.4, )",
+          "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.5.3, )"
+          "Larasharp.Support": "[0.5.4, )"
         }
       },
       "larasharp.support": {

@@ -13,7 +13,7 @@ Only you and the maintainers can read the report.
 
 Please include:
 
-- the package and version, for example `Larasharp.Authentication.Jwt` 0.5.3
+- the package and version, for example `Larasharp.Authentication.Jwt` 0.5.4
 - what an attacker can do, and what access they need first
 - the smallest code, request or configuration that shows the problem
 - a fix or workaround, if you know one
