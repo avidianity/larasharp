@@ -186,7 +186,9 @@ internal static class BroadcastProtocol
             return false;
 
         auth = GetOptionalString(obj, "auth");
-        channelData = obj.TryGetProperty("channel_data", out var cdProp) ? ExtractStringOrRaw(cdProp) : null;
+        channelData = obj.TryGetProperty("channel_data", out var cdProp) && cdProp.ValueKind != JsonValueKind.Null
+            ? ExtractStringOrRaw(cdProp)
+            : null;
         return true;
     }
 

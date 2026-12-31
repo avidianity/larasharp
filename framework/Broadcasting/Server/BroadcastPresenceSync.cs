@@ -26,8 +26,8 @@ internal sealed class BroadcastPresenceSync(
 
     private readonly Lock gate = new();
     private readonly Queue<BroadcastBackplaneMessage> controlQueue = new();
-    private readonly CancellationTokenSource shutdownCts = new();
-    private Task? publishLoopTask, maintenanceLoopTask;
+    private readonly (CancellationTokenSource Source, CancellationToken Token) shutdown = CreateShutdown();
+    private Task? publishLoopTask, maintenanceLoopTask, deferredSnapshotTask;
     private TaskCompletionSource? workSignal;
     private bool active, snapshotRequested, snapshotDeferred, heartbeatRequested, hasPublishedSnapshot, dirtyPending, hasLoggedTimeout;
     private long lastSnapshotSeq, lastSnapshotTimestamp, lastHeartbeatTimestamp, lastTimeoutLogTimestamp;
@@ -90,13 +90,13 @@ internal sealed class BroadcastPresenceSync(
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         bool wasActive;
-        Task? pubTask, maintTask;
-        lock (gate) { (wasActive, pubTask, maintTask) = (active, publishLoopTask, maintenanceLoopTask); SignalWorkLocked(); }
-        await shutdownCts.CancelAsync().ConfigureAwait(false);
-        await WaitForLoopsAsync(pubTask, maintTask).ConfigureAwait(false);
+        Task? pubTask, maintTask, deferredTask;
+        lock (gate) { (wasActive, pubTask, maintTask, deferredTask) = (active, publishLoopTask, maintenanceLoopTask, deferredSnapshotTask); SignalWorkLocked(); }
+        await shutdown.Source.CancelAsync().ConfigureAwait(false);
+        var drained = await WaitForLoopsAsync(pubTask, maintTask, deferredTask).ConfigureAwait(false);
         if (wasActive)
             await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventGoodbye, BroadcastPresenceProtocol.EncodeGoodbye()), ShutdownGoodbyeTimeout, CancellationToken.None).ConfigureAwait(false);
-        shutdownCts.Dispose();
+        if (drained) shutdown.Source.Dispose();
     }
 
     private void EnsurePublishLoopLocked() => publishLoopTask ??= DetachedFlow.Run(RunPublishLoopAsync);
@@ -111,9 +111,9 @@ internal sealed class BroadcastPresenceSync(
     {
         try
         {
-            while (!shutdownCts.IsCancellationRequested)
+            while (!shutdown.Token.IsCancellationRequested)
             {
-                await Task.Delay(MaintenanceTickInterval, timeProvider, shutdownCts.Token).ConfigureAwait(false);
+                await Task.Delay(MaintenanceTickInterval, timeProvider, shutdown.Token).ConfigureAwait(false);
                 expireDeadPeers();
                 CheckHeartbeatDue();
             }
@@ -125,9 +125,7 @@ internal sealed class BroadcastPresenceSync(
     {
         lock (gate)
         {
-            if (Volatile.Read(ref disposed) != 0 || !active)
-                return;
-            if (timeProvider.GetElapsedTime(lastHeartbeatTimestamp) < HeartbeatInterval)
+            if (Volatile.Read(ref disposed) != 0 || !active || timeProvider.GetElapsedTime(lastHeartbeatTimestamp) < HeartbeatInterval)
                 return;
             lastHeartbeatTimestamp = timeProvider.GetTimestamp();
             heartbeatRequested = true;
@@ -140,11 +138,11 @@ internal sealed class BroadcastPresenceSync(
     {
         try
         {
-            while (!shutdownCts.IsCancellationRequested)
+            while (!shutdown.Token.IsCancellationRequested)
             {
                 if (await ProcessOneCycleAsync().ConfigureAwait(false))
                     continue;
-                await GetWaitSignal().WaitAsync(shutdownCts.Token).ConfigureAwait(false);
+                await GetWaitSignal().WaitAsync(shutdown.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -155,27 +153,23 @@ internal sealed class BroadcastPresenceSync(
         var didWork = false;
         if (TryDequeueControl(out var control))
         {
-            await PublishBoundedAsync(control, PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
+            await PublishBoundedAsync(control, PublishTimeout, shutdown.Token).ConfigureAwait(false);
             didWork = true;
         }
         if (TryConsumeFlag(ref dirtyPending))
         {
-            var (hasBatch, seq, batch) = takeDeltaBatch(
-                BroadcastPresenceProtocol.MaxDeltaBatchEntries, BroadcastPresenceProtocol.MaxDeltaBatchBytes);
+            var (hasBatch, seq, batch) = takeDeltaBatch(BroadcastPresenceProtocol.MaxDeltaBatchEntries, BroadcastPresenceProtocol.MaxDeltaBatchBytes);
             if (hasBatch)
             {
                 lock (gate) dirtyPending = true;
-                var payload = BroadcastPresenceProtocol.EncodeDelta(seq, batch);
-                await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventDelta, payload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
+                await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventDelta, BroadcastPresenceProtocol.EncodeDelta(seq, batch)), PublishTimeout, shutdown.Token).ConfigureAwait(false);
                 didWork = true;
             }
         }
-        if (await ProcessSnapshotIfDueAsync().ConfigureAwait(false))
-            didWork = true;
+        if (await ProcessSnapshotIfDueAsync().ConfigureAwait(false)) didWork = true;
         if (TryConsumeFlag(ref heartbeatRequested))
         {
-            var payload = BroadcastPresenceProtocol.EncodeHeartbeat(getLocalSequence());
-            await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventHeartbeat, payload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
+            await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventHeartbeat, BroadcastPresenceProtocol.EncodeHeartbeat(getLocalSequence())), PublishTimeout, shutdown.Token).ConfigureAwait(false);
             didWork = true;
         }
         return didWork;
@@ -184,21 +178,19 @@ internal sealed class BroadcastPresenceSync(
     private async Task<bool> ProcessSnapshotIfDueAsync()
     {
         var currentSeq = getLocalSequence();
-        TimeSpan deferBy;
         lock (gate)
         {
-            if (!snapshotRequested)
-                return false;
+            if (!snapshotRequested) return false;
             if (hasPublishedSnapshot && lastSnapshotSeq == currentSeq)
             {
                 var elapsed = timeProvider.GetElapsedTime(lastSnapshotTimestamp);
                 if (elapsed < FullSyncCoalesceWindow)
                 {
-                    deferBy = FullSyncCoalesceWindow - elapsed;
-                    if (!snapshotDeferred)
+                    var deferBy = FullSyncCoalesceWindow - elapsed;
+                    if (!snapshotDeferred && Volatile.Read(ref disposed) == 0)
                     {
                         snapshotDeferred = true;
-                        _ = DetachedFlow.Run(() => RunDeferredSnapshotWakeupAsync(deferBy));
+                        deferredSnapshotTask = DetachedFlow.Run(() => RunDeferredSnapshotWakeupAsync(deferBy));
                     }
                     return false;
                 }
@@ -208,25 +200,18 @@ internal sealed class BroadcastPresenceSync(
         }
 
         var (seq, members) = captureLocalSnapshot();
-        lock (gate)
+        lock (gate) { hasPublishedSnapshot = true; lastSnapshotSeq = seq; lastSnapshotTimestamp = timeProvider.GetTimestamp(); }
+        foreach (var partPayload in BroadcastPresenceProtocol.EncodeSnapshotParts(Guid.NewGuid().ToString("N"), seq, members, maxSnapshotPartBytes))
         {
-            hasPublishedSnapshot = true;
-            lastSnapshotSeq = seq;
-            lastSnapshotTimestamp = timeProvider.GetTimestamp();
-        }
-        var parts = BroadcastPresenceProtocol.EncodeSnapshotParts(Guid.NewGuid().ToString("N"), seq, members, maxSnapshotPartBytes);
-        foreach (var partPayload in parts)
-        {
-            if (shutdownCts.IsCancellationRequested)
-                return true;
-            await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventSnapshot, partPayload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
+            if (shutdown.Token.IsCancellationRequested) return true;
+            await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventSnapshot, partPayload), PublishTimeout, shutdown.Token).ConfigureAwait(false);
         }
         return true;
     }
 
     private async Task RunDeferredSnapshotWakeupAsync(TimeSpan delay)
     {
-        try { await Task.Delay(delay, timeProvider, shutdownCts.Token).ConfigureAwait(false); }
+        try { await Task.Delay(delay, timeProvider, shutdown.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         lock (gate) { snapshotDeferred = false; SignalWorkLocked(); }
     }
@@ -301,15 +286,25 @@ internal sealed class BroadcastPresenceSync(
             onPublishTimedOut?.Invoke(eventName);
     }
 
-    private static async Task WaitForLoopsAsync(Task? pubTask, Task? maintTask)
+    private static async Task<bool> WaitForLoopsAsync(Task? pubTask, Task? maintTask, Task? deferredTask)
     {
-        var tasks = new List<Task>(2);
+        var tasks = new List<Task>(3);
         if (pubTask is not null) tasks.Add(pubTask);
         if (maintTask is not null) tasks.Add(maintTask);
-        if (tasks.Count == 0)
-            return;
+        if (deferredTask is not null) tasks.Add(deferredTask);
+        if (tasks.Count == 0) return true;
+        var all = Task.WhenAll(tasks);
         using var waitCts = new CancellationTokenSource(ShutdownLoopTimeout);
-        await Task.WhenAny(Task.WhenAll(tasks), Task.Delay(Timeout.InfiniteTimeSpan, waitCts.Token)).ConfigureAwait(false);
+        if (await Task.WhenAny(all, Task.Delay(Timeout.InfiniteTimeSpan, waitCts.Token)).ConfigureAwait(false) != all)
+            return false;
+        await all.ConfigureAwait(false);
+        return true;
+    }
+
+    private static (CancellationTokenSource Source, CancellationToken Token) CreateShutdown()
+    {
+        var source = new CancellationTokenSource();
+        return (source, source.Token);
     }
 
     private BroadcastBackplaneMessage MakeMessage(string eventName, string dataJson) =>

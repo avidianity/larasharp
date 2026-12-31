@@ -404,6 +404,47 @@ public sealed class BroadcastClusterPresenceReviewTests
         Assert.Contains(logger.Warnings, static w => w.Contains("snapshot parts limit (2)", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task DisposeAsyncSafelyHandlesInFlightPublishLoopAndDeferredSnapshotWakeup()
+    {
+        var (clock, _) = CreateFrozenCluster();
+        var publishEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePublish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publishFailed = 0;
+
+        var hungSync = CreatePresenceSync("node-hung", clock, (msg, _) =>
+        {
+            if (msg.EventName == BroadcastPresenceProtocol.EventGoodbye) return Task.CompletedTask;
+            publishEntered.TrySetResult();
+            return releasePublish.Task;
+        }, 0, () => Interlocked.Increment(ref publishFailed));
+
+        hungSync.OnSubscriptionReady();
+        await publishEntered.Task.WaitAsync(Deadline, Token);
+        await hungSync.DisposeAsync();
+        releasePublish.TrySetResult();
+        Assert.Equal(0, Volatile.Read(ref publishFailed));
+
+        var snapshotCount = 0;
+        var deferredSync = CreatePresenceSync("node-deferred", clock, (msg, _) =>
+        {
+            if (msg.EventName == BroadcastPresenceProtocol.EventSnapshot) Interlocked.Increment(ref snapshotCount);
+            return Task.CompletedTask;
+        }, 1, () => Interlocked.Increment(ref publishFailed));
+
+        deferredSync.OnSubscriptionReady();
+        deferredSync.OnSyncRequestReceived("node-deferred");
+        await WaitUntilAsync(() => Volatile.Read(ref snapshotCount) == 1, Deadline, Token);
+        deferredSync.OnSyncRequestReceived("node-deferred");
+        await Task.Delay(30, Token);
+        await deferredSync.DisposeAsync();
+        Assert.Equal(0, Volatile.Read(ref publishFailed));
+    }
+
+    private static BroadcastPresenceSync CreatePresenceSync(
+        string nodeId, Clock clock, Func<BroadcastBackplaneMessage, CancellationToken, Task> publishAsync, long seq, Action onFailed) =>
+        new(nodeId, publishAsync, static (_, _) => (false, 0, []), () => (seq, []), () => seq, static () => { }, (_, _) => onFailed(), clock);
+
     private static readonly WebSocketBroadcastOptions DefaultOpts = new() { Key = "app-key", Secret = new("app-secret") };
 
     private static (Clock Clock, FaultyBackplane Backplane) CreateFrozenCluster()

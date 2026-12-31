@@ -619,6 +619,28 @@ public sealed class TestApplicationTests
     }
 
     [Fact]
+    public async Task AssertJsonDoesNotUnderflowTinyNonZeroDoublesToZero()
+    {
+        var app = await TestApplication.Create()
+            .MapRoutes(routes => routes.MapGet("/tiny", () => Results.Ok(new
+            {
+                epsilon = 1e-30,
+            })))
+            .BuildHttpAsync(Token);
+        await using (app.ConfigureAwait(true))
+        {
+            var response = (await app.Client.GetJsonAsync("/tiny", Token)).AssertOk();
+            response
+                .AssertJsonPath("epsilon", 1e-30)
+                .AssertJson(new { epsilon = 1e-30 });
+            Assert.Throws<TestAssertionException>(() => response.AssertJsonPath("epsilon", 2e-30));
+            Assert.Throws<TestAssertionException>(() => response.AssertJsonPath("epsilon", 0));
+            Assert.Throws<TestAssertionException>(() => response.AssertJson(new { epsilon = 2e-30 }));
+            Assert.Throws<TestAssertionException>(() => response.AssertJson(new { epsilon = 0 }));
+        }
+    }
+
+    [Fact]
     public async Task EventFakeAssertListeningWorksBeforeEventDispatcherIsResolved()
     {
         await using var app = TestApplication.Create()

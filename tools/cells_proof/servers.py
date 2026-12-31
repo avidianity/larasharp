@@ -4,6 +4,7 @@ import os
 import secrets
 import socket
 import subprocess
+import sys
 import time
 
 import services
@@ -50,8 +51,9 @@ class Servers:
 
     def start(self):
         services.remove_abandoned()
-        self._network = "larasharp-" + secrets.token_hex(12)
-        services.docker("network", "create", "--label", f"{services.OWNER_LABEL}={services.this_owner()}", self._network)
+        network = "larasharp-" + secrets.token_hex(12)
+        services.docker("network", "create", "--label", f"{services.OWNER_LABEL}={services.this_owner()}", network)
+        self._network = network
         for name in ("central", "east"):
             self._run(name, 5432, "--env", "POSTGRES_PASSWORD", "--mount", f"type=bind,source={self.dumps},target={self.dumps}", IMAGE,
                       "postgres", "-c", "max_connections=300")
@@ -119,4 +121,8 @@ class Servers:
         for container in self.names.values():
             services.remove(container)
         if self._network:
-            services.docker("network", "rm", self._network)
+            try:
+                services.docker("network", "rm", self._network)
+            except RuntimeError as error:
+                print(f"WARNING: network {self._network} can still exist: {error}. "
+                      f"Remove it with: docker network rm {self._network}", file=sys.stderr, flush=True)

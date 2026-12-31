@@ -148,27 +148,28 @@ internal static class JsonAssertions
     private static bool TryGetDecimal(JsonValue value, out decimal number)
     {
         if (value.TryGetValue<decimal>(out number))
-            return true;
+            return number != 0m || !value.TryGetValue<double>(out var f64Check) || f64Check == 0d;
         if (value.TryGetValue<long>(out var i64))
         {
             number = i64;
             return true;
         }
-        if (value.TryGetValue<double>(out var f64) && double.IsFinite(f64))
-        {
-            try
-            {
-                number = Number.ToDecimal(f64);
-                return true;
-            }
-            catch (OverflowException)
-            {
-                number = 0;
-                return false;
-            }
-        }
+        return TryConvertDoubleToDecimal(value, out number);
+    }
 
+    private static bool TryConvertDoubleToDecimal(JsonValue value, out decimal number)
+    {
         number = 0;
-        return false;
+        if (!value.TryGetValue<double>(out var f64) || !double.IsFinite(f64))
+            return false;
+        try
+        {
+            number = Number.ToDecimal(f64);
+            return f64 == 0d || number != 0m;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
     }
 }

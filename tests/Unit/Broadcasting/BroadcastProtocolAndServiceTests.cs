@@ -64,6 +64,28 @@ public sealed class BroadcastProtocolAndServiceTests
     }
 
     [Fact]
+    public void TryParseSubscribeTreatsJsonNullChannelDataAsNullAndPassesPrivateChannelValidation()
+    {
+        var options = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var auth = BroadcastSigning.Authorize(options.Key, options.Secret, "private-orders", "1.1").Auth;
+        using var subscribeDoc = JsonDocument.Parse(
+            $$"""{"channel":"private-orders","auth":"{{auth}}","channel_data":null}""");
+
+        Assert.True(BroadcastProtocol.TryParseSubscribe(subscribeDoc.RootElement, out var channel, out var parsedAuth, out var channelData));
+        Assert.Equal("private-orders", channel);
+        Assert.Equal(auth, parsedAuth);
+        Assert.Null(channelData);
+
+        using var fakeSocket = new ClosedWebSocket();
+        using var client = new BroadcastClientConnection("1.1", fakeSocket);
+        Assert.True(BroadcastSubscriptionIndex.TryValidateSubscribe(
+            options, client, subscribeDoc.RootElement, out var validatedChannel, out var member, out var errorMessage, out _));
+        Assert.Equal("private-orders", validatedChannel);
+        Assert.Null(member);
+        Assert.Equal("", errorMessage);
+    }
+
+    [Fact]
     public async Task PayloadBuilderChannelsServiceProviderAndJobEdgeCases()
     {
         var indexerEvent = new IndexedBroadcastEvent("ok");

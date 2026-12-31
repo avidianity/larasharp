@@ -138,6 +138,6 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     [GeneratedRegex(@"(?<=://)([^/\s:@]+):([^/\s@]+)@")]
     private static partial Regex UrlCredentialPattern();
 
-    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)([""']?\s*[=:]\s*)(?:""[^""\r\n]+""|'[^'\r\n]+'|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)([""']?\s*[=:]\s*)(?:""(?:\\.|[^""\\\r\n])+""|'(?:\\.|[^'\\\r\n])+'|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecretPattern();
 }

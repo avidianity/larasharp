@@ -9,9 +9,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from cells_proof.servers import Servers
 import services
 from test_check import GRANDCHILD_SCRIPT, process_alive, wait_until
 
@@ -308,6 +310,46 @@ class ServicesTests(unittest.TestCase):
                 self.assertEqual("127.0.0.1:16379", os.environ["DRIVER_REDIS"])
 
         self.assertEqual("", os.environ["DRIVER_REDIS"])
+
+
+class CellsProofServersCloseTests(unittest.TestCase):
+    def _make_servers(self):
+        hidden = SimpleNamespace(add=lambda _label, value: value)
+        return Servers(Path("/tmp/dumps"), hidden)
+
+    def test_close_skips_network_removal_when_network_create_failed(self):
+        servers = self._make_servers()
+        calls = []
+
+        def fake_docker(*args, **_):
+            calls.append(args)
+            if args[:2] == ("network", "create"):
+                raise RuntimeError("Docker network failed for create: daemon unavailable")
+            return ""
+
+        with patch.object(services, "remove_abandoned"), patch.object(services, "docker", side_effect=fake_docker):
+            with self.assertRaisesRegex(RuntimeError, "daemon unavailable"):
+                servers.start()
+            servers.close()
+
+        self.assertIsNone(servers._network)
+        self.assertFalse(any(call[:2] == ("network", "rm") for call in calls))
+
+    def test_close_warns_instead_of_raising_when_network_rm_fails(self):
+        servers = self._make_servers()
+        servers._network = "larasharp-test-net"
+
+        def fake_docker(*args, **_):
+            if args[:2] == ("network", "rm"):
+                raise RuntimeError("Docker network failed for larasharp-test-net: has active endpoints")
+            return ""
+
+        errors = io.StringIO()
+        with patch.object(services, "docker", side_effect=fake_docker), contextlib.redirect_stderr(errors):
+            servers.close()
+
+        self.assertIn("WARNING: network larasharp-test-net can still exist", errors.getvalue())
+        self.assertIn("docker network rm larasharp-test-net", errors.getvalue())
 
 
 if __name__ == "__main__":

@@ -82,6 +82,19 @@ public sealed class ExceptionLogSinkTests
         Assert.DoesNotContain("single-quoted-4", entry.Json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RedactsEscapedQuotesInsideQuotedAndJsonSecrets()
+    {
+        var error = new InvalidOperationException("""{"password": "foo\"bar"} token='abc\'def'""");
+
+        var entry = await ReportSingleAsync(error);
+        Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("foo", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("bar", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("def", entry.Json, StringComparison.Ordinal);
+    }
+
     private static async Task<LogEntry> ReportSingleAsync(Exception error)
     {
         using var fixture = new Fixture();
