@@ -33,7 +33,7 @@ internal sealed class ClusterProofController(QueueManager queue, CacheStore cach
         var key = doc.RootElement.GetProperty("key").GetString()!;
         var ttlSeconds = doc.RootElement.GetProperty("ttlSeconds").GetInt32();
         var hold = doc.RootElement.TryGetProperty("hold", out var h) && h.GetBoolean();
-        var handle = await cache.Lock(key, TimeSpan.FromSeconds(ttlSeconds)).AcquireAsync().ConfigureAwait(false);
+        var handle = await cache.Lock(key, TimeSpan.FromSeconds(ttlSeconds)).AcquireAsync(cancellationToken).ConfigureAwait(false);
         if (handle is null)
             return Conflict(new { acquired = false });
         if (!hold)

@@ -2,15 +2,15 @@ using Larasharp.Framework.Foundation.Drivers;
 using Larasharp.Framework.Cache.Contracts;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace Larasharp.Framework.Cache;
 
-public sealed class CacheStore
+public sealed partial class CacheStore
 {
     internal const string DataScopePrefix = "data:";
     internal const string LocksScopePrefix = "locks:";
     internal const string RememberLocksScopePrefix = "locks::remember:";
+    internal const string FlexibleLocksScopePrefix = "locks::flexible:";
     /// <summary>The one verb that every scope may use, because only the holder of a lock knows its owner token.</summary>
     private const CacheVerb ReleaseVerb = CacheVerb.Release;
     private readonly ICacheDriver backend;
@@ -47,73 +47,87 @@ public sealed class CacheStore
         return new(backend, $"{scope}:{segment}", clock, time, services);
     }
 
-    public Task<string?> GetAsync(string key) => RunAsync(CacheVerb.Get, key);
+    public Task<string?> GetAsync(string key) => GetAsync(key, CancellationToken.None);
 
-    public async Task<T?> GetAsync<T>(string key, JsonSerializerOptions? options = null) =>
-        Deserialize<T>(await GetAsync(key).ConfigureAwait(false), options);
+    public Task<string?> GetAsync(string key, CancellationToken cancellationToken) =>
+        RunAsync(CacheVerb.Get, key, cancellationToken: cancellationToken);
 
-    public async Task<bool> HasAsync(string key) =>
-        await GetAsync(key).ConfigureAwait(false) is not null;
+    public Task<bool> HasAsync(string key) => HasAsync(key, CancellationToken.None);
 
-    public async Task<bool> MissingAsync(string key) =>
-        await GetAsync(key).ConfigureAwait(false) is null;
+    public async Task<bool> HasAsync(string key, CancellationToken cancellationToken) =>
+        await GetAsync(key, cancellationToken).ConfigureAwait(false) is not null;
 
-    public Task PutAsync(string key, string value, TimeSpan ttl) => RunAsync(CacheVerb.Put, key, value, ttl);
+    public Task<bool> MissingAsync(string key) => MissingAsync(key, CancellationToken.None);
 
-    public Task PutAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
-        PutAsync(key, Serialize(value, options), ttl);
+    public async Task<bool> MissingAsync(string key, CancellationToken cancellationToken) =>
+        await GetAsync(key, cancellationToken).ConfigureAwait(false) is null;
 
-    public async Task<bool> ForgetAsync(string key) =>
-        await RunAsync(CacheVerb.Forget, key).ConfigureAwait(false) != null;
+    public Task PutAsync(string key, string value, TimeSpan ttl) => PutAsync(key, value, ttl, CancellationToken.None);
 
-    public Task<string?> PullAsync(string key) => RunAsync(CacheVerb.Forget, key);
+    public Task PutAsync(string key, string value, TimeSpan ttl, CancellationToken cancellationToken) =>
+        RunAsync(CacheVerb.Put, key, value, ttl, cancellationToken: cancellationToken);
 
-    public async Task<T?> PullAsync<T>(string key, JsonSerializerOptions? options = null) =>
-        Deserialize<T>(await PullAsync(key).ConfigureAwait(false), options);
+    public Task<bool> ForgetAsync(string key) => ForgetAsync(key, CancellationToken.None);
 
-    public async Task<bool> AddAsync(string key, string value, TimeSpan ttl) =>
-        await RunAsync(CacheVerb.Add, key, value, ttl).ConfigureAwait(false) != null;
+    public async Task<bool> ForgetAsync(string key, CancellationToken cancellationToken) =>
+        await RunAsync(CacheVerb.Forget, key, cancellationToken: cancellationToken).ConfigureAwait(false) != null;
 
-    public Task<bool> AddAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
-        AddAsync(key, Serialize(value, options), ttl);
+    public Task<string?> PullAsync(string key) => PullAsync(key, CancellationToken.None);
 
-    public Task<long> IncrementAsync(string key, TimeSpan ttl) =>
-        IncrementAsync(key, 1, ttl);
+    public Task<string?> PullAsync(string key, CancellationToken cancellationToken) =>
+        RunAsync(CacheVerb.Forget, key, cancellationToken: cancellationToken);
 
-    public async Task<long> IncrementAsync(string key, long amount, TimeSpan ttl)
+    public Task<bool> AddAsync(string key, string value, TimeSpan ttl) => AddAsync(key, value, ttl, CancellationToken.None);
+
+    public async Task<bool> AddAsync(string key, string value, TimeSpan ttl, CancellationToken cancellationToken) =>
+        await RunAsync(CacheVerb.Add, key, value, ttl, cancellationToken: cancellationToken).ConfigureAwait(false) != null;
+
+    public Task<long> IncrementAsync(string key, TimeSpan ttl) => IncrementAsync(key, 1, ttl, CancellationToken.None);
+    public Task<long> IncrementAsync(string key, TimeSpan ttl, CancellationToken cancellationToken) => IncrementAsync(key, 1, ttl, cancellationToken);
+    public Task<long> IncrementAsync(string key, long amount, TimeSpan ttl) => IncrementAsync(key, amount, ttl, CancellationToken.None);
+
+    public async Task<long> IncrementAsync(string key, long amount, TimeSpan ttl, CancellationToken cancellationToken)
     {
-        var result = await RunAsync(CacheVerb.Increment, key, amount.ToString(CultureInfo.InvariantCulture), ttl).ConfigureAwait(false);
+        var result = await RunAsync(CacheVerb.Increment, key, amount.ToString(CultureInfo.InvariantCulture), ttl, cancellationToken: cancellationToken).ConfigureAwait(false);
         return long.Parse(result ?? "0", CultureInfo.InvariantCulture);
     }
 
-    public Task<long> DecrementAsync(string key, TimeSpan ttl) =>
-        DecrementAsync(key, 1, ttl);
+    public Task<long> DecrementAsync(string key, TimeSpan ttl) => IncrementAsync(key, -1, ttl, CancellationToken.None);
+    public Task<long> DecrementAsync(string key, TimeSpan ttl, CancellationToken cancellationToken) => IncrementAsync(key, -1, ttl, cancellationToken);
+    public Task<long> DecrementAsync(string key, long amount, TimeSpan ttl) => IncrementAsync(key, checked(-amount), ttl, CancellationToken.None);
+    public Task<long> DecrementAsync(string key, long amount, TimeSpan ttl, CancellationToken cancellationToken) => IncrementAsync(key, checked(-amount), ttl, cancellationToken);
 
-    public Task<long> DecrementAsync(string key, long amount, TimeSpan ttl) =>
-        IncrementAsync(key, checked(-amount), ttl);
+    public Task<IReadOnlyDictionary<string, string?>> ManyAsync(IEnumerable<string> keys) =>
+        ManyAsync(keys, CancellationToken.None);
 
-    public async Task<IReadOnlyDictionary<string, string?>> ManyAsync(IEnumerable<string> keys)
+    public async Task<IReadOnlyDictionary<string, string?>> ManyAsync(IEnumerable<string> keys, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(keys);
         var values = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var key in keys)
-            values[key] = await GetAsync(key).ConfigureAwait(false);
+            values[key] = await GetAsync(key, cancellationToken).ConfigureAwait(false);
         return values;
     }
 
-    public async Task PutManyAsync(IEnumerable<KeyValuePair<string, string>> values, TimeSpan ttl)
+    public Task PutManyAsync(IEnumerable<KeyValuePair<string, string>> values, TimeSpan ttl) =>
+        PutManyAsync(values, ttl, CancellationToken.None);
+
+    public async Task PutManyAsync(IEnumerable<KeyValuePair<string, string>> values, TimeSpan ttl, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(values);
         CacheOperation.CheckLifetime(ttl);
         foreach (var (key, value) in values)
-            await PutAsync(key, value, ttl).ConfigureAwait(false);
+            await PutAsync(key, value, ttl, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ForgetManyAsync(IEnumerable<string> keys)
+    public Task ForgetManyAsync(IEnumerable<string> keys) =>
+        ForgetManyAsync(keys, CancellationToken.None);
+
+    public async Task ForgetManyAsync(IEnumerable<string> keys, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(keys);
         foreach (var key in keys)
-            await ForgetAsync(key).ConfigureAwait(false);
+            await ForgetAsync(key, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<string> RememberAsync(string key, TimeSpan ttl, Func<Task<string>> factory) =>
@@ -141,72 +155,6 @@ public sealed class CacheStore
         return RememberFlight.ExecuteAsync(this, backend, scope, time, key, ttl, factory, cancellationToken);
     }
 
-    public Task<T> RememberAsync<T>(
-        string key,
-        TimeSpan ttl,
-        Func<Task<T>> factory,
-        JsonSerializerOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-        return RememberAsync(key, ttl, _ => factory(), options, cancellationToken);
-    }
-
-    public async Task<T> RememberAsync<T>(
-        string key,
-        TimeSpan ttl,
-        Func<CancellationToken, Task<T>> factory,
-        JsonSerializerOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentNullException.ThrowIfNull(factory);
-        CacheOperation.CheckLifetime(ttl);
-        var raw = await RememberFlight.ExecuteAsync(
-            this,
-            backend,
-            scope,
-            time,
-            key,
-            ttl,
-            async ct => Serialize(await factory(ct).ConfigureAwait(false), options),
-            cancellationToken).ConfigureAwait(false);
-        return Deserialize<T>(raw, options)!;
-    }
-
-    /// <summary>
-    /// Stale-while-revalidate caching: serves fresh hits directly, serves stale hits while refreshing
-    /// once under a single-flight lock, and computes synchronously on miss.
-    /// </summary>
-    /// <remarks>
-    /// The refresh can outlive the caller. Use the overload whose factory receives services when the factory needs any.
-    /// </remarks>
-    public Task<T> FlexibleAsync<T>(
-        string key,
-        TimeSpan freshTtl,
-        TimeSpan staleTtl,
-        Func<Task<T>> factory,
-        JsonSerializerOptions? options = null,
-        Action<Task>? onBackgroundRefresh = null)
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-        return Flexible<T>(key, freshTtl, staleTtl, options).GetAsync(factory, onBackgroundRefresh);
-    }
-
-    /// <summary>Stale-while-revalidate caching with a factory that receives the services of its own scope.</summary>
-    /// <remarks>The scope belongs to the tenant of the caller, and it lives until the factory finishes.</remarks>
-    public Task<T> FlexibleAsync<T>(
-        string key,
-        TimeSpan freshTtl,
-        TimeSpan staleTtl,
-        Func<IServiceProvider, Task<T>> factory,
-        JsonSerializerOptions? options = null,
-        Action<Task>? onBackgroundRefresh = null)
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-        return Flexible<T>(key, freshTtl, staleTtl, options).GetAsync(factory, onBackgroundRefresh);
-    }
-
     public CacheLock Lock(string key, TimeSpan ttl)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -221,20 +169,29 @@ public sealed class CacheStore
         return new(this, key, ttl, time, scopePrefix);
     }
 
-    public Task<string?> AcquireAsync(string key, TimeSpan ttl) => AcquireAsync(key, ttl, LocksScopePrefix);
+    public Task<string?> AcquireAsync(string key, TimeSpan ttl) => AcquireAsync(key, ttl, LocksScopePrefix, CancellationToken.None);
 
-    internal async Task<string?> AcquireAsync(string key, TimeSpan ttl, string scopePrefix)
+    public Task<string?> AcquireAsync(string key, TimeSpan ttl, CancellationToken cancellationToken) =>
+        AcquireAsync(key, ttl, LocksScopePrefix, cancellationToken);
+
+    internal async Task<string?> AcquireAsync(string key, TimeSpan ttl, string scopePrefix, CancellationToken cancellationToken = default)
     {
         var owner = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        return await RunAsync(CacheVerb.Add, key, owner, ttl, scopePrefix).ConfigureAwait(false);
+        return await RunAsync(CacheVerb.Add, key, owner, ttl, scopePrefix, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<bool> ReleaseAsync(string key, string owner) => ReleaseAsync(key, owner, LocksScopePrefix);
+    public Task<bool> ReleaseAsync(string key, string owner) => ReleaseAsync(key, owner, LocksScopePrefix, CancellationToken.None);
 
-    internal async Task<bool> ReleaseAsync(string key, string owner, string scopePrefix) =>
-        await RunAsync(ReleaseVerb, key, owner, scopePrefix: scopePrefix).ConfigureAwait(false) != null;
+    public Task<bool> ReleaseAsync(string key, string owner, CancellationToken cancellationToken) =>
+        ReleaseAsync(key, owner, LocksScopePrefix, cancellationToken);
 
-    public Task ClearAsync() => RunAsync(CacheVerb.Clear, "*");
+    internal async Task<bool> ReleaseAsync(string key, string owner, string scopePrefix, CancellationToken cancellationToken = default) =>
+        await RunAsync(ReleaseVerb, key, owner, scopePrefix: scopePrefix, cancellationToken: cancellationToken).ConfigureAwait(false) != null;
+
+    public Task ClearAsync() => ClearAsync(CancellationToken.None);
+
+    public Task ClearAsync(CancellationToken cancellationToken) =>
+        RunAsync(CacheVerb.Clear, "*", cancellationToken: cancellationToken);
 
     public async Task<int> PruneAsync(CancellationToken cancellationToken = default)
     {
@@ -242,21 +199,13 @@ public sealed class CacheStore
         return await backend.PruneAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private FlexibleValue<T> Flexible<T>(string key, TimeSpan freshTtl, TimeSpan staleTtl, JsonSerializerOptions? options)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        CacheOperation.CheckLifetime(freshTtl);
-        CacheOperation.CheckLifetime(staleTtl);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleTtl, freshTtl);
-        return new(this, services, key, freshTtl, staleTtl, options);
-    }
-
     private async Task<string?> RunAsync(
         CacheVerb verb,
         string key,
         string value = "",
         TimeSpan? ttl = null,
-        string scopePrefix = DataScopePrefix)
+        string scopePrefix = DataScopePrefix,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
@@ -264,13 +213,15 @@ public sealed class CacheStore
             CacheOperation.CheckLifetime(duration, nameof(ttl));
         if (verb != ReleaseVerb)
             services?.Guard.EnsureCurrent();
-        await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);
+        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
         var label = verb.Label();
         var isLock = !string.Equals(scopePrefix, DataScopePrefix, StringComparison.Ordinal);
         using var activity = CacheTelemetry.Start(label, scope, isLock);
         try
         {
-            var result = await backend.ExecuteAsync(new CacheOperation(scopePrefix + scope, key, verb, value, ttl, verb == ReleaseVerb ? value : null))
+            var result = await backend.ExecuteAsync(
+                new CacheOperation(scopePrefix + scope, key, verb, value, ttl, verb == ReleaseVerb ? value : null),
+                cancellationToken)
                 .ConfigureAwait(false);
             CacheTelemetry.RecordResult(activity, label, scope, result is not null);
             return result?.Value;
@@ -281,10 +232,4 @@ public sealed class CacheStore
             throw;
         }
     }
-
-    private static string Serialize<T>(T value, JsonSerializerOptions? options) =>
-        JsonSerializer.Serialize(value, options);
-
-    private static T? Deserialize<T>(string? raw, JsonSerializerOptions? options) =>
-        raw is null ? default : JsonSerializer.Deserialize<T>(raw, options);
 }

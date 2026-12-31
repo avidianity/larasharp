@@ -7,5 +7,5 @@ namespace Larasharp.Framework.Cache.Commands;
 internal sealed class CacheClearCommand(CacheStore cache) : ICommand
 {
     public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        cache.ClearAsync();
+        cache.ClearAsync(cancellationToken);
 }

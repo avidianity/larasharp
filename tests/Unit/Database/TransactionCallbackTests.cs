@@ -1,4 +1,6 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -308,6 +310,35 @@ public sealed class TransactionCallbackTests
         Assert.Equal("transient after-commit failure", error.Message);
         Assert.Equal(1, workRuns);
         Assert.Equal(1, commitRuns);
+    }
+
+    [Fact]
+    public async Task AmbientTransactionCurrentIsNullInsideAfterRollbackCallback()
+    {
+        ITransactionContext? observedDuringWork = null;
+        ITransactionContext? observedInAfterRollback = null;
+        DatabaseTransaction? observedDbTxInAfterRollback = null;
+        var callbackRan = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DatabaseTransaction.RunForTestAsync(DefaultHooks(), tx =>
+            {
+                observedDuringWork = AmbientTransaction.Current;
+                tx.AfterRollback(_ =>
+                {
+                    callbackRan = true;
+                    observedInAfterRollback = AmbientTransaction.Current;
+                    observedDbTxInAfterRollback = DatabaseTransaction.Current;
+                    return Task.CompletedTask;
+                });
+                throw new InvalidOperationException("rollback trigger");
+            }, Token));
+
+        Assert.NotNull(observedDuringWork);
+        Assert.True(callbackRan);
+        Assert.Null(observedInAfterRollback);
+        Assert.Null(observedDbTxInAfterRollback);
+        Assert.Null(AmbientTransaction.Current);
     }
 
     private static async Task<(TException Error, bool CommitRan, bool RollbackRan)> RunFailingCommitAsync<TException>(

@@ -81,14 +81,14 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         cancellationToken.ThrowIfCancellationRequested();
         payload.Validate();
         var serialized = MaintenancePayloadCodec.Serialize(payload);
-        await store.PutAsync(MaintenanceKey, serialized, MaintenanceTtl).ConfigureAwait(false);
+        await store.PutAsync(MaintenanceKey, serialized, MaintenanceTtl, cancellationToken).ConfigureAwait(false);
         UpdateKnownState(payload);
     }
 
     public async Task DeactivateAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await store.ForgetAsync(MaintenanceKey).ConfigureAwait(false);
+        await store.ForgetAsync(MaintenanceKey, cancellationToken).ConfigureAwait(false);
         UpdateKnownState(null);
     }
 
@@ -96,7 +96,7 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     public async Task<MaintenancePayload?> ReadAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var raw = await store.GetAsync(MaintenanceKey).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var raw = await store.GetAsync(MaintenanceKey, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         return raw is null ? null : MaintenancePayloadCodec.Deserialize(raw);
     }
 

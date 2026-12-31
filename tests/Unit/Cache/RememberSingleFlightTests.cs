@@ -126,7 +126,7 @@ public sealed class RememberSingleFlightTests : IDisposable
 
         Assert.Equal("fallback-value", await waiter.WaitAsync(token));
         Assert.Equal(1, Volatile.Read(ref computed));
-        Assert.Equal("fallback-value", await localStore.GetAsync("stuck"));
+        Assert.Equal("fallback-value", await localStore.GetAsync("stuck", TestContext.Current.CancellationToken));
         // Exponential backoff (25ms -> 250ms with jitter) makes far fewer polls than fixed 25ms (~200).
         Assert.InRange(localSpy.LockCalls, 5, 80);
 
@@ -154,7 +154,7 @@ public sealed class RememberSingleFlightTests : IDisposable
         Assert.Same(boom, thrown);
         Assert.Equal("recovered", await second.WaitAsync(token));
         Assert.Equal(1, Volatile.Read(ref secondCalls));
-        Assert.Equal("recovered", await store.GetAsync("flaky"));
+        Assert.Equal("recovered", await store.GetAsync("flaky", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class RememberSingleFlightTests : IDisposable
         gate.SetResult("shared-answer");
         Assert.Equal("shared-answer", await owner.WaitAsync(token));
         Assert.Equal("shared-answer", await survivingWaiter.WaitAsync(token));
-        Assert.Equal("shared-answer", await store.GetAsync("cancel-waiter"));
+        Assert.Equal("shared-answer", await store.GetAsync("cancel-waiter", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -254,23 +254,23 @@ public sealed class RememberSingleFlightTests : IDisposable
 
         Assert.Equal("computed-by-waiter", await waiter.WaitAsync(token));
         Assert.Equal(1, Volatile.Read(ref waiterCalls));
-        Assert.Equal("computed-by-waiter", await store.GetAsync("cancel-owner"));
+        Assert.Equal("computed-by-waiter", await store.GetAsync("cancel-owner", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task UserLockWithRememberPrefixDoesNotBlockRememberAsyncAndClearKeepsLocks()
     {
         var token = TestContext.Current.CancellationToken;
-        var userHandle = await store.Lock("remember:user-key", TimeSpan.FromMinutes(1)).AcquireAsync();
+        var userHandle = await store.Lock("remember:user-key", TimeSpan.FromMinutes(1)).AcquireAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(userHandle);
         await using (userHandle.ConfigureAwait(true))
         {
             var (blocked, gate) = await StartBlockedAsync("user-key", TimeSpan.FromMinutes(1), token)
                 .WaitAsync(TimeSpan.FromSeconds(5), token);
-            await store.ClearAsync();
+            await store.ClearAsync(TestContext.Current.CancellationToken);
 
             // Neither the user lock nor the internal remember lock was removed by ClearAsync.
-            Assert.Null(await store.Lock("remember:user-key", TimeSpan.FromMinutes(1)).AcquireAsync());
+            Assert.Null(await store.Lock("remember:user-key", TimeSpan.FromMinutes(1)).AcquireAsync(TestContext.Current.CancellationToken));
 
             gate.SetResult("unblocked");
             Assert.Equal("unblocked", await blocked.WaitAsync(TimeSpan.FromSeconds(5), token));
@@ -303,7 +303,7 @@ public sealed class RememberSingleFlightTests : IDisposable
             return Task.FromResult("initial");
         }, token);
 
-        Assert.True(await store.ForgetAsync("bg-key"));
+        Assert.True(await store.ForgetAsync("bg-key", TestContext.Current.CancellationToken));
         afterFactory.SetResult();
         await innerStarted.Task.WaitAsync(token);
         // Frozen time never ends a retry delay, so every other caller must be waiting for the computation before it finishes.
@@ -331,7 +331,7 @@ public sealed class RememberSingleFlightTests : IDisposable
         // Server A finishes and tries to release its expired owner token; clear the value A wrote so server C tests the lock.
         gateA.SetResult("slow-result");
         Assert.Equal("slow-result", await slowA.WaitAsync(token));
-        Assert.True(await serverA.ForgetAsync("slow-key"));
+        Assert.True(await serverA.ForgetAsync("slow-key", TestContext.Current.CancellationToken));
 
         // Server B's lock must still be intact, so server C cannot immediately enter its factory.
         var serverC = new CacheStore(new CountingCacheDriver(backend), "demo:production", clock.Now, clock);

@@ -31,6 +31,7 @@ internal sealed class PersistOrderAuditJob : Job
         await cache.PutAsync(
             $"audit:{Reference}",
             $"{tenant}|{hiddenToken}|{traceId}",
-            TimeSpan.FromMinutes(5)).ConfigureAwait(false);
+            TimeSpan.FromMinutes(5),
+            cancellationToken).ConfigureAwait(false);
     }
 }

@@ -1,5 +1,6 @@
 using Larasharp.Framework.Redis.Contracts;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using StackExchange.Redis;
 using StackExchange.Redis.KeyspaceIsolation;
 
@@ -47,6 +48,13 @@ public sealed class RedisConnection : IRedisConnection
         return raw is null ? default : JsonSerializer.Deserialize<T>(raw, options);
     }
 
+    public async Task<T?> GetJsonAsync<T>(string key, JsonTypeInfo<T> jsonTypeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        var raw = await GetAsync(key).ConfigureAwait(false);
+        return raw is null ? default : JsonSerializer.Deserialize(raw, jsonTypeInfo);
+    }
+
     public Task<IReadOnlyDictionary<string, string?>> MGetAsync(IEnumerable<string> keys)
     {
         var (distinctKeys, redisKeys) = RedisCommands.ValidateDistinctKeys(keys);
@@ -69,6 +77,13 @@ public sealed class RedisConnection : IRedisConnection
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         return SetAsync(key, JsonSerializer.Serialize(value, options), expiry, onlyIfAbsent);
+    }
+
+    public Task<bool> SetJsonAsync<T>(string key, T value, JsonTypeInfo<T> jsonTypeInfo, TimeSpan? expiry = null, bool onlyIfAbsent = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        return SetAsync(key, JsonSerializer.Serialize(value, jsonTypeInfo), expiry, onlyIfAbsent);
     }
 
     public Task<bool> MSetAsync(IReadOnlyDictionary<string, string> values, bool onlyIfAbsent = false)

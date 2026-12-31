@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -9,8 +10,9 @@ namespace Larasharp.Framework.Database.Connections;
 /// Reads a REAL value as the shortest decimal that identifies it.
 /// Microsoft.Data.Sqlite parses SQLite's text with 17 digits, so it returns 2821694863795.4399 for the stored 2821694863795.44.
 /// </summary>
-internal sealed class SqliteDriverReader(DbDataReader inner) : DbDataReader
+internal sealed class SqliteDriverReader(DbDataReader inner) : DbDataReader, IDbColumnSchemaGenerator
 {
+    private int disposed;
     public override int Depth => inner.Depth;
     public override int FieldCount => inner.FieldCount;
     public override int VisibleFieldCount => inner.VisibleFieldCount;
@@ -56,14 +58,22 @@ internal sealed class SqliteDriverReader(DbDataReader inner) : DbDataReader
     public override int GetValues(object[] values) => inner.GetValues(values);
     public override bool IsDBNull(int ordinal) => inner.IsDBNull(ordinal);
     public override DataTable? GetSchemaTable() => inner.GetSchemaTable();
+    public ReadOnlyCollection<DbColumn> GetColumnSchema() => inner.GetColumnSchema();
     public override bool Read() => inner.Read();
     public override bool NextResult() => inner.NextResult();
     public override IEnumerator GetEnumerator() => inner.GetEnumerator();
     public override void Close() => inner.Close();
 
+    public override async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 0)
+            await inner.DisposeAsync().ConfigureAwait(false);
+        await base.DisposeAsync().ConfigureAwait(false);
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && Interlocked.Exchange(ref disposed, 1) == 0)
             inner.Dispose();
         base.Dispose(disposing);
     }

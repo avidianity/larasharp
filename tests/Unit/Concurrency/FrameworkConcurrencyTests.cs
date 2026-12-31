@@ -64,7 +64,7 @@ public sealed class FrameworkConcurrencyTests
         var ttl = TimeSpan.FromMinutes(1);
 
         for (var i = 0; i < 8; i++)
-            await store.PutAsync($"fill-{i}", $"val-{i}", ttl);
+            await store.PutAsync($"fill-{i}", $"val-{i}", ttl, TestContext.Current.CancellationToken);
         Assert.True(cache.Count <= 4);
 
         var firstRound = await ConcurrencyHarness.RunContendedAsync(

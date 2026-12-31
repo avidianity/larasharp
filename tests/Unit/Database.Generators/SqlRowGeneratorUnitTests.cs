@@ -151,6 +151,31 @@ public sealed class SqlRowGeneratorUnitTests
     }
 
     [Fact]
+    public void EscapesCSharpKeywordsInPropertyInitializers()
+    {
+        const string source = """
+            using Larasharp.Framework.Database;
+
+            namespace Sample.Keywords;
+
+            [SqlRow]
+            public sealed partial class KeywordRow
+            {
+                public string @class { get; set; } = "";
+                public int @event { get; set; }
+            }
+            """;
+
+        var (result, output) = RunOnce("KeywordsAsm", source);
+        Assert.Empty(result.Diagnostics);
+        AssertNoCompileErrors(output);
+
+        var generated = Assert.Single(result.GeneratedTrees).ToString();
+        Assert.Contains("@class =", generated, StringComparison.Ordinal);
+        Assert.Contains("@event =", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReportsDiagnosticsWithAccurateLocationsAndIgnoresNonPublicConstructors()
     {
         const string source = """

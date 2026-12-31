@@ -156,6 +156,25 @@ public sealed class SqlDirectiveTests
     }
 
     [Fact]
+    public async Task RecognizesMigrateAndTranslateDirectivesAfterMultiByteUtf8Characters()
+    {
+        var sql = """
+            -- +migrate Up
+            create table prices (id bigint primary key, symbol text not null default '€ café 🚀');
+            -- +translate skip sqlite: extension not available after multi-byte UTF-8
+            create extension if not exists plpgsql;
+            -- +migrate Down
+            drop table prices;
+            """;
+
+        var body = TranslateMigration("20260101000001_utf8.sql", sql);
+        Assert.Contains("-- +translate skipped (sqlite): extension not available after multi-byte UTF-8", body, StringComparison.Ordinal);
+        Assert.Contains("-- +migrate Down\nDROP TABLE \"prices\";", body, StringComparison.Ordinal);
+
+        await VerifyUpAndDownOnSqliteAsync(body, "prices");
+    }
+
+    [Fact]
     public void WarnsWhenSkipDirectiveTargetsUnregisteredDialect()
     {
         var dir = Path.Combine(Path.GetTempPath(), "larasharp-skip-warn-" + Guid.NewGuid().ToString("N"));

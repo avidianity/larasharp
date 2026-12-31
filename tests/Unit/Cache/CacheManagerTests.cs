@@ -27,11 +27,11 @@ public sealed class CacheManagerTests
         var manager = scope.ServiceProvider.GetRequiredService<CacheManager>();
         var store = scope.ServiceProvider.GetRequiredService<CacheStore>();
         var ttl = TimeSpan.FromMinutes(1);
-        await store.PutAsync("id", "default", ttl);
-        await manager.Store("scratch").PutAsync("id", "scratch", ttl);
-        Assert.Equal("default", await manager.Store().GetAsync("id"));
-        Assert.Equal("scratch", await manager.Store("scratch").GetAsync("id"));
-        Assert.Null(await manager.Store("null").GetAsync("id"));
+        await store.PutAsync("id", "default", ttl, TestContext.Current.CancellationToken);
+        await manager.Store("scratch").PutAsync("id", "scratch", ttl, TestContext.Current.CancellationToken);
+        Assert.Equal("default", await manager.Store().GetAsync("id", TestContext.Current.CancellationToken));
+        Assert.Equal("scratch", await manager.Store("scratch").GetAsync("id", TestContext.Current.CancellationToken));
+        Assert.Null(await manager.Store("null").GetAsync("id", TestContext.Current.CancellationToken));
     }
 
     private sealed class CustomCache : ICacheDriver, IInitializable, IDisposable

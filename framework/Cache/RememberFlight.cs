@@ -32,7 +32,7 @@ internal static class RememberFlight
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (await store.GetAsync(key).ConfigureAwait(false) is { } warm)
+        if (await store.GetAsync(key, cancellationToken).ConfigureAwait(false) is { } warm)
             return warm;
 
         if (backend is NullCache || IsActive(backend, scope, key))
@@ -60,15 +60,15 @@ internal static class RememberFlight
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (attempt > 0 && await store.GetAsync(key).ConfigureAwait(false) is { } cached)
+            if (attempt > 0 && await store.GetAsync(key, cancellationToken).ConfigureAwait(false) is { } cached)
                 return cached;
 
-            if (await cacheLock.AcquireAsync().ConfigureAwait(false) is { } handle)
+            if (await cacheLock.AcquireAsync(cancellationToken).ConfigureAwait(false) is { } handle)
             {
                 var transferred = false;
                 try
                 {
-                    if (await store.GetAsync(key).ConfigureAwait(false) is { } lateHit)
+                    if (await store.GetAsync(key, cancellationToken).ConfigureAwait(false) is { } lateHit)
                         return lateHit;
                     transferred = true;
                     return await ComputeUnderLockAsync(store, backend, scope, key, ttl, handle, computeRaw, cancellationToken)
@@ -101,7 +101,7 @@ internal static class RememberFlight
         CancellationToken cancellationToken)
     {
         var value = await computeRaw(cancellationToken).ConfigureAwait(false);
-        await store.PutAsync(key, value, ttl).ConfigureAwait(false);
+        await store.PutAsync(key, value, ttl, CancellationToken.None).ConfigureAwait(false);
         return value;
     }
 
@@ -124,7 +124,7 @@ internal static class RememberFlight
         try
         {
             var value = await computeRaw(cancellationToken).ConfigureAwait(false);
-            await store.PutAsync(key, value, ttl).ConfigureAwait(false);
+            await store.PutAsync(key, value, ttl, CancellationToken.None).ConfigureAwait(false);
             return value;
         }
         finally

@@ -43,7 +43,7 @@ public sealed class CachePoolTests
         }));
         for (var worker = 0; worker < 20; worker++)
             for (var i = 0; i < 20; i++)
-                Assert.Equal("live", await cache.GetAsync($"{worker}/{i}"));
-        await cache.ClearAsync();
+                Assert.Equal("live", await cache.GetAsync($"{worker}/{i}", TestContext.Current.CancellationToken));
+        await cache.ClearAsync(TestContext.Current.CancellationToken);
     }
 }

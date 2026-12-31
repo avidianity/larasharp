@@ -94,7 +94,7 @@ internal static class SqlRowEmitter
             if (member.IsConstructorParameter)
                 ctorArgs.Add(expr);
             else
-                propAssignments.Add($"{member.Name} = {expr}");
+                propAssignments.Add($"{EscapeIdentifier(member.Name)} = {expr}");
         }
 
         AppendIndent(sb, indent + 1).Append("return new ").Append(spec.TypeName)
@@ -127,6 +127,9 @@ internal static class SqlRowEmitter
             sb.Append("    ");
         return sb;
     }
+
+    private static string EscapeIdentifier(string name) =>
+        SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
     private static string Quote(string value) =>
         SymbolDisplay.FormatLiteral(value, quote: true);

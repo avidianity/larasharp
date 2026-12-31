@@ -79,7 +79,7 @@ public sealed class UlidCursorTests
         using var arrayCache = new ArrayCache(clock);
         var cache = new CacheStore(arrayCache, "ulid-test", () => clock.Now());
         await cache.PutAsync("item", id, TimeSpan.FromMinutes(5)).ConfigureAwait(true);
-        Assert.Equal(id, await cache.GetAsync<Ulid>("item").ConfigureAwait(true));
+        Assert.Equal(id, await cache.GetAsync<Ulid>("item", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         // Queue job payload JSON round trip
         var job = new UlidJob(id, null);

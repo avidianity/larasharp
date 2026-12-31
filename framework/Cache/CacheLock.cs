@@ -26,9 +26,11 @@ public sealed class CacheLock
 
     internal CacheLock WithTime(TimeProvider provider) => new(store, key, ttl, provider, scopePrefix);
 
-    public async Task<CacheLockHandle?> AcquireAsync()
+    public Task<CacheLockHandle?> AcquireAsync() => AcquireAsync(CancellationToken.None);
+
+    public async Task<CacheLockHandle?> AcquireAsync(CancellationToken cancellationToken)
     {
-        var owner = await store.AcquireAsync(key, ttl, scopePrefix).ConfigureAwait(false);
+        var owner = await store.AcquireAsync(key, ttl, scopePrefix, cancellationToken).ConfigureAwait(false);
         return owner is null ? null : new CacheLockHandle(store, key, owner, scopePrefix);
     }
 
@@ -44,7 +46,7 @@ public sealed class CacheLock
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await store.AcquireAsync(key, ttl, scopePrefix).ConfigureAwait(false) is { } owner)
+            if (await store.AcquireAsync(key, ttl, scopePrefix, cancellationToken).ConfigureAwait(false) is { } owner)
                 return new CacheLockHandle(store, key, owner, scopePrefix);
             var elapsed = time.GetElapsedTime(started);
             if (elapsed >= waitTimeout)

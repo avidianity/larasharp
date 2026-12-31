@@ -1,5 +1,5 @@
 using Larasharp.Framework.Foundation.Isolation;
-using System.Text.Json;
+using System.Globalization;
 
 namespace Larasharp.Framework.Cache;
 
@@ -10,7 +10,8 @@ internal sealed class FlexibleValue<T>(
     string key,
     TimeSpan freshTtl,
     TimeSpan staleTtl,
-    JsonSerializerOptions? options)
+    Func<T, string> serialize,
+    Func<string, T?> deserialize)
 {
     private static readonly TimeSpan MaxLockTtl = TimeSpan.FromSeconds(30);
 
@@ -57,8 +58,7 @@ internal sealed class FlexibleValue<T>(
 
     private async Task RefreshAsync(Func<Task<T>> factory)
     {
-        var lockKey = $"flexible:{key}";
-        if (await store.AcquireAsync(lockKey, staleTtl < MaxLockTtl ? staleTtl : MaxLockTtl).ConfigureAwait(false) is not { } owner)
+        if (await store.AcquireAsync(key, staleTtl < MaxLockTtl ? staleTtl : MaxLockTtl, CacheStore.FlexibleLocksScopePrefix).ConfigureAwait(false) is not { } owner)
             return;
         try
         {
@@ -67,18 +67,32 @@ internal sealed class FlexibleValue<T>(
         }
         finally
         {
-            await store.ReleaseAsync(lockKey, owner).ConfigureAwait(false);
+            await store.ReleaseAsync(key, owner, CacheStore.FlexibleLocksScopePrefix).ConfigureAwait(false);
         }
     }
 
     private async Task<T> ComputeAsync(Func<Task<T>> factory)
     {
         var value = await factory().ConfigureAwait(false);
-        await store.PutAsync(key, new Entry(store.Now + (long)freshTtl.TotalMilliseconds, value), staleTtl, options).ConfigureAwait(false);
+        var freshUntil = store.Now + (long)freshTtl.TotalMilliseconds;
+        var encoded = $"{freshUntil.ToString(CultureInfo.InvariantCulture)}:{serialize(value)}";
+        await store.PutAsync(key, encoded, staleTtl).ConfigureAwait(false);
         return value;
     }
 
-    private Task<Entry?> ReadAsync() => store.GetAsync<Entry>(key, options);
+    private async Task<Entry?> ReadAsync()
+    {
+        var raw = await store.GetAsync(key).ConfigureAwait(false);
+        if (raw is null)
+            return null;
+        var separator = raw.IndexOf(':', StringComparison.Ordinal);
+        if (separator <= 0
+            || !long.TryParse(raw.AsSpan(0, separator), NumberStyles.Integer, CultureInfo.InvariantCulture, out var freshUntil))
+        {
+            return null;
+        }
+        return new Entry(freshUntil, deserialize(raw[(separator + 1)..])!);
+    }
 
     private async Task LogFailureAsync(Exception error)
     {

@@ -20,11 +20,11 @@ internal sealed class LeakyController(IServiceProvider services, ITenancy tenanc
     {
         await InsertAsync(services, value, cancellationToken).ConfigureAwait(false);
         var cache = services.GetRequiredService<CacheStore>();
-        await cache.PutAsync("latest", value, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        await cache.PutAsync("latest", value, TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
         using var content = Text(value);
         await services.GetRequiredService<StorageDisk>().PutAsync("latest.txt", content, cancellationToken: cancellationToken).ConfigureAwait(false);
         await SendAsync(services, value, cancellationToken).ConfigureAwait(false);
-        return await cache.GetAsync("latest").ConfigureAwait(false) ?? "";
+        return await cache.GetAsync("latest", cancellationToken).ConfigureAwait(false) ?? "";
     }
 
     [HttpPost("/memory/{value}")]

@@ -145,20 +145,20 @@ public sealed class FrameworkTelemetryTests
         using var backend = new ArrayCache();
         var store = new CacheStore(backend, scope, () => FixedNow);
 
-        Assert.Null(await store.GetAsync("missing"));
-        await store.PutAsync("alpha", "v1", TimeSpan.FromMinutes(1));
-        Assert.Equal("v1", await store.GetAsync("alpha"));
-        Assert.True(await store.AddAsync("beta", "v2", TimeSpan.FromMinutes(1)));
-        Assert.False(await store.AddAsync("beta", "v3", TimeSpan.FromMinutes(1)));
-        Assert.Equal(1, await store.IncrementAsync("counter", TimeSpan.FromMinutes(1)));
-        Assert.True(await store.ForgetAsync("alpha"));
-        var owner = await store.AcquireAsync("resource", TimeSpan.FromMinutes(1));
+        Assert.Null(await store.GetAsync("missing", TestContext.Current.CancellationToken));
+        await store.PutAsync("alpha", "v1", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        Assert.Equal("v1", await store.GetAsync("alpha", TestContext.Current.CancellationToken));
+        Assert.True(await store.AddAsync("beta", "v2", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.False(await store.AddAsync("beta", "v3", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.Equal(1, await store.IncrementAsync("counter", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.True(await store.ForgetAsync("alpha", TestContext.Current.CancellationToken));
+        var owner = await store.AcquireAsync("resource", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
         Assert.NotNull(owner);
-        Assert.True(await store.ReleaseAsync("resource", owner));
-        await store.ClearAsync();
+        Assert.True(await store.ReleaseAsync("resource", owner, TestContext.Current.CancellationToken));
+        await store.ClearAsync(TestContext.Current.CancellationToken);
 
         var failingStore = new CacheStore(new ThrowingCacheDriver(), scope, () => FixedNow);
-        await Assert.ThrowsAsync<IOException>(() => failingStore.GetAsync("broken"));
+        await Assert.ThrowsAsync<IOException>(() => failingStore.GetAsync("broken", TestContext.Current.CancellationToken));
 
         Assert.Equal(1, capture.SumLong("cache.hits", "cache.scope", scope));
         Assert.Equal(1, capture.SumLong("cache.misses", "cache.scope", scope));

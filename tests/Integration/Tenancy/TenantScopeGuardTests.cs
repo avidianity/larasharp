@@ -37,7 +37,7 @@ public sealed class TenantScopeGuardTests
             var held = await store.Lock("report", Ttl).AcquireAsync().ConfigureAwait(false);
             await TenancyWorkspace.InTenantAsync(services, "bb", async _ =>
             {
-                await Assert.ThrowsAsync<IsolationScopeMismatchException>(() => store.Lock("other", Ttl).AcquireAsync()).ConfigureAwait(false);
+                await Assert.ThrowsAsync<IsolationScopeMismatchException>(() => store.Lock("other", Ttl).AcquireAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
                 await Assert.ThrowsAsync<IsolationScopeMismatchException>(() => store.Lock("other", Ttl).BlockAsync(Ttl, cancellationToken: Token)).ConfigureAwait(false);
                 Assert.True(await held!.ReleaseAsync().ConfigureAwait(false));
             }).ConfigureAwait(false);

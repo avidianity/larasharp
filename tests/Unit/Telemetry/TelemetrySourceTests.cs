@@ -69,8 +69,8 @@ public sealed class TelemetrySourceTests
         Assert.Contains(new TelemetrySource("Larasharp.Cache"), app.Services.GetServices<TelemetrySource>());
         using var scope = app.Services.CreateScope();
         var cache = scope.ServiceProvider.GetRequiredService<CacheStore>();
-        await cache.PutAsync("key", "value", TimeSpan.FromMinutes(1));
-        Assert.Equal("value", await cache.GetAsync("key"));
+        await cache.PutAsync("key", "value", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        Assert.Equal("value", await cache.GetAsync("key", TestContext.Current.CancellationToken));
         Assert.Equal((false, false), probe.Listened);
     }
 

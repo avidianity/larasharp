@@ -19,11 +19,13 @@ public sealed class CacheLockHandle : IAsyncDisposable
     public string Owner { get; }
     public bool Released => Volatile.Read(ref released) != 0;
 
-    public async Task<bool> ReleaseAsync()
+    public Task<bool> ReleaseAsync() => ReleaseAsync(CancellationToken.None);
+
+    public async Task<bool> ReleaseAsync(CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref released, 1) != 0)
             return false;
-        return await store.ReleaseAsync(Key, Owner, scopePrefix).ConfigureAwait(false);
+        return await store.ReleaseAsync(Key, Owner, scopePrefix, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync() =>

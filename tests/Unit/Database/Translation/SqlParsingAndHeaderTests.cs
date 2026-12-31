@@ -74,6 +74,18 @@ public sealed class SqlParsingAndHeaderTests
     }
 
     [Fact]
+    public void ParameterRewriterHandlesMultiByteUtf8CharactersBeforeParameters()
+    {
+        var sql = "select '€ café 🚀' as label, $1 as existing, @first_param as p1 where amount>=@second_param;";
+        var (rewritten, map) = ParameterRewriter.Rewrite(sql);
+
+        Assert.Equal("select '€ café 🚀' as label, $1 as existing, $2 as p1 where amount>= $3;", rewritten);
+        Assert.Equal(2, map.Count);
+        Assert.Equal("@first_param", map[2]);
+        Assert.Equal("@second_param", map[3]);
+    }
+
+    [Fact]
     public void DirectiveParserReportsInvalidAndOrphanedSkipDirectives()
     {
         var (_, missingReason) = PostgresSourceParser.ParseFile(

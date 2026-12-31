@@ -67,7 +67,9 @@ public static class RedisOperations
         var key = hash
             ? $"framework:{{{scope}}}"
             : $"framework:{scope.Length}:{scope}:{field}";
-        RedisValue lifetime = duration is { } ttl ? (long)ttl.TotalMilliseconds : (RedisValue)"";
+        RedisValue lifetime = duration is { } ttl
+            ? (ttl <= TimeSpan.Zero ? 0L : (long)Math.Ceiling(ttl.TotalMilliseconds))
+            : (RedisValue)"";
         RedisValue[] values = [field, verb, value,
             lifetime, expected ?? "", hash ? "data" : "lease"];
         try

@@ -69,7 +69,7 @@ public static class ExamplePackage
         var worker = new Worker(queue, new WorkerOptions());
         if (await worker.RunNextAsync(token).ConfigureAwait(false) != JobOutcome.Succeeded)
             throw new InvalidOperationException("The receipt job did not complete.");
-        return (migrations.Count, tenants.Count, await cache.GetAsync("receipt").ConfigureAwait(false), broadcast.LastEvent);
+        return (migrations.Count, tenants.Count, await cache.GetAsync("receipt", token).ConfigureAwait(false), broadcast.LastEvent);
     }
 
     private static IEnumerable<PackageSql> Files()
@@ -89,7 +89,7 @@ public static class ExamplePackage
             var services = context.Jobs.Services!;
             var delivery = services.GetRequiredService<INotificationChannel>()
                 .Render(new Receipt(), new Recipient("reader"), new NotificationFormat(TimeZoneInfo.Utc));
-            await services.GetRequiredService<CacheStore>().PutAsync(delivery.Subject, delivery.Body, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            await services.GetRequiredService<CacheStore>().PutAsync(delivery.Subject, delivery.Body, TimeSpan.FromMinutes(1), cancellationToken).ConfigureAwait(false);
             var message = BroadcastMessage.Prepare([delivery.Channel], delivery.Subject, new Dictionary<string, object?>());
             await services.GetRequiredService<IBroadcastDriver>().BroadcastAsync(message, cancellationToken).ConfigureAwait(false);
         }

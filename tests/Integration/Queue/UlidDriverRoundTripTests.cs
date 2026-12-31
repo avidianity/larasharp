@@ -44,8 +44,8 @@ public sealed class UlidDriverRoundTripTests
         var store = new CacheStore(backend, $"ulid-redis-{Ulid.New()}", () => DateTimeOffset.UtcNow);
         var payload = new UlidCachePayload(Ulid.New(), null);
         await store.PutAsync("order", payload, TimeSpan.FromMinutes(5)).ConfigureAwait(true);
-        Assert.Equal(payload, await store.GetAsync<UlidCachePayload>("order").ConfigureAwait(true));
-        await store.ForgetAsync("order").ConfigureAwait(true);
+        Assert.Equal(payload, await store.GetAsync<UlidCachePayload>("order", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
+        await store.ForgetAsync("order", TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]

@@ -111,14 +111,14 @@ public sealed class AppInstanceTests
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         if (cache)
-            await scope.ServiceProvider.GetRequiredService<CacheStore>().PutAsync("key", "kept", TimeSpan.FromMinutes(1));
+            await scope.ServiceProvider.GetRequiredService<CacheStore>().PutAsync("key", "kept", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
         else
             Assert.Equal("cell-a", scope.ServiceProvider.KeyIdentity()?.Instance);
         Assert.Throws<InvalidOperationException>(() => store.Change<AppOptions>((app, _) => app with { Name = "Changed" }));
         if (cache)
         {
             using var next = provider.CreateScope();
-            Assert.Equal("kept", await next.ServiceProvider.GetRequiredService<CacheStore>().GetAsync("key"));
+            Assert.Equal("kept", await next.ServiceProvider.GetRequiredService<CacheStore>().GetAsync("key", TestContext.Current.CancellationToken));
         }
     }
 

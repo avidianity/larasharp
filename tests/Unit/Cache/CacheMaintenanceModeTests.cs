@@ -49,10 +49,10 @@ public sealed class CacheMaintenanceModeTests
         Assert.True(observed.MatchesSecret("ops-bypass"));
         Assert.True(observed.IsExcluded("/health"));
 
-        await appCache.PutAsync("greeting", "hello", TimeSpan.FromMinutes(5));
-        await appCache.ClearAsync();
-        await appCache.Scoped("maintenance").ClearAsync();
-        Assert.Null(await appCache.GetAsync("greeting"));
+        await appCache.PutAsync("greeting", "hello", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        await appCache.ClearAsync(TestContext.Current.CancellationToken);
+        await appCache.Scoped("maintenance").ClearAsync(TestContext.Current.CancellationToken);
+        Assert.Null(await appCache.GetAsync("greeting", TestContext.Current.CancellationToken));
 
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.True(await serverB.IsActiveAsync(token));

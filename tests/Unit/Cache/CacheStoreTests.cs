@@ -40,15 +40,15 @@ public sealed class CacheStoreTests
         var cache = new CacheStore(driver, "unit", () => DateTimeOffset.UnixEpoch.AddTicks(9000));
         var subMillisecond = TimeSpan.FromTicks(2000);
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.PutAsync("key", "value", subMillisecond));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AddAsync("key", "value", subMillisecond));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.IncrementAsync("key", subMillisecond));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.DecrementAsync("key", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.PutAsync("key", "value", subMillisecond, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AddAsync("key", "value", subMillisecond, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.IncrementAsync("key", subMillisecond, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.DecrementAsync("key", subMillisecond, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.RememberAsync("key", subMillisecond, () => Task.FromResult("fresh"), TestContext.Current.CancellationToken));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AcquireAsync("key", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AcquireAsync("key", subMillisecond, TestContext.Current.CancellationToken));
         Assert.Equal(0, driver.Calls);
 
-        await cache.PutAsync("key", "value", TimeSpan.FromMilliseconds(1));
+        await cache.PutAsync("key", "value", TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
         Assert.Equal(1, driver.Calls);
     }
 
@@ -71,10 +71,10 @@ public sealed class CacheStoreTests
         using (var cache = new ArrayCache(clock))
         {
             var store = new CacheStore(cache, "unit", clock.Now);
-            await store.PutAsync("k1", "v1", TimeSpan.FromSeconds(10));
+            await store.PutAsync("k1", "v1", TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Assert.Equal(1, cache.Count);
             clock.Advance(TimeSpan.FromSeconds(10));
-            Assert.Null(await store.GetAsync("k1"));
+            Assert.Null(await store.GetAsync("k1", TestContext.Current.CancellationToken));
             Assert.Equal(0, cache.Count);
         }
 
@@ -82,23 +82,23 @@ public sealed class CacheStoreTests
         {
             var store = new CacheStore(bounded, "bounded", () => DateTimeOffset.UnixEpoch);
             var ttl = TimeSpan.FromMinutes(1);
-            await store.PutAsync("a", "1", ttl);
-            await store.PutAsync("b", "2", ttl);
-            await store.PutAsync("c", "3", ttl);
+            await store.PutAsync("a", "1", ttl, TestContext.Current.CancellationToken);
+            await store.PutAsync("b", "2", ttl, TestContext.Current.CancellationToken);
+            await store.PutAsync("c", "3", ttl, TestContext.Current.CancellationToken);
             Assert.True(bounded.Count <= 2);
-            Assert.Null(await store.GetAsync("c"));
-            Assert.False(await store.AddAsync("d", "4", ttl));
-            Assert.Equal(0, await store.IncrementAsync("e", ttl));
-            Assert.Null(await store.GetAsync("e"));
+            Assert.Null(await store.GetAsync("c", TestContext.Current.CancellationToken));
+            Assert.False(await store.AddAsync("d", "4", ttl, TestContext.Current.CancellationToken));
+            Assert.Equal(0, await store.IncrementAsync("e", ttl, TestContext.Current.CancellationToken));
+            Assert.Null(await store.GetAsync("e", TestContext.Current.CancellationToken));
 
             // Locks live in a dedicated unbounded store so a full data cache never grants duplicate lock tokens.
-            var firstLock = await store.AcquireAsync("exclusive-job", ttl);
+            var firstLock = await store.AcquireAsync("exclusive-job", ttl, TestContext.Current.CancellationToken);
             Assert.NotNull(firstLock);
-            Assert.Null(await store.AcquireAsync("exclusive-job", ttl));
-            Assert.True(await store.ReleaseAsync("exclusive-job", firstLock));
-            var reacquired = await store.AcquireAsync("exclusive-job", ttl);
+            Assert.Null(await store.AcquireAsync("exclusive-job", ttl, TestContext.Current.CancellationToken));
+            Assert.True(await store.ReleaseAsync("exclusive-job", firstLock, TestContext.Current.CancellationToken));
+            var reacquired = await store.AcquireAsync("exclusive-job", ttl, TestContext.Current.CancellationToken);
             Assert.NotNull(reacquired);
-            Assert.True(await store.ReleaseAsync("exclusive-job", reacquired));
+            Assert.True(await store.ReleaseAsync("exclusive-job", reacquired, TestContext.Current.CancellationToken));
         }
 
         var disposed = new ArrayCache();
@@ -132,17 +132,17 @@ public sealed class CacheStoreTests
         var store = new CacheStore(fake, "unit", () => DateTimeOffset.UnixEpoch);
         var ttl = TimeSpan.FromMinutes(1);
 
-        Assert.Equal(5, await store.IncrementAsync("hits", 5, ttl));
-        Assert.Equal(3, await store.DecrementAsync("hits", 2, ttl));
-        Assert.Equal(2, await store.DecrementAsync("hits", ttl));
-        Assert.Equal(-1, await store.DecrementAsync("fresh", ttl));
+        Assert.Equal(5, await store.IncrementAsync("hits", 5, ttl, TestContext.Current.CancellationToken));
+        Assert.Equal(3, await store.DecrementAsync("hits", 2, ttl, TestContext.Current.CancellationToken));
+        Assert.Equal(2, await store.DecrementAsync("hits", ttl, TestContext.Current.CancellationToken));
+        Assert.Equal(-1, await store.DecrementAsync("fresh", ttl, TestContext.Current.CancellationToken));
 
         fake.AssertIncremented("hits", 5);
         fake.AssertDecremented("hits", 3);
         fake.AssertDecremented("hits", 2);
         fake.AssertDecremented("fresh", -1);
         Assert.Throws<InvalidOperationException>(() => fake.AssertIncremented("fresh"));
-        await Assert.ThrowsAsync<OverflowException>(() => store.DecrementAsync("hits", long.MinValue, ttl));
+        await Assert.ThrowsAsync<OverflowException>(() => store.DecrementAsync("hits", long.MinValue, ttl, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -213,6 +213,81 @@ public sealed class CacheStoreTests
         Assert.Equal(7, deleted);
         Assert.Equal(1, driver.Initializations);
         Assert.Equal(cts.Token, driver.LastToken);
+    }
+
+    [Fact]
+    public async Task PropagatesCancellationTokenToDriverAcrossStoreLockAndRememberOperations()
+    {
+        var now = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        using var inner = new ArrayCache();
+        var spy = new TokenRecordingDriver(inner);
+        var store = new CacheStore(spy, "unit", () => now);
+        using var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        var ttl = TimeSpan.FromMinutes(1);
+
+        await store.PutAsync("k", "v", ttl, token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.GetAsync("k", token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.AddAsync("k2", "v2", ttl, token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.IncrementAsync("cnt", ttl, token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.DecrementAsync("cnt", ttl, token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.ForgetAsync("k", token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        var handle = await store.Lock("l1", ttl).BlockAsync(TimeSpan.FromSeconds(1), cancellationToken: token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await handle.ReleaseAsync(token);
+        Assert.Equal(token, spy.LastExecuteToken);
+
+        spy.Reset();
+        await store.RememberAsync("rem", ttl, _ => Task.FromResult("val"), token);
+        Assert.NotEmpty(spy.ObservedExecuteTokens);
+        Assert.All(spy.ObservedExecuteTokens, observed => Assert.Equal(token, observed));
+
+        spy.Reset();
+        await store.ClearAsync(token);
+        Assert.Equal(token, spy.LastExecuteToken);
+    }
+
+    private sealed class TokenRecordingDriver(ICacheDriver inner) : ICacheDriver, IInitializable
+    {
+        public StoreReach Reach => inner.Reach;
+        public CancellationToken LastExecuteToken { get; private set; }
+        public List<CancellationToken> ObservedExecuteTokens { get; } = [];
+
+        public void Reset()
+        {
+            LastExecuteToken = default;
+            ObservedExecuteTokens.Clear();
+        }
+
+        public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
+        {
+            LastExecuteToken = cancellationToken;
+            if (operation.Verb is not (CacheVerb.Put or CacheVerb.Release))
+                ObservedExecuteTokens.Add(cancellationToken);
+            return inner.ExecuteAsync(operation, cancellationToken);
+        }
     }
 
     private sealed class SpyCacheDriver(string? value) : ICacheDriver

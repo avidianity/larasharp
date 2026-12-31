@@ -58,22 +58,22 @@ public sealed class IsolationScopeTests
             .BuildServiceProvider();
         var manager = new CacheManager(services, clock, scope);
 
-        await manager.Store().PutAsync("k", "global", TimeSpan.FromMinutes(5));
+        await manager.Store().PutAsync("k", "global", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
         Assert.Equal("data:larasharp:testing", recording.LastScope);
 
         scope.Current = "tenant-a";
-        await manager.Store().PutAsync("k", "alpha", TimeSpan.FromMinutes(5));
-        await manager.Store("secondary").PutAsync("k", "alpha-2", TimeSpan.FromMinutes(5));
-        var lockA = await manager.Store().Lock("shared-lock", TimeSpan.FromMinutes(1)).AcquireAsync();
+        await manager.Store().PutAsync("k", "alpha", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        await manager.Store("secondary").PutAsync("k", "alpha-2", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        var lockA = await manager.Store().Lock("shared-lock", TimeSpan.FromMinutes(1)).AcquireAsync(TestContext.Current.CancellationToken);
         await using (lockA!.ConfigureAwait(false))
         {
             var remA = await manager.Store().RememberAsync("rem", TimeSpan.FromMinutes(5), _ => Task.FromResult("val-a"), ct);
 
             scope.Current = "tenant-b";
-            Assert.Null(await manager.Store().GetAsync("k"));
-            Assert.Null(await manager.Store("secondary").GetAsync("k"));
-            await manager.Store().PutAsync("k", "beta", TimeSpan.FromMinutes(5));
-            var lockB = await manager.Store().Lock("shared-lock", TimeSpan.FromMinutes(1)).AcquireAsync();
+            Assert.Null(await manager.Store().GetAsync("k", TestContext.Current.CancellationToken));
+            Assert.Null(await manager.Store("secondary").GetAsync("k", TestContext.Current.CancellationToken));
+            await manager.Store().PutAsync("k", "beta", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+            var lockB = await manager.Store().Lock("shared-lock", TimeSpan.FromMinutes(1)).AcquireAsync(TestContext.Current.CancellationToken);
             await using (lockB!.ConfigureAwait(false))
             {
                 var remB = await manager.Store().RememberAsync("rem", TimeSpan.FromMinutes(5), _ => Task.FromResult("val-b"), ct);
@@ -83,14 +83,14 @@ public sealed class IsolationScopeTests
         }
 
         scope.Current = "tenant-a";
-        await manager.Store().ClearAsync();
-        Assert.Null(await manager.Store().GetAsync("k"));
+        await manager.Store().ClearAsync(TestContext.Current.CancellationToken);
+        Assert.Null(await manager.Store().GetAsync("k", TestContext.Current.CancellationToken));
 
         scope.Current = "tenant-b";
-        Assert.Equal("beta", await manager.Store().GetAsync("k"));
+        Assert.Equal("beta", await manager.Store().GetAsync("k", TestContext.Current.CancellationToken));
 
         scope.Current = null;
-        Assert.Equal("global", await manager.Store().GetAsync("k"));
+        Assert.Equal("global", await manager.Store().GetAsync("k", TestContext.Current.CancellationToken));
     }
 
     [Fact]

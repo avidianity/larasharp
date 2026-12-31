@@ -228,10 +228,11 @@ public sealed class DatabaseTransaction : ITransactionContext
     private async Task<List<Func<CancellationToken, Task>>> CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
         var active = Active.Enter(this);
-        using var ambient = AmbientTransaction.Enter(this);
+        IDisposable? ambient = null;
         Exception? failure = null;
         try
         {
+            ambient = AmbientTransaction.Enter(this);
             await work(this).ConfigureAwait(false);
             await hooks.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -241,6 +242,7 @@ public sealed class DatabaseTransaction : ITransactionContext
         }
         finally
         {
+            ambient?.Dispose();
             active.Dispose();
             completed = true;
         }

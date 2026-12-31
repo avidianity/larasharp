@@ -15,7 +15,7 @@ public sealed class RedisCache : ICacheDriver
 
     internal RedisCache(Func<IDatabase> database) => this.database = database;
 
-    public bool IsUnavailable(Exception exception) => exception is RedisConnectionException or TimeoutException or IOException;
+    public bool IsUnavailable(Exception exception) => exception is RedisConnectionException or RedisTimeoutException or TimeoutException or IOException;
 
     public StoreReach Reach => StoreReach.Everywhere;
 

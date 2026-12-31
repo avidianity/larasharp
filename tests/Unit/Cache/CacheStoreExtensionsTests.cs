@@ -3,6 +3,8 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Support;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -19,21 +21,21 @@ public sealed class CacheStoreExtensionsTests
         var store = new CacheStore(cache, "app:test", () => now);
         var ttl = TimeSpan.FromMinutes(5);
 
-        Assert.True(await store.MissingAsync("profile").ConfigureAwait(true));
-        Assert.False(await store.HasAsync("profile").ConfigureAwait(true));
-        Assert.Null(await store.GetAsync<Profile>("profile").ConfigureAwait(true));
+        Assert.True(await store.MissingAsync("profile", TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.False(await store.HasAsync("profile", TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Null(await store.GetAsync<Profile>("profile", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         var profile = new Profile(42, "Ada");
         await store.PutAsync("profile", profile, ttl).ConfigureAwait(true);
-        Assert.True(await store.HasAsync("profile").ConfigureAwait(true));
-        Assert.False(await store.MissingAsync("profile").ConfigureAwait(true));
-        Assert.Equal(profile, await store.GetAsync<Profile>("profile").ConfigureAwait(true));
+        Assert.True(await store.HasAsync("profile", TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.False(await store.MissingAsync("profile", TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Equal(profile, await store.GetAsync<Profile>("profile", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
         Assert.False(await store.AddAsync("profile", new Profile(1, "Other"), ttl).ConfigureAwait(true));
         Assert.True(await store.AddAsync("second", new Profile(7, "Grace"), ttl).ConfigureAwait(true));
 
-        Assert.Equal(profile, await store.PullAsync<Profile>("profile").ConfigureAwait(true));
-        Assert.Null(await store.PullAsync<Profile>("profile").ConfigureAwait(true));
-        Assert.True(await store.MissingAsync("profile").ConfigureAwait(true));
+        Assert.Equal(profile, await store.PullAsync<Profile>("profile", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Null(await store.PullAsync<Profile>("profile", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.True(await store.MissingAsync("profile", TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         var computed = 0;
         var first = await store.RememberAsync("memo", ttl, () =>
@@ -49,19 +51,19 @@ public sealed class CacheStoreExtensionsTests
         Assert.Equal(1, computed);
         Assert.Equal(first, second);
 
-        await store.PutManyAsync([new("k1", "v1"), new("k2", "v2")], ttl).ConfigureAwait(true);
-        var many = await store.ManyAsync(["k1", "k2", "k3"]).ConfigureAwait(true);
+        await store.PutManyAsync([new("k1", "v1"), new("k2", "v2")], ttl, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var many = await store.ManyAsync(["k1", "k2", "k3"], TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.Equal("v1", many["k1"]);
         Assert.Equal("v2", many["k2"]);
         Assert.Null(many["k3"]);
-        await store.ForgetManyAsync(["k1", "k2"]).ConfigureAwait(true);
-        Assert.True(await store.MissingAsync("k1").ConfigureAwait(true));
+        await store.ForgetManyAsync(["k1", "k2"], TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.True(await store.MissingAsync("k1", TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         var tenantA = store.Scoped("tenant-a");
         var tenantB = store.Scoped("tenant-b");
-        await tenantA.PutAsync("flag", "on", ttl).ConfigureAwait(true);
-        Assert.Equal("on", await tenantA.GetAsync("flag").ConfigureAwait(true));
-        Assert.Null(await tenantB.GetAsync("flag").ConfigureAwait(true));
+        await tenantA.PutAsync("flag", "on", ttl, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Equal("on", await tenantA.GetAsync("flag", TestContext.Current.CancellationToken).ConfigureAwait(true));
+        Assert.Null(await tenantB.GetAsync("flag", TestContext.Current.CancellationToken).ConfigureAwait(true));
         Assert.Throws<ArgumentException>(() => store.Scoped(" "));
     }
 
@@ -145,11 +147,11 @@ public sealed class CacheStoreExtensionsTests
         var store = new CacheStore(cache, "app:lock", () => now);
         var cacheLock = store.Lock("job:1", TimeSpan.FromSeconds(10));
 
-        var first = await cacheLock.AcquireAsync().ConfigureAwait(true);
+        var first = await cacheLock.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.NotNull(first);
         Assert.Equal("job:1", first.Key);
         Assert.False(first.Released);
-        Assert.Null(await cacheLock.AcquireAsync().ConfigureAwait(true));
+        Assert.Null(await cacheLock.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
             cacheLock.BlockAsync(TimeSpan.Zero, TimeSpan.FromMilliseconds(1), Token)).ConfigureAwait(true);
@@ -171,10 +173,10 @@ public sealed class CacheStoreExtensionsTests
         }, TimeSpan.FromMilliseconds(5), Token).ConfigureAwait(true);
         Assert.True(ran);
         Assert.True(first.Released);
-        Assert.False(await first.ReleaseAsync().ConfigureAwait(true));
+        Assert.False(await first.ReleaseAsync(TestContext.Current.CancellationToken).ConfigureAwait(true));
 
         // Lock was released by RunAsync so it can be acquired again immediately.
-        var second = await cacheLock.AcquireAsync().ConfigureAwait(true);
+        var second = await cacheLock.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.NotNull(second);
         await second.DisposeAsync().ConfigureAwait(true);
     }
@@ -227,7 +229,7 @@ public sealed class CacheStoreExtensionsTests
         var clock = new Clock();
         clock.Freeze(DateTimeOffset.UnixEpoch);
         var cacheLock = store.Lock("short-wait", TimeSpan.FromSeconds(10)).WithTime(clock);
-        var held = await cacheLock.AcquireAsync().ConfigureAwait(true);
+        var held = await cacheLock.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.NotNull(held);
         await using (held.ConfigureAwait(true))
         {
@@ -291,10 +293,93 @@ public sealed class CacheStoreExtensionsTests
         await lockReached.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         // Another worker refreshes the key before the gated refresh acquires the lock.
-        await store.PutAsync("k", new { FreshUntil = (now + fresh).ToUnixTimeMilliseconds(), Value = 3 }, longStale).ConfigureAwait(true);
+        await store.PutAsync("k", $"{(now + fresh).ToUnixTimeMilliseconds()}:3", longStale, TestContext.Current.CancellationToken).ConfigureAwait(true);
         delayedAcquire.SetResult();
         await secondRefresh!.ConfigureAwait(true);
         Assert.Equal(0, factoryCalls);
+    }
+
+    [Fact]
+    public async Task FlexibleDoesNotCollideWithUserFlexibleLockAndSerializesOnlyTargetType()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddHours(1);
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:flex-aot", () => now);
+        var fresh = TimeSpan.FromSeconds(10);
+        var stale = TimeSpan.FromSeconds(60);
+
+        // Resolver that only knows Profile; any attempt to serialize a wrapper Entry<Profile> will fail.
+        var restrictedOptions = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new SingleTypeResolver(typeof(Profile)),
+        };
+
+        var initial = await store.FlexibleAsync("item", fresh, stale, () => Task.FromResult(new Profile(1, "Ada")), restrictedOptions).ConfigureAwait(true);
+        Assert.Equal(new Profile(1, "Ada"), initial);
+
+        // Holding a user lock named "flexible:item" must not block FlexibleAsync's internal refresh lock.
+        var userLock = await store.Lock("flexible:item", TimeSpan.FromMinutes(1)).AcquireAsync(Token).ConfigureAwait(true);
+        Assert.NotNull(userLock);
+        await using (userLock.ConfigureAwait(true))
+        {
+            now = now.AddSeconds(15);
+            Task? refresh = null;
+            var served = await store.FlexibleAsync(
+                "item",
+                fresh,
+                stale,
+                () => Task.FromResult(new Profile(2, "Grace")),
+                restrictedOptions,
+                onBackgroundRefresh: t => refresh = t).ConfigureAwait(true);
+            Assert.Equal(new Profile(1, "Ada"), served);
+            Assert.NotNull(refresh);
+            await refresh.WaitAsync(TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+        }
+
+        Assert.Equal(new Profile(2, "Grace"), await store.FlexibleAsync("item", fresh, stale, () => Task.FromResult(new Profile(3, "Unused")), restrictedOptions).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task SupportsJsonTypeInfoOverloadsAcrossCacheStoreMethods()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddHours(1);
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:typeinfo", () => now);
+        var ttl = TimeSpan.FromMinutes(5);
+        var typeInfo = (JsonTypeInfo<Profile>)JsonSerializerOptions.Default.GetTypeInfo<Profile>();
+
+        var ada = new Profile(1, "Ada");
+        var grace = new Profile(2, "Grace");
+
+        await store.PutAsync("p1", ada, ttl, typeInfo, Token).ConfigureAwait(true);
+        Assert.Equal(ada, await store.GetAsync("p1", typeInfo, Token).ConfigureAwait(true));
+        Assert.False(await store.AddAsync("p1", grace, ttl, typeInfo, Token).ConfigureAwait(true));
+        Assert.True(await store.AddAsync("p2", grace, ttl, typeInfo, Token).ConfigureAwait(true));
+        Assert.Equal(ada, await store.PullAsync("p1", typeInfo, Token).ConfigureAwait(true));
+        Assert.Null(await store.GetAsync("p1", typeInfo, Token).ConfigureAwait(true));
+
+        var rem = await store.RememberAsync("rem", ttl, () => Task.FromResult(ada), typeInfo, Token).ConfigureAwait(true);
+        Assert.Equal(ada, rem);
+        var remCt = await store.RememberAsync("rem2", ttl, _ => Task.FromResult(grace), typeInfo, Token).ConfigureAwait(true);
+        Assert.Equal(grace, remCt);
+
+        var flex = await store.FlexibleAsync("flex", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(60), () => Task.FromResult(ada), typeInfo).ConfigureAwait(true);
+        Assert.Equal(ada, flex);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => store.GetAsync("p2", (JsonTypeInfo<Profile>)null!, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => store.PutAsync("p2", ada, ttl, (JsonTypeInfo<Profile>)null!, Token)).ConfigureAwait(true);
+    }
+
+    private sealed class SingleTypeResolver(Type allowedType) : IJsonTypeInfoResolver
+    {
+        private readonly DefaultJsonTypeInfoResolver inner = new();
+
+        public JsonTypeInfo? GetTypeInfo(Type type, JsonSerializerOptions options)
+        {
+            if (type != allowedType && type != typeof(int) && type != typeof(string))
+                throw new NotSupportedException($"Unexpected type serialized: {type.FullName}");
+            return inner.GetTypeInfo(type, options);
+        }
     }
 
     private sealed class ObservingDriver(ArrayCache inner, Action<CacheOperation> onExecute) : ICacheDriver

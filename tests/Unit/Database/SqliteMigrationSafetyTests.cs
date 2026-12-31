@@ -633,6 +633,38 @@ public sealed class SqliteMigrationSafetyTests
         Assert.True(Stopwatch.GetElapsedTime(sw) < TimeSpan.FromSeconds(15));
     }
 
+    [Fact]
+    public async Task ProcessGatesAreRemovedWhenLastHolderAndWaiterFinish()
+    {
+        using var workspace = new TempWorkspace();
+        var dbPath = Path.Combine(workspace.Root, $"gate_{Guid.NewGuid():N}.sqlite");
+        var driver = new SqliteDatabaseDriver();
+        var source = (SqliteDataSource)driver.CreateDataSource(SqliteTestFixture.CreateOptions(dbPath, "gate"));
+        source.EnsureDatabaseFileExists();
+        await using var lifetime = source.ConfigureAwait(false);
+
+        Assert.False(SqliteMigrationLock.HasProcessGateForFile(dbPath));
+        var first = await SqliteMigrationLock.AcquireAsync(source, Token);
+        Assert.True(SqliteMigrationLock.HasProcessGateForFile(dbPath));
+
+        var waiter = Task.Run(() => SqliteMigrationLock.AcquireAsync(source, Token), Token);
+        first.Dispose();
+
+        using var second = await waiter.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        second.Dispose();
+
+        Assert.False(SqliteMigrationLock.HasProcessGateForFile(dbPath));
+
+        // Timed-out acquisition also cleans up its gate entry.
+        using (var holder = await SqliteMigrationLock.AcquireAsync(source, Token))
+        {
+            Assert.True(SqliteMigrationLock.HasProcessGateForFile(dbPath));
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                Task.Run(() => SqliteMigrationLock.AcquireAsync(source, TimeSpan.FromMilliseconds(20), Token), Token));
+        }
+        Assert.False(SqliteMigrationLock.HasProcessGateForFile(dbPath));
+    }
+
     private static void AssertSyncOpenRollsBack(System.Data.Common.DbDataSource source)
     {
         using var syncConn = source.OpenConnection();

@@ -91,10 +91,10 @@ public sealed class DatabaseCacheAdapterUnitTests
         var tenantA = root.Scoped("tenant-a");
         var tenantB = root.Scoped("tenant-b");
 
-        await tenantA.PutAsync("profile", "alice", TimeSpan.FromMinutes(5));
-        await tenantB.GetAsync("profile");
-        await tenantA.AcquireAsync("profile", TimeSpan.FromSeconds(15));
-        await tenantA.ClearAsync();
+        await tenantA.PutAsync("profile", "alice", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        await tenantB.GetAsync("profile", TestContext.Current.CancellationToken);
+        await tenantA.AcquireAsync("profile", TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        await tenantA.ClearAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(4, driver.Operations.Count);
         Assert.Equal("data:app:prod:tenant-a", driver.Operations[0].Scope);

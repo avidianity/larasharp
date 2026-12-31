@@ -49,14 +49,14 @@ internal static class CacheDriverContract
         var fast = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(40));
         var slow = new CacheStore(driver, id, () => DateTimeOffset.UnixEpoch.AddSeconds(-40));
 
-        ContractAssert.That(await first.AddAsync("claim", "one", ShortWindow).ConfigureAwait(false),
+        ContractAssert.That(await first.AddAsync("claim", "one", ShortWindow, cancellationToken).ConfigureAwait(false),
             "cache.add.exclusive", "First AddAsync must succeed on an absent key.");
-        ContractAssert.That(!await fast.AddAsync("claim", "two", ShortWindow).ConfigureAwait(false),
+        ContractAssert.That(!await fast.AddAsync("claim", "two", ShortWindow, cancellationToken).ConfigureAwait(false),
             "cache.clock.skew", "A client with a fast clock must not steal an active claim.");
 
-        ContractAssert.Equal(1L, await ContractAssert.RunAsync(() => first.IncrementAsync("hits", ShortWindow), "cache.increment.start").ConfigureAwait(false), "cache.increment.start");
-        ContractAssert.Equal(2L, await ContractAssert.RunAsync(() => fast.IncrementAsync("hits", Window), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
-        ContractAssert.Equal(3L, await ContractAssert.RunAsync(() => slow.IncrementAsync("hits", Window), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
+        ContractAssert.Equal(1L, await ContractAssert.RunAsync(() => first.IncrementAsync("hits", ShortWindow, cancellationToken), "cache.increment.start").ConfigureAwait(false), "cache.increment.start");
+        ContractAssert.Equal(2L, await ContractAssert.RunAsync(() => fast.IncrementAsync("hits", Window, cancellationToken), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
+        ContractAssert.Equal(3L, await ContractAssert.RunAsync(() => slow.IncrementAsync("hits", Window, cancellationToken), "cache.clock.skew").ConfigureAwait(false), "cache.clock.skew");
 
         var hitsLeft = await driver.ExecuteAsync(new("data:" + id, "hits", CacheVerb.Get), cancellationToken).ConfigureAwait(false);
         ContractAssert.That(hitsLeft is not null, "cache.get.existing", "Incremented counter must be readable.");

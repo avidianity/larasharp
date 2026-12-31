@@ -24,6 +24,29 @@ public sealed class SqliteDecimalTests
     public Task TheReaderPassesEveryOtherValueThrough() => VerifyOtherReadsAsync(TestContext.Current.CancellationToken);
 
     [Fact]
+    public async Task ReaderSupportsColumnSchemaAndAsyncDisposal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var source = CreateSource();
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(true);
+        await using var connectionLifetime = connection.ConfigureAwait(true);
+        var command = connection.CreateCommand();
+        await using var commandLifetime = command.ConfigureAwait(true);
+        command.CommandText = "select 1 as id, 'ada' as label;";
+
+        var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(true);
+        Assert.True(reader.CanGetColumnSchema());
+        var schema = reader.GetColumnSchema();
+        Assert.Equal(2, schema.Count);
+        Assert.Equal("id", schema[0].ColumnName);
+        Assert.Equal("label", schema[1].ColumnName);
+
+        await reader.DisposeAsync().ConfigureAwait(true);
+        Assert.True(reader.IsClosed);
+    }
+
+    [Fact]
     public Task AScalarThatIsNotFiniteOrTooLargeRaisesAnError() => VerifyOverflowAsync(TestContext.Current.CancellationToken);
 
     [Theory]

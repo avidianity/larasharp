@@ -5,6 +5,7 @@ using System.Text;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Redis;
 using StackExchange.Redis;
 using Xunit;
 
@@ -125,6 +126,35 @@ public sealed class RedisCacheAdapterUnitTests
         await Assert.ThrowsAsync<ArgumentException>(() => cache.ExecuteAsync(new CacheOperation(scope, "k", verb), TestContext.Current.CancellationToken));
         Assert.Equal(0, stub.EvalShaCalls);
         Assert.Equal(0, stub.EvalCalls);
+    }
+
+    [Fact]
+    public void IsUnavailableRecognizesConnectionTimeoutAndIoExceptions()
+    {
+        var (db, _) = CreateDatabaseStub();
+        var cache = new RedisCache(db);
+
+        Assert.True(cache.IsUnavailable(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "dropped", null, CommandStatus.Unknown)));
+        Assert.True(cache.IsUnavailable(new RedisTimeoutException(CommandFlags.None, "timed out", CommandStatus.WaitingToBeSent)));
+        Assert.True(cache.IsUnavailable(new TimeoutException("timed out")));
+        Assert.True(cache.IsUnavailable(new IOException("network error")));
+        Assert.False(cache.IsUnavailable(new InvalidOperationException("bug")));
+    }
+
+    [Fact]
+    public async Task RedisOperationsCeilsSubMillisecondLifetimeToOneMillisecond()
+    {
+        var (db, stub) = CreateDatabaseStub();
+        stub.NextResult = RedisResult.Create(new RedisValue[] { "v", 1 });
+
+        await RedisOperations.ExecuteAsync(db, "data:ttl", "k1", "put", "v", TimeSpan.FromTicks(1));
+        Assert.Equal("1", stub.LastValues[3]);
+
+        await RedisOperations.ExecuteAsync(db, "data:ttl", "k2", "put", "v", TimeSpan.FromMilliseconds(1.2));
+        Assert.Equal("2", stub.LastValues[3]);
+
+        await RedisOperations.ExecuteAsync(db, "data:ttl", "k3", "put", "v", TimeSpan.Zero);
+        Assert.Equal("0", stub.LastValues[3]);
     }
 
     private static (IDatabase Database, DatabaseStub Stub) CreateDatabaseStub()

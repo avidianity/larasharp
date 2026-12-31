@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Data.Common;
 using System.Diagnostics;
@@ -12,18 +11,28 @@ internal sealed class SqliteMigrationLock : IDisposable
     private static readonly TimeSpan WaitingLogThreshold = TimeSpan.FromMilliseconds(500);
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProcessGates = new(PathComparer);
+    private static readonly Lock ProcessGatesLock = new();
+    private static readonly Dictionary<string, GateEntry> ProcessGates = new(PathComparer);
     private static readonly ImmutableHashSet<string> EmptyHeldKeys = ImmutableHashSet.Create<string>(PathComparer);
     private static readonly AsyncLocal<ImmutableHashSet<string>?> HeldKeys = new();
 
     private readonly SemaphoreSlim gate;
     private readonly FileStream? lockFile;
+    private readonly Action? onReleased;
     private int released;
 
-    private SqliteMigrationLock(SemaphoreSlim gate, FileStream? lockFile)
+    private SqliteMigrationLock(SemaphoreSlim gate, FileStream? lockFile, Action? onReleased = null)
     {
         this.gate = gate;
         this.lockFile = lockFile;
+        this.onReleased = onReleased;
+    }
+
+    internal static bool HasProcessGateForFile(string filePath)
+    {
+        var lockPath = ResolveLockPath(filePath);
+        lock (ProcessGatesLock)
+            return ProcessGates.ContainsKey(lockPath);
     }
 
     internal static bool IsHeldByCurrentFlow(DbDataSource dataSource) =>
@@ -157,17 +166,21 @@ internal sealed class SqliteMigrationLock : IDisposable
         if (!string.IsNullOrEmpty(parent))
             Directory.CreateDirectory(parent);
 
-        var gate = ProcessGates.GetOrAdd(lockPath, static _ => new SemaphoreSlim(1, 1));
-        if (!await gate.WaitAsync(timeout, cancellationToken).ConfigureAwait(false))
-            throw CreateTimeoutException();
+        var entry = RentGate(lockPath);
+        var acquired = false;
         try
         {
+            if (!await entry.Semaphore.WaitAsync(timeout, cancellationToken).ConfigureAwait(false))
+                throw CreateTimeoutException();
+            acquired = true;
             var stream = await AcquireFileLockAsync(lockPath, started, timeout, cancellationToken).ConfigureAwait(false);
-            return new SqliteMigrationLock(gate, stream);
+            return new SqliteMigrationLock(entry.Semaphore, stream, () => ReturnGate(lockPath, entry));
         }
         catch
         {
-            gate.Release();
+            if (acquired)
+                entry.Semaphore.Release();
+            ReturnGate(lockPath, entry);
             throw;
         }
     }
@@ -183,7 +196,44 @@ internal sealed class SqliteMigrationLock : IDisposable
         finally
         {
             gate.Release();
+            onReleased?.Invoke();
         }
+    }
+
+    private static GateEntry RentGate(string lockPath)
+    {
+        lock (ProcessGatesLock)
+        {
+            if (!ProcessGates.TryGetValue(lockPath, out var entry))
+            {
+                entry = new GateEntry();
+                ProcessGates[lockPath] = entry;
+            }
+            entry.RefCount++;
+            return entry;
+        }
+    }
+
+    private static void ReturnGate(string lockPath, GateEntry entry)
+    {
+        var dispose = false;
+        lock (ProcessGatesLock)
+        {
+            entry.RefCount--;
+            if (entry.RefCount == 0)
+            {
+                ProcessGates.Remove(lockPath);
+                dispose = true;
+            }
+        }
+        if (dispose)
+            entry.Semaphore.Dispose();
+    }
+
+    private sealed class GateEntry
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int RefCount;
     }
 
     private static async Task<FileStream> AcquireFileLockAsync(

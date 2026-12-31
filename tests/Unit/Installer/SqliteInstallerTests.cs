@@ -82,8 +82,8 @@ public sealed class SqliteInstallerTests
             var count = await db.ScalarAsync<int>(SqlQuery.Raw("SELECT COUNT(*) FROM security_audit"), ct).ConfigureAwait(false);
             Assert.Equal(1, count);
             var cache = services.GetRequiredService<Larasharp.Framework.Cache.CacheManager>().Store();
-            await cache.PutAsync("demo", "value", TimeSpan.FromMinutes(1)).ConfigureAwait(false);
-            Assert.Equal("value", await cache.GetAsync("demo").ConfigureAwait(false));
+            await cache.PutAsync("demo", "value", TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
+            Assert.Equal("value", await cache.GetAsync("demo", ct).ConfigureAwait(false));
             return 0;
         }, Token);
         Assert.Equal(0, hostExit);

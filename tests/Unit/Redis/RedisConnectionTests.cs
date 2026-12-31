@@ -1,6 +1,7 @@
 using Larasharp.Framework.Redis;
 using StackExchange.Redis;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Redis;
@@ -58,6 +59,13 @@ public sealed class RedisConnectionTests
         var item = new SampleItem(42, "ada");
         Assert.True(await redis.SetJsonAsync("item", item, TimeSpan.FromMinutes(2), options: jsonOptions).ConfigureAwait(true));
         Assert.Equal(item, await redis.GetJsonAsync<SampleItem>("item", jsonOptions).ConfigureAwait(true));
+
+        var typeInfo = (JsonTypeInfo<SampleItem>)JsonSerializerOptions.Default.GetTypeInfo<SampleItem>();
+        Assert.Null(await redis.GetJsonAsync("missing-ti", typeInfo).ConfigureAwait(true));
+        Assert.True(await redis.SetJsonAsync("item-ti", item, typeInfo, TimeSpan.FromMinutes(2)).ConfigureAwait(true));
+        Assert.Equal(item, await redis.GetJsonAsync("item-ti", typeInfo).ConfigureAwait(true));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.GetJsonAsync("item-ti", (JsonTypeInfo<SampleItem>)null!)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.SetJsonAsync("item-ti", item, (JsonTypeInfo<SampleItem>)null!)).ConfigureAwait(true);
 
         // MSet / MSetNX / MGet with deduplication and empty short-circuits
         Assert.True(await redis.MSetAsync(new Dictionary<string, string>()).ConfigureAwait(true));

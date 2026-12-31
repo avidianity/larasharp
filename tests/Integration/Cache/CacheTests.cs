@@ -43,10 +43,10 @@ public sealed class CacheTests
         using var scope = provider.CreateScope();
         var manager = scope.ServiceProvider.GetRequiredService<CacheManager>();
         var key = Guid.NewGuid().ToString();
-        await manager.Store("database").PutAsync(key, "stored", TimeSpan.FromMinutes(1));
-        Assert.Equal("stored", await manager.Store("database").GetAsync(key));
-        Assert.Null(await manager.Store().GetAsync(key));
-        Assert.True(await manager.Store("database").ForgetAsync(key));
+        await manager.Store("database").PutAsync(key, "stored", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        Assert.Equal("stored", await manager.Store("database").GetAsync(key, TestContext.Current.CancellationToken));
+        Assert.Null(await manager.Store().GetAsync(key, TestContext.Current.CancellationToken));
+        Assert.True(await manager.Store("database").ForgetAsync(key, TestContext.Current.CancellationToken));
     }
 
     [Trait("Category", "Integration")]
@@ -60,12 +60,12 @@ public sealed class CacheTests
         await Contract(backend);
         var scope = Guid.NewGuid().ToString();
         var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
-        await cache.PutAsync("once", "value", TimeSpan.FromMilliseconds(20));
+        await cache.PutAsync("once", "value", TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
         await Task.Delay(60, TestContext.Current.CancellationToken);
         var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
-        Assert.Null(await later.GetAsync("once"));
-        Assert.Null(await cache.GetAsync("once"));
-        await cache.PutAsync("expired", "value", TimeSpan.FromMilliseconds(20));
+        Assert.Null(await later.GetAsync("once", TestContext.Current.CancellationToken));
+        Assert.Null(await cache.GetAsync("once", TestContext.Current.CancellationToken));
+        await cache.PutAsync("expired", "value", TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
         await Task.Delay(60, TestContext.Current.CancellationToken);
         Assert.True(await backend.PruneAsync(
             TestContext.Current.CancellationToken) > 0);
@@ -129,8 +129,8 @@ public sealed class CacheTests
             throw new InvalidOperationException("roll back");
         }, cancellationToken: TestContext.Current.CancellationToken));
 
-        Assert.Equal("value", await cache.GetAsync("key"));
-        await cache.ClearAsync();
+        Assert.Equal("value", await cache.GetAsync("key", TestContext.Current.CancellationToken));
+        await cache.ClearAsync(TestContext.Current.CancellationToken);
     }
 
     [Trait("Category", "Integration")]
@@ -142,10 +142,10 @@ public sealed class CacheTests
         var backend = new DatabaseCache(central.Files);
         var scope = Guid.NewGuid().ToString();
         var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
-        await cache.PutAsync("stale", "value", TimeSpan.FromMilliseconds(20));
+        await cache.PutAsync("stale", "value", TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
         await Task.Delay(60, TestContext.Current.CancellationToken);
         var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
-        Assert.False(await later.ForgetAsync("stale"));
+        Assert.False(await later.ForgetAsync("stale", TestContext.Current.CancellationToken));
         using var count = central.Source.CreateCommand("SELECT COUNT(*) FROM framework.cache_entries WHERE scope = $1 AND key = $2");
         count.Parameters.AddWithValue("data:" + scope);
         count.Parameters.AddWithValue("stale");
@@ -164,16 +164,16 @@ public sealed class CacheTests
         var first = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
         var fast = new CacheStore(new RedisCache(other.GetDatabase()), scope, () => DateTimeOffset.UnixEpoch.AddSeconds(61));
         var window = TimeSpan.FromSeconds(2);
-        Assert.True(await first.AddAsync("claim", "owner", window));
-        Assert.False(await fast.AddAsync("claim", "other", window));
+        Assert.True(await first.AddAsync("claim", "owner", window, TestContext.Current.CancellationToken));
+        Assert.False(await fast.AddAsync("claim", "other", window, TestContext.Current.CancellationToken));
         var ttl = TimeSpan.FromMinutes(1);
         const long largeBase = 1L << 55;
-        await first.PutAsync("big", largeBase.ToString(System.Globalization.CultureInfo.InvariantCulture), ttl);
-        Assert.Equal(largeBase + 1, await first.IncrementAsync("big", 1, ttl));
-        var owner = await first.AcquireAsync("lease", ttl);
+        await first.PutAsync("big", largeBase.ToString(System.Globalization.CultureInfo.InvariantCulture), ttl, TestContext.Current.CancellationToken);
+        Assert.Equal(largeBase + 1, await first.IncrementAsync("big", 1, ttl, TestContext.Current.CancellationToken));
+        var owner = await first.AcquireAsync("lease", ttl, TestContext.Current.CancellationToken);
         Assert.NotNull(owner);
-        Assert.Null(await fast.AcquireAsync("lease", ttl));
-        Assert.True(await first.ReleaseAsync("lease", owner));
+        Assert.Null(await fast.AcquireAsync("lease", ttl, TestContext.Current.CancellationToken));
+        Assert.True(await first.ReleaseAsync("lease", owner, TestContext.Current.CancellationToken));
     }
 
     [Trait("Category", "Integration")]
@@ -231,11 +231,11 @@ public sealed class CacheTests
     {
         var cache = new CacheStore(new NullCache(), "test", () => DateTimeOffset.UnixEpoch);
         var ttl = TimeSpan.FromMinutes(1);
-        await cache.PutAsync("key", "value", ttl);
-        Assert.Null(await cache.GetAsync("key"));
-        Assert.False(await cache.AddAsync("key", "value", ttl));
-        Assert.Null(await cache.AcquireAsync("key", ttl));
-        Assert.Equal(0, await cache.IncrementAsync("key", ttl));
+        await cache.PutAsync("key", "value", ttl, TestContext.Current.CancellationToken);
+        Assert.Null(await cache.GetAsync("key", TestContext.Current.CancellationToken));
+        Assert.False(await cache.AddAsync("key", "value", ttl, TestContext.Current.CancellationToken));
+        Assert.Null(await cache.AcquireAsync("key", ttl, TestContext.Current.CancellationToken));
+        Assert.Equal(0, await cache.IncrementAsync("key", ttl, TestContext.Current.CancellationToken));
     }
 
     private static async Task Contract(ICacheDriver backend)

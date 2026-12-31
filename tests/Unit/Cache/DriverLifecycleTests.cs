@@ -39,8 +39,8 @@ public sealed class DriverLifecycleTests
             Assert.Equal(0, secondary.Calls);
             using var first = provider.CreateScope();
             using var second = provider.CreateScope();
-            var read = first.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key");
-            var other = second.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key");
+            var read = first.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key", TestContext.Current.CancellationToken);
+            var other = second.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key", TestContext.Current.CancellationToken);
             Assert.False(read.IsCompleted);
             Assert.False(other.IsCompleted);
             secondary.Ready.SetResult();

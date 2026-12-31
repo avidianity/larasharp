@@ -30,15 +30,15 @@ public sealed class DriverFakeTests
         Assert.Throws<InvalidOperationException>(() => fake.AssertLocked("id"));
         Assert.Throws<InvalidOperationException>(fake.AssertCleared);
 
-        await store.PutAsync("id", "value", TimeSpan.FromSeconds(1));
+        await store.PutAsync("id", "value", TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
         Assert.Throws<InvalidOperationException>(fake.AssertNothingPut);
         Assert.Throws<InvalidOperationException>(() => fake.AssertNotPut("id"));
         Assert.Throws<InvalidOperationException>(() => fake.AssertForgotten("id"));
         Assert.Throws<InvalidOperationException>(() => fake.AssertPut("id", "different"));
         Assert.Throws<InvalidOperationException>(() => fake.AssertPutTimes("id", 2));
 
-        Assert.True(await store.ForgetAsync("id"));
-        Assert.Null(await store.GetAsync("id"));
+        Assert.True(await store.ForgetAsync("id", TestContext.Current.CancellationToken));
+        Assert.Null(await store.GetAsync("id", TestContext.Current.CancellationToken));
         fake.AssertPut("id");
         fake.AssertPut("id", "value");
         fake.AssertPutTimes("id", 1);
@@ -56,20 +56,20 @@ public sealed class DriverFakeTests
         var eu = billing.Scoped("eu");
 
         // Reads and locks do not count as data writes.
-        Assert.Null(await root.GetAsync("missing"));
-        var owner = await root.AcquireAsync("job-lock", TimeSpan.FromSeconds(5));
+        Assert.Null(await root.GetAsync("missing", TestContext.Current.CancellationToken));
+        var owner = await root.AcquireAsync("job-lock", TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.NotNull(owner);
-        Assert.False(await root.ReleaseAsync("job-lock", "wrong-owner"));
+        Assert.False(await root.ReleaseAsync("job-lock", "wrong-owner", TestContext.Current.CancellationToken));
         fake.AssertLocked("job-lock");
         Assert.Throws<InvalidOperationException>(() => fake.AssertLockReleased("job-lock"));
-        Assert.True(await root.ReleaseAsync("job-lock", owner));
+        Assert.True(await root.ReleaseAsync("job-lock", owner, TestContext.Current.CancellationToken));
         fake.AssertLockReleased("job-lock");
         fake.AssertNothingPut();
         fake.AssertNotAdded("job-lock");
 
         // AddAsync records only when the key was actually added.
-        Assert.True(await billing.AddAsync("once", "first", TimeSpan.FromMinutes(1)));
-        Assert.False(await billing.AddAsync("once", "second", TimeSpan.FromMinutes(1)));
+        Assert.True(await billing.AddAsync("once", "first", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.False(await billing.AddAsync("once", "second", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
         fake.AssertAdded("once");
         fake.AssertAdded("once", "first");
         Assert.Throws<InvalidOperationException>(() => fake.AssertAdded("once", "second"));
@@ -80,8 +80,8 @@ public sealed class DriverFakeTests
         fake.Scoped("other").AssertNothingPut();
 
         // IncrementAsync records updated counter values.
-        Assert.Equal(1, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1)));
-        Assert.Equal(2, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1)));
+        Assert.Equal(1, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
+        Assert.Equal(2, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
         fake.AssertIncremented("hits");
         fake.AssertIncremented("hits", 1);
         fake.AssertIncremented("hits", 2);
@@ -91,7 +91,7 @@ public sealed class DriverFakeTests
 
         // ClearAsync is scope-aware.
         Assert.Throws<InvalidOperationException>(() => fake.Scoped("billing").AssertCleared());
-        await billing.ClearAsync();
+        await billing.ClearAsync(TestContext.Current.CancellationToken);
         fake.AssertCleared();
         fake.Scoped("billing").AssertCleared();
         Assert.Throws<InvalidOperationException>(() => fake.Scoped("billing").Scoped("eu").AssertCleared());
@@ -99,7 +99,7 @@ public sealed class DriverFakeTests
         Assert.Throws<ArgumentException>(() => fake.Scoped("   "));
         Assert.Throws<ArgumentNullException>(() => fake.AssertPut("id", null!));
         fake.Scoped("billing").Dispose();
-        Assert.Equal(3, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1)));
+        Assert.Equal(3, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -117,8 +117,8 @@ public sealed class DriverFakeTests
             using var scope = root.CreateScope();
             var defaultStore = scope.ServiceProvider.GetRequiredService<CacheStore>();
             var manager = scope.ServiceProvider.GetRequiredService<CacheManager>();
-            await defaultStore.PutAsync("default-key", "v1", TimeSpan.FromMinutes(1));
-            await manager.Store("custom").PutAsync("custom-key", "v2", TimeSpan.FromMinutes(1));
+            await defaultStore.PutAsync("default-key", "v1", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+            await manager.Store("custom").PutAsync("custom-key", "v2", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
             Assert.Same(allFake, root.GetRequiredKeyedService<ICacheDriver>("redis"));
             Assert.Same(allFake, root.GetRequiredKeyedService<ICacheDriver>("database"));
             Assert.Same(allFake, root.GetRequiredKeyedService<ICacheDriver>("custom"));

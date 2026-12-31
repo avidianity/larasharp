@@ -49,10 +49,10 @@ public sealed class TestApplicationTests
         await using var app = TestApplication.Create().Freeze(DateTimeOffset.UnixEpoch).FakeCache().Build();
         using var scope = app.Services.CreateScope();
         var cache = scope.ServiceProvider.GetRequiredService<CacheStore>();
-        await cache.PutAsync("item", "value", TimeSpan.FromMinutes(5));
-        Assert.True(await cache.HasAsync("item"));
+        await cache.PutAsync("item", "value", TimeSpan.FromMinutes(5), TestContext.Current.CancellationToken);
+        Assert.True(await cache.HasAsync("item", TestContext.Current.CancellationToken));
         app.Travel(TimeSpan.FromMinutes(6));
-        Assert.False(await cache.HasAsync("item"));
+        Assert.False(await cache.HasAsync("item", TestContext.Current.CancellationToken));
         app.Cache.AssertPut("item");
     }
 
@@ -164,7 +164,7 @@ public sealed class TestApplicationTests
             ["orders"], "order.created", new Dictionary<string, object?> { ["id"] = 7 }, cancellationToken: Token);
         Assert.Single(app.Broadcast.Recorded);
 
-        await services.GetRequiredService<CacheStore>().PutAsync("k1", "v1", TimeSpan.FromMinutes(1));
+        await services.GetRequiredService<CacheStore>().PutAsync("k1", "v1", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
         app.Cache.AssertPut("k1", "v1");
 
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("stored")))
