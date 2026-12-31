@@ -85,7 +85,7 @@ public sealed class BcryptHasher : IHasher
 
     private static void ValidateLimit(int? limit)
     {
-        if (limit is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(limit), limit, "Bcrypt byte limit must be positive.");
+        if (limit is <= 0 or > DefaultLimit)
+            throw new ArgumentOutOfRangeException(nameof(limit), limit, $"Bcrypt byte limit must be between 1 and {DefaultLimit}.");
     }
 }

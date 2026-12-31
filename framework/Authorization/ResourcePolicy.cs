@@ -60,21 +60,30 @@ public abstract class ResourcePolicy<T> : IResourcePolicy<T>
         AccessActor actor,
         string ability,
         T? resource,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AuthorizeAsync(actor, ability, resource, hasResource: resource is not null, cancellationToken);
+
+    internal ValueTask<AuthorizationResponse?> AuthorizeAsync(
+        AccessActor actor,
+        string ability,
+        T? resource,
+        bool hasResource,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(ability);
 
+        var hasInstance = hasResource && resource is not null;
         var normalized = NormalizeAbility(ability);
         return normalized switch
         {
             "viewany" => ViewAnyAsync(actor, cancellationToken),
             "create" => CreateAsync(actor, cancellationToken),
-            "view" when resource is not null => ViewAsync(actor, resource, cancellationToken),
-            "update" when resource is not null => UpdateAsync(actor, resource, cancellationToken),
-            "delete" when resource is not null => DeleteAsync(actor, resource, cancellationToken),
-            "restore" when resource is not null => RestoreAsync(actor, resource, cancellationToken),
-            "forcedelete" when resource is not null => ForceDeleteAsync(actor, resource, cancellationToken),
+            "view" when hasInstance => ViewAsync(actor, resource!, cancellationToken),
+            "update" when hasInstance => UpdateAsync(actor, resource!, cancellationToken),
+            "delete" when hasInstance => DeleteAsync(actor, resource!, cancellationToken),
+            "restore" when hasInstance => RestoreAsync(actor, resource!, cancellationToken),
+            "forcedelete" when hasInstance => ForceDeleteAsync(actor, resource!, cancellationToken),
             _ => AuthorizeCustomAsync(actor, ability, resource, cancellationToken),
         };
     }

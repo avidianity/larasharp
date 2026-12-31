@@ -5,6 +5,7 @@ internal sealed record PendingRequest(
     string ClientId,
     string ClientName,
     string RedirectUri,
+    bool RedirectUriSupplied,
     IReadOnlyList<string> Scopes,
     string? State,
     string Challenge,

@@ -253,6 +253,37 @@ public sealed class ResourcePolicyTests
         Assert.Equal(1, tracker.DiManagedDisposed);
     }
 
+    [Fact]
+    public async Task TypeLevelGateChecksNeverInvokeInstancePolicyMethodsForStructResources()
+    {
+        var tracker = new StructPolicyTracker();
+        var services = new ServiceCollection()
+            .AddSingleton(tracker)
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        await using var lifetime = services.ConfigureAwait(false);
+
+        using var scope = services.CreateScope();
+        var alice = new Gate(new Actor("alice"), scope.ServiceProvider);
+        var bob = new Gate(new Actor("bob"), scope.ServiceProvider);
+
+        Assert.True(await alice.AllowsAsync<AttributedStructItem>("viewAny", Token));
+        Assert.True(await alice.AllowsAsync<AttributedStructItem>("create", Token));
+
+        string[] instanceAbilities = ["view", "update", "delete", "restore", "forceDelete"];
+        foreach (var ability in instanceAbilities)
+            Assert.False(await alice.AllowsAsync<AttributedStructItem>(ability, Token));
+        Assert.Equal(0, tracker.InstanceCalls);
+
+        var owned = new AttributedStructItem("alice");
+        foreach (var ability in instanceAbilities)
+        {
+            Assert.True(await alice.AllowsAsync(ability, owned, Token));
+            Assert.False(await bob.AllowsAsync(ability, owned, Token));
+        }
+
+        Assert.Equal(instanceAbilities.Length * 2, tracker.InstanceCalls);
+    }
+
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
     private sealed class ScopedTenant
     {
@@ -327,8 +358,26 @@ public sealed class ResourcePolicyTests
             ValueTask.FromResult<AuthorizationResponse?>(resource.Open ? Allow() : Deny());
     }
 
+    private abstract class OwnerCrudPolicy<T> : ResourcePolicy<T>
+        where T : notnull
+    {
+        protected abstract ValueTask<AuthorizationResponse?> AuthorizeOwnerAsync(AccessActor actor, T resource);
+
+        public override ValueTask<AuthorizationResponse?> UpdateAsync(AccessActor actor, T resource, CancellationToken cancellationToken = default) =>
+            AuthorizeOwnerAsync(actor, resource);
+
+        public override ValueTask<AuthorizationResponse?> DeleteAsync(AccessActor actor, T resource, CancellationToken cancellationToken = default) =>
+            AuthorizeOwnerAsync(actor, resource);
+
+        public override ValueTask<AuthorizationResponse?> RestoreAsync(AccessActor actor, T resource, CancellationToken cancellationToken = default) =>
+            AuthorizeOwnerAsync(actor, resource);
+
+        public override ValueTask<AuthorizationResponse?> ForceDeleteAsync(AccessActor actor, T resource, CancellationToken cancellationToken = default) =>
+            AuthorizeOwnerAsync(actor, resource);
+    }
+
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
-    private sealed class ArticlePolicy : ResourcePolicy<Article>
+    private sealed class ArticlePolicy : OwnerCrudPolicy<Article>
     {
         public override ValueTask<AuthorizationResponse?> BeforeAsync(AccessActor actor, string ability, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<AuthorizationResponse?>(actor.Name switch
@@ -347,19 +396,7 @@ public sealed class ResourcePolicyTests
         public override ValueTask<AuthorizationResponse?> ViewAsync(AccessActor actor, Article resource, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<AuthorizationResponse?>(actor.Name == resource.Owner ? Allow() : DenyAsNotFound());
 
-        public override ValueTask<AuthorizationResponse?> UpdateAsync(AccessActor actor, Article resource, CancellationToken cancellationToken = default) =>
-            OwnerOnly(actor, resource);
-
-        public override ValueTask<AuthorizationResponse?> DeleteAsync(AccessActor actor, Article resource, CancellationToken cancellationToken = default) =>
-            OwnerOnly(actor, resource);
-
-        public override ValueTask<AuthorizationResponse?> RestoreAsync(AccessActor actor, Article resource, CancellationToken cancellationToken = default) =>
-            OwnerOnly(actor, resource);
-
-        public override ValueTask<AuthorizationResponse?> ForceDeleteAsync(AccessActor actor, Article resource, CancellationToken cancellationToken = default) =>
-            OwnerOnly(actor, resource);
-
-        private static ValueTask<AuthorizationResponse?> OwnerOnly(AccessActor actor, Article resource) =>
+        protected override ValueTask<AuthorizationResponse?> AuthorizeOwnerAsync(AccessActor actor, Article resource) =>
             ValueTask.FromResult<AuthorizationResponse?>(actor.Name == resource.Owner ? Allow() : Deny());
 
         protected override ValueTask<AuthorizationResponse?> AuthorizeCustomAsync(
@@ -431,5 +468,32 @@ public sealed class ResourcePolicyTests
             ValueTask.FromResult<AuthorizationResponse?>(Allow());
 
         public void Dispose() => tracker.DiManagedDisposed++;
+    }
+
+    private sealed class StructPolicyTracker
+    {
+        public int InstanceCalls { get; set; }
+    }
+
+    [UsePolicy(typeof(AttributedStructItemPolicy))]
+    private readonly record struct AttributedStructItem(string Owner);
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated via ActivatorUtilities.")]
+    private sealed class AttributedStructItemPolicy(StructPolicyTracker tracker) : OwnerCrudPolicy<AttributedStructItem>
+    {
+        public override ValueTask<AuthorizationResponse?> ViewAnyAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AuthorizationResponse?>(Allow());
+
+        public override ValueTask<AuthorizationResponse?> CreateAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AuthorizationResponse?>(Allow());
+
+        public override ValueTask<AuthorizationResponse?> ViewAsync(AccessActor actor, AttributedStructItem resource, CancellationToken cancellationToken = default) =>
+            AuthorizeOwnerAsync(actor, resource);
+
+        protected override ValueTask<AuthorizationResponse?> AuthorizeOwnerAsync(AccessActor actor, AttributedStructItem resource)
+        {
+            tracker.InstanceCalls++;
+            return ValueTask.FromResult<AuthorizationResponse?>(resource.Owner is null || actor.Name == resource.Owner ? Allow() : Deny());
+        }
     }
 }

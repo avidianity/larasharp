@@ -22,7 +22,7 @@ internal sealed class AuthorizationRequests(
         var redirectUri = ResolveRedirectUri(client, requestedRedirectUri);
         try
         {
-            var request = Validate(client, requestedRedirectUri ?? string.Empty, parameters);
+            var request = Validate(client, redirectUri, requestedRedirectUri is not null, parameters);
             var id = await requests.AddAsync(request, browser(), cancellationToken).ConfigureAwait(false);
             return WebAddress.AddQuery(addresses.ConsentUrl.AbsoluteUri, ("request", id));
         }
@@ -42,7 +42,7 @@ internal sealed class AuthorizationRequests(
             : throw OAuthException.InvalidRequest("The redirect_uri parameter does not match a registered redirect URI.");
     }
 
-    private PendingRequest Validate(OAuthClient client, string redirectUri, OAuthParameters parameters)
+    private PendingRequest Validate(OAuthClient client, string redirectUri, bool redirectUriSupplied, OAuthParameters parameters)
     {
         if (!client.Allows(OAuthGrantTypes.AuthorizationCode))
             throw OAuthException.UnauthorizedClient();
@@ -61,6 +61,7 @@ internal sealed class AuthorizationRequests(
             client.Id,
             client.Name,
             redirectUri,
+            redirectUriSupplied,
             clients.RequestedScopes(client, parameters.Optional("scope")),
             state,
             challenge,

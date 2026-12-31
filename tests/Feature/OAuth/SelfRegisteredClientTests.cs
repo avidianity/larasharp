@@ -35,6 +35,41 @@ public sealed class SelfRegisteredClientTests
     }
 
     [Fact]
+    public async Task MetadataDocumentClientCanOmitRedirectUriThroughConsentAndToken()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        Serve(app);
+        var browser = new OAuthBrowser(app);
+        var omittedRequest = browser.Request(ClientUrl);
+        omittedRequest["redirect_uri"] = null;
+
+        var id = await browser.BeginAsync(omittedRequest);
+        (await browser.OpenAsync(id)).AssertOk()
+            .AssertJsonPath("client.id", ClientUrl)
+            .AssertJsonPath("client.redirect_host", "client.example.com");
+        var approved = (await browser.DecideAsync(id)).AssertOk().JsonPath("redirect_to")!;
+        Assert.StartsWith(OAuthBrowser.Callback + "?code=", approved, StringComparison.Ordinal);
+
+        var omittedTokenForm = browser.CodeForm(ClientUrl, OAuthBrowser.Query(approved)["code"]);
+        omittedTokenForm.Remove("redirect_uri");
+        var tokens = (await app.TokenAsync(omittedTokenForm)).AssertOk();
+        (await app.OrdersAsync(tokens.JsonPath("access_token"))).AssertOk().AssertJsonPath("client", ClientUrl);
+
+        var secondCode = await browser.GetCodeAsync(omittedRequest);
+        (await browser.RedeemAsync(ClientUrl, secondCode)).AssertOk();
+
+        var thirdCode = await browser.GetCodeAsync(omittedRequest);
+        var mismatchedForm = browser.CodeForm(ClientUrl, thirdCode);
+        mismatchedForm["redirect_uri"] = "https://client.example.com/other";
+        (await app.TokenAsync(mismatchedForm)).AssertBadRequest().AssertJsonPath("error", "invalid_grant");
+
+        var denied = (await browser.DecideAsync(await browser.BeginAsync(omittedRequest), "deny")).AssertOk().JsonPath("redirect_to")!;
+        Assert.StartsWith(OAuthBrowser.Callback + "?", denied, StringComparison.Ordinal);
+        Assert.Equal("access_denied", OAuthBrowser.Query(denied)["error"]);
+    }
+
+    [Fact]
     public async Task HangingDocumentsOfOneAddressDoNotLockOutAnother()
     {
         var app = await OAuthTestApp.StartAsync();

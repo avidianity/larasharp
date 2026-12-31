@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.OAuth.Clients;
 using Larasharp.Framework.Support;
 using System.Data.Common;
 
@@ -36,11 +37,12 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
         sql.ExecuteAsync("revoke_grant", cancellationToken, ("id", id), ("now", time.GetUtcNow()));
 
     internal async Task<string> AddCodeAsync(
-        string grantId, string redirectUri, string challenge, TimeSpan lifetime, CancellationToken cancellationToken)
+        string grantId, string redirectUri, bool redirectUriSupplied, string challenge, TimeSpan lifetime, CancellationToken cancellationToken)
     {
         var code = OpaqueToken.Create();
         await sql.ExecuteAsync("insert_code", cancellationToken,
-            ("hash", OpaqueToken.Hash(code)), ("grant_id", grantId), ("redirect_uri", redirectUri),
+            ("hash", OpaqueToken.Hash(code)), ("grant_id", grantId),
+            ("redirect_uri", RedirectUri.EncodeStored(redirectUri, redirectUriSupplied)),
             ("challenge", challenge), ("expires_at", time.GetUtcNow() + lifetime)).ConfigureAwait(false);
         return code;
     }
@@ -93,11 +95,16 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
         reader.Get<string>("resource"),
         reader.Get<bool>("refreshable"));
 
-    private static AuthorizationCode ReadCode(DbDataReader reader) => new(
-        reader.Get<string>("grant_id"),
-        reader.Get<string>("redirect_uri"),
-        reader.Get<string>("challenge"),
-        reader.Get<DateTimeOffset>("expires_at"));
+    private static AuthorizationCode ReadCode(DbDataReader reader)
+    {
+        var (redirectUri, redirectUriSupplied) = RedirectUri.DecodeStored(reader.Get<string>("redirect_uri"));
+        return new(
+            reader.Get<string>("grant_id"),
+            redirectUri,
+            redirectUriSupplied,
+            reader.Get<string>("challenge"),
+            reader.Get<DateTimeOffset>("expires_at"));
+    }
 
     private static RefreshToken ReadRefreshToken(DbDataReader reader) => new(
         reader.Get<string>("grant_id"),

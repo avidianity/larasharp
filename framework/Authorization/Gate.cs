@@ -254,7 +254,7 @@ public sealed class Gate : IGate
                 : defaultDenial;
         }
 
-        return await EvaluateResourcePolicyAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
+        return await EvaluateResourcePolicyAsync(currentActor, ability, resource, hasResource: true, cancellationToken).ConfigureAwait(false);
     }
 
     private ValueTask<AuthorizationResponse> EvaluateResourceTypeAsync<T>(
@@ -262,12 +262,13 @@ public sealed class Gate : IGate
         string ability,
         CancellationToken cancellationToken)
         where T : notnull =>
-        EvaluateResourcePolicyAsync<T>(currentActor, ability, resource: default, cancellationToken);
+        EvaluateResourcePolicyAsync<T>(currentActor, ability, resource: default, hasResource: false, cancellationToken);
 
     private async ValueTask<AuthorizationResponse> EvaluateResourcePolicyAsync<T>(
         AccessActor currentActor,
         string ability,
         T? resource,
+        bool hasResource,
         CancellationToken cancellationToken)
         where T : notnull
     {
@@ -284,8 +285,10 @@ public sealed class Gate : IGate
             if (before is not null)
                 return before;
 
-            return await policy.AuthorizeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false)
-                ?? defaultDenial;
+            var response = policy is ResourcePolicy<T> resourcePolicy
+                ? await resourcePolicy.AuthorizeAsync(currentActor, ability, resource, hasResource, cancellationToken).ConfigureAwait(false)
+                : await policy.AuthorizeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
+            return response ?? defaultDenial;
         }
         finally
         {

@@ -8,6 +8,7 @@ public sealed record BcryptOptions(int Rounds = 12, bool? Verify = null, int? Li
 {
     internal const int MinRounds = 4;
     internal const int MaxRounds = 31;
+    internal const int MaxLimit = 72;
 
     public static string Section => "hashing.bcrypt";
 
@@ -25,7 +26,7 @@ public sealed record BcryptOptions(int Rounds = 12, bool? Verify = null, int? Li
         ArgumentNullException.ThrowIfNull(services);
         if (Rounds is < MinRounds or > MaxRounds)
             throw SettingsError.Invalid("BCRYPT_ROUNDS");
-        if (Limit is <= 0)
+        if (Limit is <= 0 or > MaxLimit)
             throw SettingsError.Invalid("BCRYPT_LIMIT");
     }
 }

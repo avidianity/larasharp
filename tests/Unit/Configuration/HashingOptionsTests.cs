@@ -60,6 +60,7 @@ public sealed class HashingOptionsTests
     [InlineData("BCRYPT_ROUNDS=abc", "BCRYPT_ROUNDS must be a whole number.")]
     [InlineData("BCRYPT_LIMIT=0", "BCRYPT_LIMIT")]
     [InlineData("BCRYPT_LIMIT=-5", "BCRYPT_LIMIT")]
+    [InlineData("BCRYPT_LIMIT=73", "BCRYPT_LIMIT")]
     [InlineData("BCRYPT_LIMIT=abc", "BCRYPT_LIMIT must be a whole number.")]
     [InlineData("ARGON_MEMORY=0", "ARGON_MEMORY")]
     [InlineData("ARGON_THREADS=0", "ARGON_THREADS")]

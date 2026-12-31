@@ -66,7 +66,13 @@ public sealed class BcryptHasherTests
         var shortHash = defaultLimited.Make("1234567890");
         Assert.True(defaultLimited.Check("1234567890", shortHash, new HashParameters { Limit = 10 }));
         Assert.False(defaultLimited.Check("12345678901", shortHash, new HashParameters { Limit = 10 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => defaultLimited.Check("1234567890", shortHash, new HashParameters { Limit = 0 }));
+        foreach (var invalidLimit in new[] { 0, -1, 73 })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new BcryptHasher(new BcryptOptions(Rounds: 4, Limit: invalidLimit)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => defaultLimited.Make("1234567890", new HashParameters { Limit = invalidLimit }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => defaultLimited.Check("1234567890", shortHash, new HashParameters { Limit = invalidLimit }));
+        }
+
         Assert.Throws<ArgumentException>(() => defaultLimited.Make("12345678901", new HashParameters { Limit = 10 }));
 
         var argonHash = new Argon2IdHasher(new ArgonOptions(Memory: 1024, Threads: 1, Time: 1)).Make("secret");
@@ -106,12 +112,13 @@ public sealed class BcryptHasherTests
             Assert.False(hasher.IsHashed(candidate));
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BcryptHasher(new BcryptOptions(Rounds: 3)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BcryptHasher(new BcryptOptions(Rounds: 32)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BcryptHasher(new BcryptOptions(Rounds: 4, Limit: 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => hasher.Make("secret", new HashParameters { Rounds = 3 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => hasher.Make("secret", new HashParameters { Limit = -1 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => hasher.NeedsRehash("hash", new HashParameters { Rounds = 32 }));
+        foreach (var invalidRounds in new[] { 3, 32 })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new BcryptHasher(new BcryptOptions(Rounds: invalidRounds)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hasher.Make("secret", new HashParameters { Rounds = invalidRounds }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hasher.NeedsRehash("hash", new HashParameters { Rounds = invalidRounds }));
+        }
+
         Assert.Throws<ArgumentNullException>(() => hasher.Make(null!));
         Assert.Throws<ArgumentNullException>(() => hasher.Check(null!, "hash"));
     }

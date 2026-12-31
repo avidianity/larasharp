@@ -28,6 +28,12 @@ internal static partial class RedirectUri
 
     internal static bool IsLoopback(string value) => Loopback().IsMatch(value);
 
+    internal static string EncodeStored(string redirectUri, bool supplied) =>
+        supplied ? redirectUri : " " + redirectUri;
+
+    internal static (string RedirectUri, bool Supplied) DecodeStored(string stored) =>
+        stored.StartsWith(' ', StringComparison.Ordinal) ? (stored[1..], false) : (stored, true);
+
     internal static bool Matches(string registered, string requested)
     {
         if (string.Equals(registered, requested, StringComparison.Ordinal))
