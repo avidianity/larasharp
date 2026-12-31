@@ -58,8 +58,8 @@ public sealed class DriverTests
         Assert.NotNull(await services.GetRequiredService<IAuthManager>().AttemptAsync(credentials, cancellationToken: token));
 
         var cache = services.GetRequiredService<CacheManager>().Store();
-        await cache.PutAsync("starter", "ready", TimeSpan.FromMinutes(1));
-        Assert.Equal("ready", await cache.GetAsync("starter"));
+        await cache.PutAsync("starter", "ready", TimeSpan.FromMinutes(1), token);
+        Assert.Equal("ready", await cache.GetAsync("starter", token));
         var queue = services.GetRequiredService<QueueManager>();
         var marker = Path.Combine(root, "handled");
         Assert.True(await queue.DispatchAsync(new DemoApp.App.ProbeJob { Marker = marker }, token));
