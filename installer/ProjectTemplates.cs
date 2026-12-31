@@ -237,7 +237,12 @@ internal static class ProjectTemplates
         </configuration>
         """;
 
-    public static string GitIgnore() =>
+    public static string GitIgnore(bool ignoreNuGetConfig = false) =>
+        ignoreNuGetConfig
+            ? GitIgnoreBase + "\nNuGet.Config"
+            : GitIgnoreBase;
+
+    private const string GitIgnoreBase =
         """
         bin/
         obj/

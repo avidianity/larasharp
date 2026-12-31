@@ -14,6 +14,7 @@ public sealed class EventFake : IEventDispatcher
     private readonly List<Type> included = [];
     private readonly List<Type> excluded = [];
     private readonly IEventDispatcher? inner;
+    private EventDispatcher? boundDispatcher;
     private readonly bool allowForward;
     private readonly bool fakeByDefault;
 
@@ -134,7 +135,7 @@ public sealed class EventFake : IEventDispatcher
     public void AssertListening<TEvent, TListener>(EventDispatcher? dispatcher = null)
         where TEvent : class
     {
-        var target = dispatcher ?? inner as EventDispatcher
+        var target = dispatcher ?? inner as EventDispatcher ?? Volatile.Read(ref boundDispatcher)
             ?? throw new InvalidOperationException("AssertListening requires an EventDispatcher argument or an inner EventDispatcher.");
         var listening = target.Entries.Any(entry =>
             entry.Event.IsAssignableFrom(typeof(TEvent)) && entry.Listener == typeof(TListener));
@@ -167,7 +168,13 @@ public sealed class EventFake : IEventDispatcher
         var existing = services.Where(item => item.ServiceType == typeof(IEventDispatcher) && !item.IsKeyedService).ToArray();
         foreach (var item in existing)
             services.Remove(item);
-        services.AddScoped<IEventDispatcher>(provider => new Scoped(fake, provider.GetService<EventDispatcher>()));
+        services.AddScoped<IEventDispatcher>(provider =>
+        {
+            var dispatcher = provider.GetService<EventDispatcher>();
+            if (dispatcher is not null)
+                Volatile.Write(ref fake.boundDispatcher, dispatcher);
+            return new Scoped(fake, dispatcher);
+        });
         return fake;
     }
 

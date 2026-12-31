@@ -62,12 +62,30 @@ internal static class InstallerApp
         var (directory, ns) = ProjectScaffolder.ResolveTarget(workingDirectory, options.Target);
         ProjectScaffolder.ValidateTargetDirectory(directory, options.Force);
         await output.WriteLineAsync($"Creating Larasharp application '{ns}' in {directory}...").ConfigureAwait(false);
-        await ProjectScaffolder.ScaffoldAsync(directory, ns, options).ConfigureAwait(false);
+        var createdDirectory = !Directory.Exists(directory);
+        try
+        {
+            await ProjectScaffolder.ScaffoldAsync(directory, ns, options).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (createdDirectory)
+                ProjectScaffolder.DeleteDirectoryBestEffort(directory);
+            throw;
+        }
 
         if (!options.NoInstall && await runner("dotnet", ["restore"], directory, output, error).ConfigureAwait(false) != 0)
+        {
+            await error.WriteLineAsync(
+                $"Application files were created in '{directory}', but 'dotnet restore' failed. Fix the error and run 'dotnet restore' in that directory.").ConfigureAwait(false);
             return 1;
+        }
         if (options.InitializeGit && await InitializeGitAsync(options.Branch, directory, output, error, runner).ConfigureAwait(false) != 0)
+        {
+            await error.WriteLineAsync(
+                $"Application files were created in '{directory}', but Git initialization failed. Fix the error and finish Git setup in that directory, or remove '.git' and re-run 'git init'.").ConfigureAwait(false);
             return 1;
+        }
 
         await WriteNextStepsAsync(options.Target, workingDirectory, directory, output).ConfigureAwait(false);
         return 0;

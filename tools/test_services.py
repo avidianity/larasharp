@@ -150,6 +150,28 @@ class AbandonedTests(unittest.TestCase):
         self.assertEqual([("rm", "--force", "--volumes", "ended"), ("network", "rm", "ended")], [call for call in calls if call not in listings])
         self.assertIn("ended", errors.getvalue())
 
+    def test_failed_abandoned_network_removal_warns_and_continues(self):
+        listed = f"net1 {self.ended()}\nnet2 {self.ended()}"
+        removed = []
+
+        def docker(*args, **_):
+            if args[:1] == ("ps",):
+                return ""
+            if args[:2] == ("network", "ls"):
+                return listed
+            if args[:2] == ("network", "rm"):
+                removed.append(args[2])
+                if args[2] == "net1":
+                    raise RuntimeError("Docker network failed for net1: has active endpoints")
+                return ""
+            raise AssertionError(f"Unexpected docker call: {args}")
+
+        with patch.object(services, "docker", side_effect=docker), contextlib.redirect_stderr(io.StringIO()) as errors:
+            services.remove_abandoned()
+        self.assertEqual(["net1", "net2"], removed)
+        self.assertIn("WARNING: network net1 can still exist", errors.getvalue())
+        self.assertIn("docker network rm net1", errors.getvalue())
+
     def runs(self, *specs):
         """Return the arguments of each container that starts."""
         calls = []

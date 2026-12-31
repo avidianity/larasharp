@@ -119,7 +119,11 @@ def remove_abandoned():
         remove(name)
     for name in _abandoned("network", "ls", "{{.Name}}"):
         print(f"Removing network {name}, whose run was killed.", file=sys.stderr, flush=True)
-        docker("network", "rm", name)
+        try:
+            docker("network", "rm", name)
+        except RuntimeError as error:
+            print(f"WARNING: network {name} can still exist: {error}. "
+                  f"Remove it with: docker network rm {name}", file=sys.stderr, flush=True)
 
 
 def _abandoned(*command):

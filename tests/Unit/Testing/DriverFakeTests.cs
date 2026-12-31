@@ -163,6 +163,9 @@ public sealed class DriverFakeTests
         await fake.AssertExistsAsync("public/logo.bin", [1, 2, 3], Token);
         await fake.AssertVisibilityAsync("reports/q1.txt", Visibility.Private, Token);
         await fake.AssertVisibilityAsync("public/logo.bin", Visibility.Public, Token);
+        Assert.Equal(2, fake.History.Count);
+        await fake.AssertMissingAsync("missing.txt", Token);
+        Assert.Equal(2, fake.History.Count);
         Assert.Null(await disk.OpenUrlAsync(disk.Url("reports/q1.txt"), Token));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => fake.AssertMissingAsync("reports/q1.txt", Token));

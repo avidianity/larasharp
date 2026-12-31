@@ -36,12 +36,21 @@ public sealed class MailFake : IMailTransport, IMailManager
     public static MailFake Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        var keys = services
-            .Where(item => item.ServiceType == typeof(IMailTransport) && item.IsKeyedService && item.ServiceKey is string)
+        var existingTransports = services.Where(item => item.ServiceType == typeof(IMailTransport)).ToArray();
+        var keys = existingTransports
+            .Where(item => item.IsKeyedService && item.ServiceKey is string)
             .Select(item => (string)item.ServiceKey!)
             .ToHashSet(StringComparer.Ordinal);
         var fake = new MailFake(keys);
-        FakeRegistration.ReplaceService<IMailTransport>(services, fake, name => new Named(fake, name));
+        foreach (var item in existingTransports)
+            services.Remove(item);
+        foreach (var key in existingTransports.Where(item => item.IsKeyedService).Select(item => item.ServiceKey).Distinct())
+        {
+            services.AddKeyedSingleton<IMailTransport>(key, (provider, name) =>
+                new Named(fake.Bind(provider.GetService<MailSettings>(), provider.GetService<MailGlobals>()), name));
+        }
+        services.AddSingleton<IMailTransport>(provider =>
+            fake.Bind(provider.GetService<MailSettings>(), provider.GetService<MailGlobals>()));
         var managers = services.Where(item => item.ServiceType == typeof(IMailManager)).ToArray();
         foreach (var item in managers)
             services.Remove(item);

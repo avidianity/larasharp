@@ -16,11 +16,20 @@ from verify_guide import require_not_installed, verify_cells_guide, verify_first
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_ID = "Larasharp.Installer"
+INSTALLER_PROJECT = ROOT / "installer" / "Larasharp.Installer.csproj"
+
+
+def default_version(project=INSTALLER_PROJECT):
+    root = ET.parse(project).getroot()
+    node = root.find("./PropertyGroup/VersionPrefix")
+    require(node is not None and bool(node.text and node.text.strip()),
+            f"Missing <VersionPrefix> in {project}.")
+    return node.text.strip()
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.4.0", help="Package version to pack and test")
+    parser.add_argument("--version", default=default_version(), help="Package version to pack and test")
     parser.add_argument("--output", type=Path, help="Optional directory to keep packed .nupkg/.snupkg files")
     parser.add_argument("--skip-e2e", action="store_true", help="Only pack and validate package metadata")
     return parser.parse_args(argv)

@@ -36,27 +36,37 @@ internal static class ProjectScaffolder
     {
         ValidateTargetDirectory(targetDirectory, options.Force);
 
+        var createdDirectory = !Directory.Exists(targetDirectory);
         Directory.CreateDirectory(targetDirectory);
-        var assembly = typeof(ProjectScaffolder).Assembly;
-        var resources = assembly.GetManifestResourceNames()
-            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
-            .OrderBy(name => name, StringComparer.Ordinal);
-
-        foreach (var resource in resources)
+        try
         {
-            var relative = resource[Prefix.Length..].Replace('\\', '/');
-            if (relative.StartsWith("database/migrations/", StringComparison.Ordinal)
-                && !relative.StartsWith($"database/migrations/{options.DatabaseDriver}/", StringComparison.Ordinal))
-                continue;
-            using var stream = assembly.GetManifestResourceStream(resource)
-                ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");
-            using var reader = new StreamReader(stream);
-            var content = await reader.ReadToEndAsync().ConfigureAwait(false);
-            content = CustomizeFile(relative, content, appNamespace, options);
-            await WriteFileAsync(targetDirectory, relative, content).ConfigureAwait(false);
-        }
+            var assembly = typeof(ProjectScaffolder).Assembly;
+            var resources = assembly.GetManifestResourceNames()
+                .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
+                .OrderBy(name => name, StringComparer.Ordinal);
 
-        await WriteProjectFilesAsync(targetDirectory, appNamespace, options).ConfigureAwait(false);
+            foreach (var resource in resources)
+            {
+                var relative = resource[Prefix.Length..].Replace('\\', '/');
+                if (relative.StartsWith("database/migrations/", StringComparison.Ordinal)
+                    && !relative.StartsWith($"database/migrations/{options.DatabaseDriver}/", StringComparison.Ordinal))
+                    continue;
+                using var stream = assembly.GetManifestResourceStream(resource)
+                    ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");
+                using var reader = new StreamReader(stream);
+                var content = await reader.ReadToEndAsync().ConfigureAwait(false);
+                content = CustomizeFile(relative, content, appNamespace, options);
+                await WriteFileAsync(targetDirectory, relative, content).ConfigureAwait(false);
+            }
+
+            await WriteProjectFilesAsync(targetDirectory, appNamespace, options).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (createdDirectory)
+                DeleteDirectoryBestEffort(targetDirectory);
+            throw;
+        }
     }
 
     private static string CustomizeFile(string relative, string content, string appNamespace, InstallerOptions options)
@@ -67,6 +77,8 @@ internal static class ProjectScaffolder
             content = RewriteNamespaces(content, appNamespace);
         if (relative == "config/DatabaseConfig.cs" && options.Database == "none")
             content = content.Replace("env.String(\"DB_CONNECTION\", \"pgsql\")", "env.OptionalString(\"DB_CONNECTION\")", StringComparison.Ordinal);
+        else if (relative == "config/DatabaseConfig.cs" && options.Database == "sqlite")
+            content = content.Replace("env.String(\"DB_CONNECTION\", \"pgsql\")", $"env.String(\"DB_CONNECTION\", \"{options.DatabaseDriver}\")", StringComparison.Ordinal);
         return content;
     }
 
@@ -83,17 +95,15 @@ internal static class ProjectScaffolder
         await WriteFileAsync(targetDirectory, "tests/Support/Http/TestApi.cs", ProjectTemplates.TestApiHelper(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Feature/StarterTests.cs", ProjectTemplates.StarterTests(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Unit/ExampleUnitTests.cs", ProjectTemplates.ExampleUnitTests(ns) + "\n").ConfigureAwait(false);
-        await WriteFileAsync(targetDirectory, ".gitignore", ProjectTemplates.GitIgnore() + "\n").ConfigureAwait(false);
+        var ignoreNuGetConfig = options.InitializeGit && InstallerValidator.IsLocalSource(options.Source);
+        await WriteFileAsync(targetDirectory, ".gitignore", ProjectTemplates.GitIgnore(ignoreNuGetConfig) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "README.md", ProjectTemplates.Readme(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/app/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/framework/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/logs/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         if (options.Database == "sqlite")
-        {
-            Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations", "sqlite"));
             await WriteFileAsync(targetDirectory, "database/migrations/sqlite/20260101000000_sqlite_starter.sql", ProjectTemplates.SqliteStarterMigration() + "\n").ConfigureAwait(false);
-        }
-        Directory.CreateDirectory(Path.Combine(targetDirectory, "app", "Console", "Commands"));
+        EnsureSafeDirectory(targetDirectory, "app/Console/Commands");
         if (!string.IsNullOrWhiteSpace(options.Source))
             await WriteFileAsync(targetDirectory, "NuGet.Config", ProjectTemplates.NuGetConfig(options.Source) + "\n").ConfigureAwait(false);
     }
@@ -215,9 +225,8 @@ internal static class ProjectScaffolder
 
     private static async Task WriteProtectedFileAsync(string root, string relative, string content)
     {
-        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (File.Exists(path) || new FileInfo(path).LinkTarget is not null)
+        var path = PrepareSafeWritePath(root, relative);
+        if (File.Exists(path))
             File.Delete(path);
         using var stream = OperatingSystem.IsWindows()
             ? OpenWindowsOwnerOnly(path)
@@ -247,8 +256,70 @@ internal static class ProjectScaffolder
 
     private static async Task WriteFileAsync(string root, string relative, string content)
     {
-        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var path = PrepareSafeWritePath(root, relative);
         await File.WriteAllTextAsync(path, content).ConfigureAwait(false);
+    }
+
+    private static string PrepareSafeWritePath(string root, string relative)
+    {
+        var segments = relative.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var current = root;
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            current = Path.Combine(current, segments[i]);
+            EnsureNotSymlink(current);
+            Directory.CreateDirectory(current);
+        }
+
+        var path = Path.Combine(current, segments[^1]);
+        if (IsSymlinkOrReparsePoint(path))
+        {
+            if (OperatingSystem.IsWindows() && Directory.Exists(path))
+                Directory.Delete(path);
+            else
+                File.Delete(path);
+        }
+        return path;
+    }
+
+    private static void EnsureSafeDirectory(string root, string relative)
+    {
+        var current = root;
+        foreach (var segment in relative.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            EnsureNotSymlink(current);
+            Directory.CreateDirectory(current);
+        }
+    }
+
+    private static void EnsureNotSymlink(string path)
+    {
+        if (IsSymlinkOrReparsePoint(path))
+            throw new IOException($"Refusing to traverse symbolic link '{path}'.");
+    }
+
+    private static bool IsSymlinkOrReparsePoint(string path)
+    {
+        if (new FileInfo(path).LinkTarget is not null)
+            return true;
+        if (!Path.Exists(path))
+            return false;
+        return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    }
+
+    internal static void DeleteDirectoryBestEffort(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 }

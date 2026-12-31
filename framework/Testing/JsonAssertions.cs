@@ -54,10 +54,10 @@ internal static class JsonAssertions
 
     public static bool HasStructure(JsonNode? root, string path)
     {
-        if (root is null)
+        if (root is null || string.IsNullOrWhiteSpace(path))
             return false;
         var segments = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        return MatchSegments(root, segments, 0);
+        return segments.Length > 0 && MatchSegments(root, segments, 0);
     }
 
     public static int CountNode(JsonNode? node, string label) => node switch

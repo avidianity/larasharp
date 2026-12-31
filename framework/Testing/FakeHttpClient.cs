@@ -174,6 +174,7 @@ public sealed class FakeHttpClient : HttpClientBase, IDisposable
             }
             else
             {
+                preventStrayRequests = true;
                 allowedStrayPatterns.AddRange(urlPatterns);
             }
         }

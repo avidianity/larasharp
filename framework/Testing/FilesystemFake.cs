@@ -58,7 +58,7 @@ public sealed class FilesystemFake : IFilesystemDriver
 
     /// <summary>Throws unless the file currently exists.</summary>
     public async Task AssertExistsAsync(string path, CancellationToken cancellationToken = default) =>
-        FakeCheck.That(await ExistsAsync(path, cancellationToken).ConfigureAwait(false), $"Expected file '{path}'.");
+        FakeCheck.That(await files.ExistsAsync(path, cancellationToken).ConfigureAwait(false), $"Expected file '{path}'.");
 
     /// <summary>Throws unless the file currently exists with the expected UTF-8 text content.</summary>
     public Task AssertExistsAsync(string path, string expectedContent, CancellationToken cancellationToken = default)
@@ -90,7 +90,7 @@ public sealed class FilesystemFake : IFilesystemDriver
 
     /// <summary>Throws if the file currently exists.</summary>
     public async Task AssertMissingAsync(string path, CancellationToken cancellationToken = default) =>
-        FakeCheck.That(!await ExistsAsync(path, cancellationToken).ConfigureAwait(false), $"Unexpected file '{path}'.");
+        FakeCheck.That(!await files.ExistsAsync(path, cancellationToken).ConfigureAwait(false), $"Unexpected file '{path}'.");
 
     /// <summary>Throws if any file currently exists under the directory prefix.</summary>
     public void AssertDirectoryEmpty(string directory)

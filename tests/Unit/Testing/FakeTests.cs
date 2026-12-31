@@ -1,7 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Mail;
+using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Testing;
@@ -199,8 +202,59 @@ public sealed class FakeTests
         fake.AssertNothingPushed();
     }
 
+    [Fact]
+    public async Task MailFakeBindsSettingsAndGlobalsWhenOnlyMailTransportIsResolved()
+    {
+        var unkeyedServices = JobProviderTests.Services();
+        unkeyedServices.AddSingleton(new MailGlobals().AlwaysFrom("global@example.test").AlwaysTo("sink@example.test"));
+        var unkeyedFake = MailFake.Register(unkeyedServices);
+        await using (var root = unkeyedServices.BuildServiceProvider(validateScopes: true))
+        {
+            var transport = root.GetRequiredService<IMailTransport>();
+            await transport.SendAsync(new Email("user@example.test", "Hi", "Body"), Token);
+            Assert.Equal("global@example.test", unkeyedFake.Sent[0].From);
+            Assert.Equal("sink@example.test", unkeyedFake.Sent[0].To);
+            Assert.Equal("array", unkeyedFake.DefaultMailer);
+        }
+
+        var keyedServices = JobProviderTests.Services();
+        keyedServices.AddSingleton(new MailGlobals().AlwaysFrom("keyed@example.test"));
+        var keyedFake = MailFake.Register(keyedServices);
+        await using (var root = keyedServices.BuildServiceProvider(validateScopes: true))
+        {
+            var smtp = root.GetRequiredKeyedService<IMailTransport>("smtp");
+            await smtp.SendAsync(new Email("user@example.test", "Keyed", "Body"), Token);
+            Assert.Equal("keyed@example.test", keyedFake.Sent[0].From);
+            Assert.Equal("array", keyedFake.DefaultMailer);
+        }
+    }
+
+    [Fact]
+    public async Task EventFakeAssertListeningWorksWhenRegisteredViaDi()
+    {
+        var services = JobProviderTests.Services();
+        var registry = services.Last(item => item.ServiceType == typeof(JobRegistry)).ImplementationInstance as JobRegistry;
+        Assert.NotNull(registry);
+        registry.Add(typeof(SampleListener));
+        new EventServiceProvider().Register(services);
+        var fake = EventFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IEventDispatcher>();
+        await dispatcher.DispatchAsync(new SampleEvent(), Token);
+
+        fake.AssertListening<SampleEvent, SampleListener>();
+        Assert.Throws<InvalidOperationException>(() => fake.AssertListening<OtherEvent, SampleListener>());
+    }
+
     private sealed record SampleEvent;
     private sealed record OtherEvent;
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Registered in JobRegistry for EventFake.AssertListening verification.")]
+    private sealed class SampleListener : IListener<SampleEvent>
+    {
+        public Task HandleAsync(SampleEvent value, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     private sealed record AliasedOrderShipped(int OrderId) : IShouldBroadcast
     {

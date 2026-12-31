@@ -104,6 +104,7 @@ public sealed class InstallerTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(appDir, "app", "Console", "Commands"), "*.cs", SearchOption.AllDirectories));
         Assert.Contains("Larasharp.Bootstrap\" Version=\"2.3.4\"", await File.ReadAllTextAsync(Path.Combine(appDir, "Directory.Packages.props"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("/tmp/feed", await File.ReadAllTextAsync(Path.Combine(appDir, "NuGet.Config"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("NuGet.Config", await File.ReadAllTextAsync(Path.Combine(appDir, ".gitignore"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("namespace MyShop.App.Bootstrap;", await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
         var env = await File.ReadAllTextAsync(Path.Combine(appDir, ".env"), TestContext.Current.CancellationToken);
@@ -449,5 +450,86 @@ public sealed class InstallerTests : IDisposable
         Assert.Equal("argon2id", loaded.Get<HashingOptions>().Driver);
         Assert.Equal(32768, loaded.Get<ArgonOptions>().Memory);
         Assert.Equal(10, loaded.Get<BcryptOptions>().Rounds);
+    }
+
+    [Fact]
+    public async Task ForceScaffoldRefusesDirectorySymlinksAndReplacesLeafSymlinksWithoutWritingTarget()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var token = TestContext.Current.CancellationToken;
+        var outside = Directory.CreateDirectory(Path.Combine(root.FullName, "outside"));
+        var outsideFile = Path.Combine(outside.FullName, "secret.txt");
+        await File.WriteAllTextAsync(outsideFile, "untouched", token);
+
+        var dirLinkApp = Directory.CreateDirectory(Path.Combine(root.FullName, "dir-link-app"));
+        Directory.CreateSymbolicLink(Path.Combine(dirLinkApp.FullName, "config"), outside.FullName);
+
+        using var dirErr = new StringWriter();
+        Assert.Equal(1, await InstallerApp.RunAsync(
+            ["new", "dir-link-app", "--force", "--no-install", "-n"],
+            TextReader.Null, TextWriter.Null, dirErr, root.FullName, interactive: false));
+        Assert.Contains("symbolic link", dirErr.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(outside.FullName, "AppConfig.cs")));
+
+        var leafLinkApp = Directory.CreateDirectory(Path.Combine(root.FullName, "leaf-link-app"));
+        var leafLink = Path.Combine(leafLinkApp.FullName, ".gitignore");
+        File.CreateSymbolicLink(leafLink, outsideFile);
+
+        using var leafErr = new StringWriter();
+        Assert.Equal(0, await InstallerApp.RunAsync(
+            ["new", "leaf-link-app", "--force", "--no-install", "-n"],
+            TextReader.Null, TextWriter.Null, leafErr, root.FullName, interactive: false));
+        Assert.Empty(leafErr.ToString());
+        Assert.Equal("untouched", await File.ReadAllTextAsync(outsideFile, token));
+        Assert.Null(new FileInfo(leafLink).LinkTarget);
+    }
+
+    [Fact]
+    public async Task PartialScaffoldFailureCleansUpNewDirectoryAndPostScaffoldFailuresPrintRecoverySteps()
+    {
+        var newTarget = Path.Combine(root.FullName, "broken-new-app");
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ProjectScaffolder.ScaffoldAsync(newTarget, "BrokenNewApp", new InstallerOptions { Database = "invalid-driver", NoInstall = true }));
+        Assert.False(Directory.Exists(newTarget));
+
+        var existingTarget = Directory.CreateDirectory(Path.Combine(root.FullName, "broken-existing-app")).FullName;
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ProjectScaffolder.ScaffoldAsync(existingTarget, "BrokenExistingApp", new InstallerOptions { Database = "invalid-driver", Force = true, NoInstall = true }));
+        Assert.True(Directory.Exists(existingTarget));
+
+        using var restoreErr = new StringWriter();
+        Assert.Equal(1, await InstallerApp.RunAsync(
+            ["new", "recovery-restore", "-n"],
+            TextReader.Null, TextWriter.Null, restoreErr, root.FullName, interactive: false,
+            runner: (_, _, _, _, _) => Task.FromResult(1)));
+        Assert.Contains("dotnet restore", restoreErr.ToString(), StringComparison.Ordinal);
+
+        using var gitErr = new StringWriter();
+        Assert.Equal(1, await InstallerApp.RunAsync(
+            ["new", "recovery-git", "--no-install", "--git", "-n"],
+            TextReader.Null, TextWriter.Null, gitErr, root.FullName, interactive: false,
+            runner: (_, _, _, _, _) => Task.FromResult(1)));
+        Assert.Contains(".git", gitErr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GitIgnoreExcludesNuGetConfigOnlyForLocalSourceWithGit()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        Assert.Equal(0, await InstallerApp.RunAsync(
+            ["new", "remote-git", "--source=https://example.test/v3/index.json", "--git", "--no-install", "-n"],
+            TextReader.Null, output, error, root.FullName, interactive: false,
+            runner: (_, _, _, _, _) => Task.FromResult(0)));
+        Assert.DoesNotContain("NuGet.Config", await File.ReadAllTextAsync(Path.Combine(root.FullName, "remote-git", ".gitignore"), token), StringComparison.Ordinal);
+
+        Assert.Equal(0, await InstallerApp.RunAsync(
+            ["new", "local-no-git", "--source=/tmp/feed", "--no-install", "-n"],
+            TextReader.Null, output, error, root.FullName, interactive: false));
+        Assert.DoesNotContain("NuGet.Config", await File.ReadAllTextAsync(Path.Combine(root.FullName, "local-no-git", ".gitignore"), token), StringComparison.Ordinal);
     }
 }

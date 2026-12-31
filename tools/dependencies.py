@@ -21,22 +21,51 @@ def dependencies(repo):
                 yield name, dep
 
 
-def classify(name, dep, package, candidates, review):
+def _semver_key(version):
+    core, _, prerelease = version.partition("-")
+    major, minor, patch = (int(part) for part in core.split("."))
+    if not prerelease:
+        return (major, minor, patch, 1, ())
+    identifiers = tuple((0, int(part)) if part.isdigit() else (1, part) for part in prerelease.split("."))
+    return (major, minor, patch, 0, identifiers)
+
+
+def _is_candidate(package, update):
+    return package is not None and update["updateType"] in {"patch", "minor"}
+
+
+def _highest_target(key, updates):
+    targets = []
+    for update in updates:
+        target = update.get("newDigest") or update["newValue"]
+        if not SEMVER.match(target):
+            raise ValueError(f"Invalid version {target} for {key}")
+        targets.append(target)
+    return max(targets, key=_semver_key)
+
+
+def _validate_dep(dep, package):
     key = dep["depName"]
     if dep.get("warnings") or dep.get("skipReason"):
         raise ValueError(f"Failed lookup for {key}")
     if package is not None and package.attrib["Version"] != dep["currentValue"]:
         raise ValueError(f"Stale report for {key}")
+    return key
+
+
+def classify(name, dep, package, candidates, review):
+    key = _validate_dep(dep, package)
+    auto = []
     for update in dep["updates"]:
-        target = update.get("newDigest") or update["newValue"]
-        line = f"- {name} / {key} {dep['currentValue']} to {target}"
-        if package is not None and update["updateType"] in {"patch", "minor"}:
-            if not SEMVER.match(target):
-                raise ValueError(f"Invalid version {target} for {key}")
-            package.set("Version", target)
-            candidates.append(line)
+        if _is_candidate(package, update):
+            auto.append(update)
         else:
-            review.append(line)
+            target = update.get("newDigest") or update["newValue"]
+            review.append(f"- {name} / {key} {dep['currentValue']} to {target}")
+    if auto:
+        chosen = _highest_target(key, auto)
+        package.set("Version", chosen)
+        candidates.append(f"- {name} / {key} {dep['currentValue']} to {chosen}")
 
 
 def prepare(report):

@@ -47,7 +47,7 @@ internal static partial class InstallerValidator
 
         var segments = target.Split(PathSeparators);
         for (var i = 0; i < segments.Length; i++)
-            ValidateSegment(target, segments[i], isFirst: i == 0);
+            ValidateSegment(target, segments[i], allowDrivePrefix: i == 0 && segments.Length > 1);
     }
 
     public static void ValidateNamespace(string rawName, string resolvedNamespace)
@@ -91,6 +91,13 @@ internal static partial class InstallerValidator
         return Path.GetFullPath(source, workingDirectory);
     }
 
+    public static bool IsLocalSource(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return false;
+        return !(Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https");
+    }
+
     public static void ValidateCompatibility(InstallerOptions options)
     {
         if (options.Database != "none")
@@ -106,9 +113,9 @@ internal static partial class InstallerValidator
             ? throw new InvalidDataException($"Option '{flag}' must not be empty.")
             : value.Trim();
 
-    private static void ValidateSegment(string target, string segment, bool isFirst)
+    private static void ValidateSegment(string target, string segment, bool allowDrivePrefix)
     {
-        if (segment.Length == 0 || (isFirst && IsWindowsDrivePrefix(segment)))
+        if (segment.Length == 0 || (allowDrivePrefix && IsWindowsDrivePrefix(segment)))
             return;
         if (segment == "..")
             throw new InvalidDataException($"Target path '{target}' must not contain '..' segments.");
@@ -119,7 +126,7 @@ internal static partial class InstallerValidator
     }
 
     private static bool IsWindowsDrivePrefix(string segment) =>
-        segment.Length == 2 && char.IsAsciiLetter(segment[0]) && segment[1] == ':';
+        OperatingSystem.IsWindows() && segment.Length == 2 && char.IsAsciiLetter(segment[0]) && segment[1] == ':';
 
     private static bool IsReservedDeviceName(string segment)
     {

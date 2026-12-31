@@ -35,7 +35,9 @@ SELF_TESTS = (
     "tools/test_guide.py",
     "tools/test_cells_listener.py",
     "tools/test_cells_proof.py",
+    "tools/test_dependencies.py",
     "tools/test_sql_translation_app.py",
+    "tools/test_verify_packages.py",
 )
 SECRETS = ("gitleaks", "dir", "--no-banner", ".")
 RESTORE = ("dotnet", "restore", "--locked-mode")

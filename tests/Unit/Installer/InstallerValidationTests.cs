@@ -57,7 +57,7 @@ public sealed class InstallerValidationTests
             ["must not be empty"] = ["", "   "],
             ["must not contain '..'"] = ["..", "../escape", "apps/../../escape", "apps\\..\\escape"],
             ["control characters"] = ["bad\0name", "bad\nname", "bad\u007fname"],
-            ["invalid path characters"] = ["bad*name", "bad?name", "bad<name", "bad>name", "bad|name", "bad\"name", "apps/bad:name"],
+            ["invalid path characters"] = ["bad*name", "bad?name", "bad<name", "bad>name", "bad|name", "bad\"name", "apps/bad:name", "C:"],
             ["reserved name"] = ["CON", "nul.txt", "nested/prn", "com1", "LPT9."],
         });
     }
@@ -93,7 +93,10 @@ public sealed class InstallerValidationTests
         Assert.Equal(absoluteInput, absDir);
         Assert.Equal("AbsDemo", absNs);
 
-        InstallerValidator.ValidateTargetPath("C:\\work\\demo-app");
+        if (OperatingSystem.IsWindows())
+            InstallerValidator.ValidateTargetPath("C:\\work\\demo-app");
+        else
+            Assert.Throws<InvalidDataException>(() => InstallerValidator.ValidateTargetPath("C:\\work\\demo-app"));
 
         var rootPath = Path.GetPathRoot(baseDir)!;
         var rootError = Assert.Throws<InvalidDataException>(() => ProjectScaffolder.ResolveTarget(baseDir, rootPath));

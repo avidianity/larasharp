@@ -373,6 +373,13 @@ public sealed class TestApplicationTests
         var stillAllowed = await http.GetAsync("https://still-allowed.example.test/ok", Token);
         Assert.Equal(HttpStatusCode.OK, stillAllowed.StatusCode);
 
+        using var allowOnlyHttp = new FakeHttpClient();
+        allowOnlyHttp.AllowStrayRequests("https://only-allowed.example.test/*");
+        var allowedDirect = await allowOnlyHttp.GetAsync("https://only-allowed.example.test/ok", Token);
+        Assert.Equal(HttpStatusCode.OK, allowedDirect.StatusCode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            allowOnlyHttp.GetAsync("https://blocked-direct.example.test/fail", Token));
+
         Assert.Throws<ArgumentNullException>(() => http.AllowStrayRequests(null!));
         Assert.Throws<ArgumentException>(() => http.AllowStrayRequests(" "));
         Assert.Throws<ArgumentNullException>(() => http.AssertSentInOrder(null!));
@@ -550,7 +557,57 @@ public sealed class TestApplicationTests
         Assert.IsType<Larasharp.Framework.Notifications.Transports.ArrayTransport>(transport);
     }
 
+    [Fact]
+    public async Task AssertJsonStructureRejectsEmptyWhitespaceAndDotOnlyPaths()
+    {
+        var app = await TestApplication.Create()
+            .MapRoutes(routes => routes.MapGet("/item", () => Results.Ok(new { id = 1 })))
+            .BuildHttpAsync(Token);
+        await using (app.ConfigureAwait(true))
+        {
+            var response = (await app.Client.GetJsonAsync("/item", Token)).AssertOk();
+            response.AssertJsonStructure("id");
+            Assert.Throws<ArgumentException>(() => response.AssertJsonStructure(""));
+            Assert.Throws<ArgumentException>(() => response.AssertJsonStructure("   "));
+            Assert.Throws<TestAssertionException>(() => response.AssertJsonStructure("..."));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisposeAndDisposeAsyncStillCleanUpWhenHostedServiceStopThrows(bool disposeAsync)
+    {
+        var disposedCount = 0;
+        var app = await TestApplication.Create()
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton(_ => new TrackingDisposable(() => disposedCount++));
+                services.AddSingleton<IHostedService>(new ThrowingStopHostedService());
+            })
+            .BuildHttpAsync(Token);
+        _ = app.Services.GetRequiredService<TrackingDisposable>();
+        var root = app.RootPath;
+        if (disposeAsync)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => app.DisposeAsync().AsTask());
+        else
+            Assert.Throws<InvalidOperationException>(() => DisposeSync(app));
+        Assert.Equal(1, disposedCount);
+        Assert.False(Directory.Exists(root));
+    }
+
     private static void DisposeSync(TestApplication app) => app.Dispose();
+
+    private sealed class TrackingDisposable(Action onDispose) : IDisposable
+    {
+        public void Dispose() => onDispose();
+    }
+
+    private sealed class ThrowingStopHostedService : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("stop failed");
+    }
 
     private sealed record SampleDependency(string Label);
     private sealed record SampleEvent(string Id);

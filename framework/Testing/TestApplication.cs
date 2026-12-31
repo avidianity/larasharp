@@ -97,16 +97,7 @@ public sealed class TestApplication : IAsyncDisposable, IDisposable
 
         try
         {
-            Services.GetService<IContextRepository>()?.Flush();
-            httpClient?.Dispose();
-            if (webApplication is not null)
-            {
-                await webApplication.StopAsync().ConfigureAwait(false);
-                await webApplication.DisposeAsync().ConfigureAwait(false);
-            }
-            if (serviceProvider is not null)
-                await serviceProvider.DisposeAsync().ConfigureAwait(false);
-            fakes.Dispose();
+            await DisposeCoreAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -122,19 +113,114 @@ public sealed class TestApplication : IAsyncDisposable, IDisposable
 
         try
         {
-            Services.GetService<IContextRepository>()?.Flush();
-            httpClient?.Dispose();
-            if (webApplication is not null)
-            {
-                webApplication.StopAsync().GetAwaiter().GetResult();
-                webApplication.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            }
-            serviceProvider?.Dispose();
-            fakes.Dispose();
+            DisposeCore();
         }
         finally
         {
             DeleteDirectorySafe(RootPath);
+        }
+    }
+
+    private async ValueTask DisposeCoreAsync()
+    {
+        try
+        {
+            Services.GetService<IContextRepository>()?.Flush();
+        }
+        finally
+        {
+            try
+            {
+                httpClient?.Dispose();
+            }
+            finally
+            {
+                await DisposeHostsAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async ValueTask DisposeHostsAsync()
+    {
+        try
+        {
+            if (webApplication is not null)
+                await StopAndDisposeWebAsync(webApplication).ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                if (serviceProvider is not null)
+                    await serviceProvider.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                fakes.Dispose();
+            }
+        }
+    }
+
+    private static async ValueTask StopAndDisposeWebAsync(WebApplication app)
+    {
+        try
+        {
+            await app.StopAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await app.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void DisposeCore()
+    {
+        try
+        {
+            Services.GetService<IContextRepository>()?.Flush();
+        }
+        finally
+        {
+            try
+            {
+                httpClient?.Dispose();
+            }
+            finally
+            {
+                DisposeHosts();
+            }
+        }
+    }
+
+    private void DisposeHosts()
+    {
+        try
+        {
+            if (webApplication is not null)
+                StopAndDisposeWeb(webApplication);
+        }
+        finally
+        {
+            try
+            {
+                serviceProvider?.Dispose();
+            }
+            finally
+            {
+                fakes.Dispose();
+            }
+        }
+    }
+
+    private static void StopAndDisposeWeb(WebApplication app)
+    {
+        try
+        {
+            app.StopAsync().GetAwaiter().GetResult();
+        }
+        finally
+        {
+            app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 

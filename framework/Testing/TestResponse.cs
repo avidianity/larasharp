@@ -180,14 +180,14 @@ public sealed class TestResponse
         var root = ParseJsonRoot();
         foreach (var path in expectedPaths)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
             if (!JsonAssertions.HasStructure(root, path))
                 return Fail($"Expected JSON structure path '{path}' to exist.");
         }
         return this;
     }
 
-    public TestResponse AssertJsonValidationErrors(params string[] fields) =>
-        AssertValidationErrors(ParseJsonRoot(), fields);
+    public TestResponse AssertJsonValidationErrors(params string[] fields) => AssertValidationErrors(ParseJsonRoot(), fields);
 
     public TestResponse AssertJsonValidationErrorFor(string field, string? expectedMessageSubstring = null)
     {
