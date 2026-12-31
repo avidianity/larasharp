@@ -26,7 +26,8 @@ internal static class IdempotentResponse
             pair => pair.Key,
             pair => pair.Value,
             StringComparer.OrdinalIgnoreCase);
-        using var buffer = new MemoryStream();
+        var buffer = new BoundedBufferStream(original, store.MaxBodyBytes);
+        await using var bufferLifetime = buffer.ConfigureAwait(false);
         context.Response.Body = buffer;
         var frameworkError = false;
         var settled = false;
@@ -38,15 +39,16 @@ internal static class IdempotentResponse
             }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
             {
-                var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-                var handler = context.RequestServices.GetService<IApplicationExceptionHandler>();
-                if (ShouldRelease(ErrorTranslation.Translate(error, messages, handler).Status))
+                if (buffer.Overflowed)
+                    throw;
+
+                if (await TryReleaseOnErrorAsync(context, store, owner, error).ConfigureAwait(false))
                 {
-                    await store.ReleaseAsync(owner).ConfigureAwait(false);
                     settled = true;
                     throw;
                 }
-                buffer.SetLength(0);
+
+                buffer.Reset();
                 RestoreHeaders(context.Response.Headers, originalHeaders);
                 frameworkError = true;
                 await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
@@ -56,31 +58,61 @@ internal static class IdempotentResponse
                 context.Response.Body = original;
             }
 
-            if (ShouldRelease(context.Response.StatusCode))
-            {
-                await store.ReleaseAsync(owner).ConfigureAwait(false);
-                settled = true;
-                if (buffer.Length > 0)
-                    await original.WriteAsync(buffer.ToArray(), context.RequestAborted).ConfigureAwait(false);
-                return;
-            }
-
-            var response = new StoredResponse(
-                context.Response.StatusCode,
-                context.Response.ContentType,
-                context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
-                buffer.ToArray(), frameworkError,
-                context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
-            await store.CompleteAsync(owner, response).ConfigureAwait(false);
+            await FinalizeResponseAsync(context, store, owner, buffer, original, frameworkError).ConfigureAwait(false);
             settled = true;
-            if (!response.Body.IsEmpty)
-                await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
         }
         finally
         {
             if (!settled)
                 await AbandonSafelyAsync(store, owner).ConfigureAwait(false);
         }
+    }
+
+    private static async Task<bool> TryReleaseOnErrorAsync(
+        HttpContext context,
+        IdempotencyStore store,
+        IdempotencyOwner owner,
+        Exception error)
+    {
+        var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
+        var handler = context.RequestServices.GetService<IApplicationExceptionHandler>();
+        if (!ShouldRelease(ErrorTranslation.Translate(error, messages, handler).Status))
+            return false;
+
+        await store.ReleaseAsync(owner).ConfigureAwait(false);
+        return true;
+    }
+
+    private static async Task FinalizeResponseAsync(
+        HttpContext context,
+        IdempotencyStore store,
+        IdempotencyOwner owner,
+        BoundedBufferStream buffer,
+        Stream original,
+        bool frameworkError)
+    {
+        if (ShouldRelease(context.Response.StatusCode))
+        {
+            await store.ReleaseAsync(owner).ConfigureAwait(false);
+            await buffer.FlushBufferedAsync(context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        if (buffer.Overflowed)
+        {
+            await store.AbandonAsync(owner).ConfigureAwait(false);
+            return;
+        }
+
+        var response = new StoredResponse(
+            context.Response.StatusCode,
+            context.Response.ContentType,
+            context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
+            buffer.ToArray(), frameworkError,
+            context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
+        await store.CompleteAsync(owner, response).ConfigureAwait(false);
+        if (!response.Body.IsEmpty)
+            await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
     }
 
     public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)

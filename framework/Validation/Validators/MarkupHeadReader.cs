@@ -61,9 +61,19 @@ internal static class MarkupHeadReader
     private static bool SkipDoctype(StreamReader reader, Queue<char> pending)
     {
         var depth = 1;
+        char quote = default;
         while (TryReadChar(reader, pending, out var ch))
         {
-            if (ch == '<')
+            if (quote != default)
+            {
+                if (ch == quote)
+                    quote = default;
+                continue;
+            }
+
+            if (ch is '"' or '\'')
+                quote = ch;
+            else if (ch == '<')
                 depth++;
             else if (ch == '>' && --depth == 0)
                 return true;

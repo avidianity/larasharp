@@ -84,13 +84,14 @@ internal sealed class MemoryThrottleStore : IThrottleStore, ISingleServerOnly
             if (local.Count < maxEntries)
                 return;
 
+            var targetEntries = maxEntries - Math.Max(1, maxEntries / 8);
             var oldest = local
                 .OrderBy(static pair => pair.Value.LastAccessed)
                 .ToArray();
 
             foreach (var (key, counter) in oldest)
             {
-                if (local.Count < maxEntries)
+                if (local.Count <= targetEntries)
                     break;
                 if (counter.TryForceEvict())
                     local.TryRemove(new KeyValuePair<(string, string), Counter>(key, counter));

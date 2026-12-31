@@ -112,10 +112,8 @@ public sealed class HttpAuditRegressionTests
         var clock = new ManualTime();
         var store = new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10), maxEntries: 2, maxTotalBodyBytes: 20);
 
-        var first = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("k1", "fp1", Token));
-        await store.CompleteAsync(first, new StoredResponse(200, MediaTypes.JsonUtf8, null, new byte[12]));
-        var second = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("k2", "fp2", Token));
-        await store.CompleteAsync(second, new StoredResponse(200, MediaTypes.JsonUtf8, null, new byte[12]));
+        await CompleteEntryAsync(store, "k1", "fp1", 12);
+        await CompleteEntryAsync(store, "k2", "fp2", 12);
 
         // Total body bytes (24 > 20) evicted oldest entry k1, leaving k2 (12 bytes).
         Assert.Equal(1, store.TrackedCount);
@@ -135,6 +133,94 @@ public sealed class HttpAuditRegressionTests
         ctx.Request.Body = new MemoryStream(new byte[64]);
         var error = await Assert.ThrowsAsync<HttpException>(() => IdempotencyMiddleware.InvokeAsync(ctx, _ => Task.CompletedTask));
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, error.Status);
+    }
+
+    [Fact]
+    public async Task MemoryIdempotencyStoreEvictsBatchHeadroomAndSkipsOversizedResponses()
+    {
+        var clock = new ManualTime();
+        var batchStore = new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10), maxEntries: 16, maxTotalBodyBytes: 1024);
+        for (var i = 0; i < 16; i++)
+            await CompleteEntryAsync(batchStore, $"k{i}", $"fp{i}", 4);
+
+        Assert.Equal(16, batchStore.TrackedCount);
+        Assert.IsType<IdempotencyOwner>(await batchStore.ClaimAsync("k16", "fp16", Token));
+        Assert.Equal(15, batchStore.TrackedCount);
+        Assert.IsType<IdempotencyReplay>(await batchStore.ClaimAsync("k2", "fp2", Token));
+        Assert.IsType<IdempotencyOwner>(await batchStore.ClaimAsync("k0", "fp0-new", Token));
+
+        // Oversized response (> maxTotalBodyBytes) is not pinned in memory and does not evict existing entries.
+        var capStore = new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10), maxEntries: 8, maxTotalBodyBytes: 20);
+        await CompleteEntryAsync(capStore, "small", "fp-s", 10);
+        await CompleteEntryAsync(capStore, "big", "fp-b", 25);
+
+        Assert.Equal(10, capStore.TrackedBodyBytes);
+        Assert.IsType<IdempotencyReplay>(await capStore.ClaimAsync("small", "fp-s", Token));
+        Assert.IsType<IdempotencyMismatch>(await capStore.ClaimAsync("big", "fp-other", Token));
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.IsType<IdempotencyOwner>(await capStore.ClaimAsync("big", "fp-other", Token));
+    }
+
+    [Fact]
+    public async Task IdempotentResponseStreamsOversizedBodiesWithoutBufferingUnboundedly()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.MaxIdempotencyBodyBytes = 16));
+        var store = app.Service<IdempotencyStore>();
+        var payload = "0123456789abcdef-tail-exceeding-cap";
+        var payloadBytes = Encoding.UTF8.GetBytes(payload);
+
+        var streamed = await RunIdempotentBodyAsync(app, store, "stream-big", async (c, output) =>
+        {
+            await c.Response.Body.WriteAsync(payloadBytes.AsMemory(0, 10), Token).ConfigureAwait(false);
+            await c.Response.Body.WriteAsync(ReadOnlyMemory<byte>.Empty, Token).ConfigureAwait(false);
+            await c.Response.Body.FlushAsync(Token).ConfigureAwait(false);
+            Assert.Equal(0, output.Length);
+            await c.Response.Body.WriteAsync(payloadBytes.AsMemory(10), Token).ConfigureAwait(false);
+            await c.Response.Body.FlushAsync(Token).ConfigureAwait(false);
+        });
+        Assert.Equal(payload, streamed);
+        Assert.Equal(0, store.TrackedBodyBytes);
+        Assert.IsType<IdempotencyMismatch>(await store.ClaimAsync("stream-big", "fp-other", Token));
+
+        var released = await RunIdempotentBodyAsync(app, store, "stream-422", async (c, _) =>
+        {
+            c.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            await c.Response.Body.WriteAsync(payloadBytes, Token).ConfigureAwait(false);
+        });
+        Assert.Equal(payload, released);
+        Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("stream-422", "fp2", Token));
+
+        using var crashOut = new MemoryStream();
+        var crashOwner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("stream-crash", "fp1", Token));
+        var crashCtx = new DefaultHttpContext { RequestServices = app.Services };
+        crashCtx.Response.Body = crashOut;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => IdempotentResponse.RunAsync(crashCtx, async c =>
+        {
+            await c.Response.Body.WriteAsync(payloadBytes, Token).ConfigureAwait(false);
+            throw new InvalidOperationException("mid-stream boom");
+        }, store, crashOwner));
+        Assert.Equal(payload, Encoding.UTF8.GetString(crashOut.ToArray()));
+        Assert.IsType<IdempotencyMismatch>(await store.ClaimAsync("stream-crash", "fp-other", Token));
+    }
+
+    private static async Task CompleteEntryAsync(MemoryIdempotencyClaimStore store, string key, string fingerprint, int bodyLength)
+    {
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync(key, fingerprint, Token).ConfigureAwait(false));
+        await store.CompleteAsync(owner, new StoredResponse(200, MediaTypes.JsonUtf8, null, new byte[bodyLength])).ConfigureAwait(false);
+    }
+
+    private static async Task<string> RunIdempotentBodyAsync(
+        WebApplication app,
+        IdempotencyStore store,
+        string key,
+        Func<HttpContext, MemoryStream, Task> action)
+    {
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync(key, "fp1", Token).ConfigureAwait(false));
+        using var output = new MemoryStream();
+        var ctx = new DefaultHttpContext { RequestServices = app.Services };
+        ctx.Response.Body = output;
+        await IdempotentResponse.RunAsync(ctx, c => action(c, output), store, owner).ConfigureAwait(false);
+        return Encoding.UTF8.GetString(output.ToArray());
     }
 
     [Fact]
@@ -228,12 +314,18 @@ public sealed class HttpAuditRegressionTests
         Assert.Throws<NotSupportedException>(() => syncBuf.SetLength(0));
 
         syncBuf.Write("{\"a\":"u8.ToArray(), 0, 5);
+        syncBuf.Write(ReadOnlySpan<byte>.Empty);
         Assert.Equal(5, syncBuf.Length);
         Assert.Equal(5, syncBuf.Position);
+        Assert.Equal("{\"a\":", Encoding.UTF8.GetString(syncBuf.ToArray()));
+        syncBuf.Reset();
+        Assert.Equal(0, syncBuf.Length);
+        syncBuf.Write("{\"a\":"u8);
         syncBuf.Flush();
         Assert.Equal(0, syncOut.Length);
 
         syncBuf.Write("1234567890}"u8);
+        Assert.Empty(syncBuf.ToArray());
         syncBuf.Write(" "u8);
         syncBuf.Flush();
         Assert.Equal("{\"a\":1234567890} ", Encoding.UTF8.GetString(syncOut.ToArray()));

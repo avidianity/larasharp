@@ -171,7 +171,7 @@ internal static class FileTypeDetector
         var text = MarkupHeadReader.ReadSignificantHead(file, HeadBytes);
         if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
             return true;
-        if (!text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+        if (!text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) && !IsNonHtmlDoctype(text))
             return false;
         return MarkupHeadReader.ReadXmlRootHead(file, HeadBytes).StartsWith("<svg", StringComparison.OrdinalIgnoreCase);
     }
@@ -186,13 +186,32 @@ internal static class FileTypeDetector
         var text = MarkupHeadReader.ReadSignificantHead(file, HeadBytes);
         if ((text.StartsWith('{', StringComparison.Ordinal) || text.StartsWith('[', StringComparison.Ordinal)) && IsJsonDocument(file))
             return Json;
+        if (ClassifyMarkup(file, text) is { } markupMime)
+            return markupMime;
+        return Csv.Equals(declaredType, StringComparison.OrdinalIgnoreCase) ? Csv : PlainText;
+    }
+
+    private static string? ClassifyMarkup(IFormFile file, string text)
+    {
         if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
             return Svg;
         if (text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
             return ClassifyXmlDocument(file, text);
-        if (ContainsHtmlMarker(text))
-            return Html;
-        return Csv.Equals(declaredType, StringComparison.OrdinalIgnoreCase) ? Csv : PlainText;
+        if (IsNonHtmlDoctype(text) && ClassifyDoctypeDocument(file) is { } doctypeMime)
+            return doctypeMime;
+        return ContainsHtmlMarker(text) ? Html : null;
+    }
+
+    private static bool IsNonHtmlDoctype(string text) =>
+        text.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase)
+        && !text.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ClassifyDoctypeDocument(IFormFile file)
+    {
+        var root = MarkupHeadReader.ReadXmlRootHead(file, HeadBytes);
+        if (root.StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+            return Svg;
+        return ContainsHtmlMarker(root) ? Html : null;
     }
 
     private static string ClassifyXmlDocument(IFormFile file, string text)

@@ -230,6 +230,27 @@ public sealed class HttpHardeningTests
     }
 
     [Fact]
+    public async Task MemoryThrottleStoreEvictsBatchHeadroomAtCapacity()
+    {
+        var clock = new ManualTime();
+        var store = new MemoryThrottleStore(clock, maxEntries: 16);
+        var window = TimeSpan.FromMinutes(1);
+
+        for (var i = 0; i < 16; i++)
+            Assert.Equal(1, (await store.IncrementAsync("api", $"c{i}", window, TestApi.Cancellation)).Count);
+        Assert.Equal(16, store.TrackedCount);
+
+        // Adding the 17th entry evicts 12.5% (2 oldest: c0, c1) down to 14, then inserts c16 -> 15.
+        Assert.Equal(1, (await store.IncrementAsync("api", "c16", window, TestApi.Cancellation)).Count);
+        Assert.Equal(15, store.TrackedCount);
+
+        // c2 is still tracked (count becomes 2), while c0 was evicted (re-inserting starts at 1).
+        Assert.Equal(2, (await store.IncrementAsync("api", "c2", window, TestApi.Cancellation)).Count);
+        Assert.Equal(1, (await store.IncrementAsync("api", "c0", window, TestApi.Cancellation)).Count);
+        Assert.Equal(16, store.TrackedCount);
+    }
+
+    [Fact]
     public async Task ReportScopeDoubleDisposeDoesNotClobberLaterScope()
     {
         await using var app = CreateHardeningApp();

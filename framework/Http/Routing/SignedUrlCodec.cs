@@ -177,11 +177,18 @@ internal static class SignedUrlCodec
             return false;
 
         var buffer = new byte[value.Length];
-        if (!Convert.TryFromBase64String(value, buffer, out var written) || written < MinimumKeyBytes)
-            return false;
+        try
+        {
+            if (!Convert.TryFromBase64String(value, buffer, out var written) || written < MinimumKeyBytes)
+                return false;
 
-        decoded = buffer[..written];
-        return true;
+            decoded = buffer[..written];
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+        }
     }
 
     private static void SplitFragmentAndQuery(

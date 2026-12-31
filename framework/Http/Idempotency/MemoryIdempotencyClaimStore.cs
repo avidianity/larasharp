@@ -57,6 +57,12 @@ internal sealed class MemoryIdempotencyClaimStore(
         if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token)
         {
             var bodyBytes = response.Body.Length;
+            if (bodyBytes > maxTotalBodyBytes)
+            {
+                entry.ExpireAt(time.GetUtcNow() + lifetime);
+                return Task.CompletedTask;
+            }
+
             entry.Complete(response, time.GetUtcNow() + lifetime, bodyBytes);
             Interlocked.Add(ref totalBodyBytes, bodyBytes);
             EvictIfNeeded(owner.Key);
@@ -96,15 +102,19 @@ internal sealed class MemoryIdempotencyClaimStore(
 
     private void EvictIfNeeded(string? excludeKey)
     {
-        if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+        var maxCount = excludeKey is null ? maxEntries - 1 : maxEntries;
+        if (entries.Count <= maxCount && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
             return;
 
         lock (evictionGate)
         {
             EvictExpired(time.GetUtcNow());
-            if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+            if (entries.Count <= maxCount && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
                 return;
 
+            var targetEntries = entries.Count > maxCount
+                ? maxEntries - Math.Max(1, maxEntries / 8)
+                : maxEntries;
             var oldest = entries
                 .Where(pair => !string.Equals(pair.Key, excludeKey, StringComparison.Ordinal) && pair.Value.IsSettled)
                 .OrderBy(pair => pair.Value.Order)
@@ -112,7 +122,7 @@ internal sealed class MemoryIdempotencyClaimStore(
 
             foreach (var (key, entry) in oldest)
             {
-                if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+                if (entries.Count <= targetEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
                     break;
                 RemoveEntry(key, entry);
             }

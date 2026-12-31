@@ -266,6 +266,27 @@ public sealed class FileMimeDetectionTests
         Assert.False(Passes(svgPolyglot, r => r.MimeTypes("image/svg+xml")));
     }
 
+    [Theory]
+    [InlineData("<!DOCTYPE svg><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ {PAD} ]><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ <!ENTITY x \">\"> <!ENTITY y \"<\"> {PAD} ]><svg/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ <!ENTITY x '>'> <!ENTITY y '<'> {PAD} ]><svg/>", "svg", true)]
+    [InlineData("<!DOCTYPE xhtml [ {PAD} ]><html><body>xss</body></html>", "html", false)]
+    [InlineData("<!DOCTYPE custom><custom/>", "txt", false)]
+    public void DoctypeWithoutXmlDeclarationCannotBypassSvgOrHtmlDetection(string template, string expectedExt, bool isSvgImage)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var content = template.Replace("{PAD}", new string(' ', 5_000), StringComparison.Ordinal);
+        var file = MakeFile("upload.txt", "text/plain", Encoding.UTF8.GetBytes(content));
+
+        Assert.True(Passes(file, r => r.Mimes(expectedExt)));
+        Assert.Equal(isSvgImage, Passes(file, r => r.ImageFile(allowSvg: true)));
+        if (expectedExt != "txt")
+            Assert.False(Passes(file, r => r.Mimes("txt", "xml")));
+        else
+            Assert.False(Passes(file, r => r.Mimes("svg", "html")));
+    }
+
     [Fact]
     public void MimesRejectsExtensionsWithoutContentDetection()
     {
