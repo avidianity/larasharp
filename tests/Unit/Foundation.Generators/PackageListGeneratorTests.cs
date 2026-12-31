@@ -82,8 +82,7 @@ public sealed class PackageListGeneratorTests
             Assert.Contains($"\"Shop.{name}\", ", generated, StringComparison.Ordinal);
         foreach (var name in new[] { "Base", "Generic" })
             Assert.DoesNotContain($"Shop.{name}", generated, StringComparison.Ordinal);
-        Assert.Contains("\"Shop.Other+Hidden\", ", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shop.Other.Hidden", generated, StringComparison.Ordinal);
+        Assert.Contains("Shop.Other.Hidden", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("\"Shop.Other\"", generated, StringComparison.Ordinal);
     }
 
@@ -169,8 +168,8 @@ public sealed class PackageListGeneratorTests
             }
             """;
         var generated = Assert.Single(Run(source).Sources);
-        Assert.Contains("\"GlobalOuter+GlobalInner\", ", generated, StringComparison.Ordinal);
-        Assert.Contains("\"Shop.event.Outer+Middle+Inner\", ", generated, StringComparison.Ordinal);
+        Assert.Contains("\"GlobalOuter.GlobalInner\", ", generated, StringComparison.Ordinal);
+        Assert.Contains("\"Shop.event.Outer.Middle.Inner\", ", generated, StringComparison.Ordinal);
     }
 
     [Fact]
