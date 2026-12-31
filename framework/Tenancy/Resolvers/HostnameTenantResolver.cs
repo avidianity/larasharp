@@ -3,13 +3,14 @@ using Larasharp.Framework.Tenancy.Contracts;
 namespace Larasharp.Framework.Tenancy.Resolvers;
 
 /// <summary>Finds the tenant that owns the hostname of the request, and remembers both for the URLs of that request.</summary>
-internal sealed class HostnameTenantResolver(TenantLookup lookup) : ITenantResolver
+internal sealed class HostnameTenantResolver(TenantLookup lookup, TenancyOptions options) : ITenantResolver
 {
     private static readonly object HostItem = new();
 
     public async ValueTask<Tenant?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         if (TenantHostname.TryNormalize(context.Request.Host.Value) is not { } hostname
+            || options.IsReservedHost(hostname)
             || await lookup.ByHostnameAsync(hostname, cancellationToken).ConfigureAwait(false) is not { } tenant)
             return null;
         Remember(context, tenant, hostname);

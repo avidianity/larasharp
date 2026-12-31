@@ -120,16 +120,17 @@ public sealed class WorkerLimitTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task ContinuesPollingAfterTransientRestartSignalFailure() => Harness.RunAsync(Harness.Memory, async harness =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ContinuesPollingAndStopsOnRestartAfterTransientRestartSignalFailure(bool establishBaselineFirst) => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var queue = CreateFlakyRestartQueue(harness, failReads: 2);
         var sleep = TimeSpan.FromSeconds(3);
-        var worker = new Worker(queue, new WorkerOptions { Sleep = sleep });
-        var running = worker.RunAsync(Harness.Token);
+        var running = new Worker(queue, new WorkerOptions { Sleep = sleep }).RunAsync(Harness.Token);
         Assert.False(running.IsCompleted);
 
-        harness.Time.Advance(sleep);
+        harness.Time.Advance(establishBaselineFirst ? sleep : TimeSpan.FromSeconds(1));
         Assert.False(running.IsCompleted);
 
         await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
@@ -271,17 +272,22 @@ public sealed class WorkerLimitTests
     });
 
     [Fact]
-    public Task StopsWorkerWhenRestartBroadcastOccursWhileBaselineIsUninitialized() => Harness.RunAsync(Harness.Memory, async harness =>
+    public Task WorkerDoesNotStopWhenRestartKeyDisappears() => Harness.RunAsync(Harness.Memory, async harness =>
     {
-        var queue = CreateFlakyRestartQueue(harness, failReads: 2);
-        var sleep = TimeSpan.FromSeconds(3);
-        var running = new Worker(queue, new WorkerOptions { Sleep = sleep }).RunAsync(Harness.Token);
+        var atomics = harness.CreateAtomics();
+        var queue = harness.Manager(atomics: atomics);
+        await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var worker = new Worker(queue, new WorkerOptions { Sleep = TimeSpan.FromSeconds(5), MaxTime = TimeSpan.FromSeconds(10) });
+        var running = worker.RunAsync(stop.Token);
+        await atomics.ForgetAsync("queue:restart", Harness.Token).ConfigureAwait(true);
+
+        harness.Time.Advance(TimeSpan.FromSeconds(5));
         Assert.False(running.IsCompleted);
 
-        harness.Time.Advance(TimeSpan.FromSeconds(1));
-        await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
-        harness.Time.Advance(sleep);
-        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(WorkerStop.Limit, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
     });
 
     private static QueueManager CreateFlakyRestartQueue(Harness harness, int failReads) => new(new QueueSetup

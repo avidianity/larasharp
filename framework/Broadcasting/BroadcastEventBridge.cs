@@ -39,7 +39,8 @@ public sealed class BroadcastEventBridge : IEventDispatchInterceptor
 
         if (afterCommit && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token => DeliverAsync(broadcastEvent, envelope, queueName, immediate, concrete.FullName, token));
+            transaction.AfterCommit(queue.ScheduledJobs.KeepIsolation(token =>
+                DeliverAsync(broadcastEvent, envelope, queueName, immediate, concrete.FullName, token)));
             return Task.CompletedTask;
         }
 

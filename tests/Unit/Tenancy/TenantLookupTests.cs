@@ -83,6 +83,43 @@ public sealed class TenantLookupTests
         Assert.Equal(2, store.Calls);
     }
 
+    [Theory]
+    [InlineData("admin.example.com")]
+    [InlineData("api.example.com")]
+    public async Task HostnameAndOriginResolversIgnoreReservedHostsEvenWhenPresentInStore(string reservedHost)
+    {
+        var reservedStore = new CountingTenantStore(key => Task.FromResult(
+            key is "admin.example.com" or "api.example.com" or "aa.example.com" ? A : null));
+        var options = new TenancyOptions
+        {
+            CentralHosts = ["admin.example.com"],
+            SharedHosts = ["api.example.com"],
+        }.Validated();
+        var lookup = new TenantLookup(reservedStore, options, time);
+        var hostnameResolver = new HostnameTenantResolver(lookup, options);
+        var originResolver = new OriginTenantResolver(lookup, options);
+
+        var hostContext = new DefaultHttpContext();
+        hostContext.Request.Host = new HostString(reservedHost);
+        Assert.Null(await hostnameResolver.ResolveAsync(hostContext, Token));
+        Assert.Equal(0, reservedStore.Calls);
+
+        var originContext = new DefaultHttpContext();
+        originContext.Request.Host = new HostString("api.example.com");
+        originContext.Request.Headers.Origin = $"https://{reservedHost}";
+        Assert.Null(await originResolver.ResolveAsync(originContext, Token));
+        Assert.Equal(0, reservedStore.Calls);
+
+        var validHostContext = new DefaultHttpContext();
+        validHostContext.Request.Host = new HostString("aa.example.com");
+        Assert.Same(A, await hostnameResolver.ResolveAsync(validHostContext, Token));
+
+        var validOriginContext = new DefaultHttpContext();
+        validOriginContext.Request.Host = new HostString("api.example.com");
+        validOriginContext.Request.Headers.Origin = "https://aa.example.com";
+        Assert.Same(A, await originResolver.ResolveAsync(validOriginContext, Token));
+    }
+
     private TenantLookup Lookup(int capacity = 100, TimeSpan? lifetime = null) =>
         new(store, new TenancyOptions { MaxCacheEntries = capacity, CacheLifetime = lifetime ?? TimeSpan.FromSeconds(5) }, time);
 }

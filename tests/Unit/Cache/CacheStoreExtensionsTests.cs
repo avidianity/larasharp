@@ -370,6 +370,62 @@ public sealed class CacheStoreExtensionsTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => store.PutAsync("p2", ada, ttl, (JsonTypeInfo<Profile>)null!, Token)).ConfigureAwait(true);
     }
 
+    [Fact]
+    public async Task FlexibleRefreshDoesNotMaskFactoryExceptionWhenLockReleaseFails()
+    {
+        using var fixture = new Larasharp.Tests.Support.Core.Fixture();
+        using var inner = new ArrayCache(fixture.Clock);
+        var failRelease = false;
+        var driver = new FlexibleReleaseFailingDriver(inner, () => failRelease);
+        var reported = new List<Exception>();
+        var config = new Larasharp.Framework.Foundation.ExceptionConfiguration();
+        config.Report<Exception>((error, _) =>
+        {
+            reported.Add(error);
+            return Task.CompletedTask;
+        }).Stop();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(fixture.Config);
+        services.AddSingleton(fixture.Clock);
+        services.AddSingleton<IApplicationExceptionHandler>(new Larasharp.Framework.Foundation.ExceptionHandler(config));
+        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Get<CacheOptions>().Store, driver);
+        var module = new CacheServiceProvider();
+        module.Register(services);
+        await using var provider = services.BuildServiceProvider();
+        await module.BootAsync(provider, Token).ConfigureAwait(true);
+        var store = provider.GetRequiredService<CacheManager>().Store();
+
+        var fresh = TimeSpan.FromSeconds(10);
+        var stale = TimeSpan.FromSeconds(60);
+        Assert.Equal(1, await store.FlexibleAsync("k", fresh, stale, () => Task.FromResult(1)).ConfigureAwait(true));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(15));
+
+        failRelease = true;
+        Task? refresh = null;
+        Assert.Equal(1, await store.FlexibleAsync<int>("k", fresh, stale, () => throw new InvalidOperationException("factory boom"),
+            onBackgroundRefresh: task => refresh = task).ConfigureAwait(true));
+        Assert.NotNull(refresh);
+        await refresh.ConfigureAwait(true);
+
+        var error = Assert.Single(reported);
+        var failure = Assert.IsType<InvalidOperationException>(error);
+        Assert.Equal("factory boom", failure.Message);
+    }
+
+    private sealed class FlexibleReleaseFailingDriver(ArrayCache inner, Func<bool> failRelease) : ICacheDriver
+    {
+        public StoreReach Reach => inner.Reach;
+
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
+        {
+            if (operation.Verb == CacheVerb.Release && failRelease())
+                throw new IOException("lock release boom");
+            return inner.ExecuteAsync(operation, cancellationToken);
+        }
+    }
+
     private sealed class SingleTypeResolver(Type allowedType) : IJsonTypeInfoResolver
     {
         private readonly DefaultJsonTypeInfoResolver inner = new();

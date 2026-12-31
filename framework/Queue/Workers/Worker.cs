@@ -228,7 +228,7 @@ public sealed class Worker
                 value = current;
                 return current >= startedMs;
             }
-            return current != value;
+            return current is not null && current != value;
         }
     }
 

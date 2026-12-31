@@ -270,6 +270,24 @@ public sealed class SqliteMigrationEdgeCaseTests
         }
     }
 
+    [Fact]
+    public void MultiTableDropOrdersTransitiveForeignKeysTopologically()
+    {
+        var outputs = TranslateAll(
+            """
+            create table parent (id int primary key);
+            create table child (id int primary key, parent_id int references parent (id));
+            create table grandchild (id int primary key, child_id int references child (id));
+            """,
+            "drop table parent, grandchild, child;");
+
+        var sql = outputs[1].RenderedBody!;
+        var grandchildAt = sql.IndexOf("DROP TABLE \"grandchild\";", StringComparison.Ordinal);
+        var childAt = sql.IndexOf("DROP TABLE \"child\";", StringComparison.Ordinal);
+        var parentAt = sql.IndexOf("DROP TABLE \"parent\";", StringComparison.Ordinal);
+        Assert.True(grandchildAt >= 0 && childAt > grandchildAt && parentAt > childAt, $"Unexpected DROP order:\n{sql}");
+    }
+
     private static IReadOnlyList<SqlTargetOutput> TranslateAll(params string[] sqls)
     {
         var outputs = RunAll(sqls);

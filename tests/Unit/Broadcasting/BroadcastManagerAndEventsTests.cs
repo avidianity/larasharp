@@ -186,7 +186,7 @@ public sealed class BroadcastManagerAndEventsTests
         Assert.Equal(true, queuedRecord.PlainPayload["Active"]);
 
         // 4. [AfterCommit] defers until ambient transaction commits.
-        var transaction = new FakeTransaction();
+        var transaction = new Larasharp.Tests.Support.Core.TestTransaction();
         using (AmbientTransaction.Enter(transaction))
         {
             await dispatcher.DispatchAsync(new TransactionalNoticeEvent("hello"), Token);
@@ -197,7 +197,7 @@ public sealed class BroadcastManagerAndEventsTests
         Assert.Equal("TransactionalNoticeEvent", arrayDriver.Sent[2].EventName);
 
         // 5. Direct bridge call inside active transaction also respects [AfterCommit].
-        var directTx = new FakeTransaction();
+        var directTx = new Larasharp.Tests.Support.Core.TestTransaction();
         using (AmbientTransaction.Enter(directTx))
         {
             await bridge.OnDispatchedAsync(new TransactionalNoticeEvent("direct"), Token);
@@ -205,6 +205,88 @@ public sealed class BroadcastManagerAndEventsTests
         }
         await directTx.CommitAsync(Token);
         Assert.Equal(4, arrayDriver.Sent.Count);
+    }
+
+    [Fact]
+    public async Task BroadcastEventBridgePreservesIsolationScopeAcrossAfterCommit()
+    {
+        var clock = new Clock();
+        var isolation = new AsyncLocalIsolationScope();
+        string? observedScope = null;
+        var driver = new ScopeObservingDriver(() => observedScope = isolation.Current);
+        var manager = new BroadcastManager(driver);
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IIsolationScope>(isolation)
+            .BuildServiceProvider();
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new FakeQueueDriver())],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(BroadcastEventJob).Assembly),
+            Atomics = new MemoryAtomicStore(clock),
+            Time = clock,
+            Services = provider,
+        });
+        var bridge = new BroadcastEventBridge(manager, queue);
+
+        var transaction = new Larasharp.Tests.Support.Core.TestTransaction();
+        using (AmbientTransaction.Enter(transaction))
+        {
+            isolation.Current = "tenant-a";
+            await bridge.OnDispatchedAsync(new TransactionalNoticeEvent("isolated"), Token);
+            isolation.Current = null;
+        }
+
+        Assert.Null(observedScope);
+        await transaction.CommitAsync(Token);
+        Assert.Equal("tenant-a", observedScope);
+    }
+
+    private sealed class AsyncLocalIsolationScope : IIsolationScope
+    {
+        private readonly AsyncLocal<string?> current = new();
+
+        public string? Current
+        {
+            get => current.Value;
+            set => current.Value = value;
+        }
+
+        public Func<Func<Task>, Task> Capture()
+        {
+            var captured = current.Value;
+            return async work =>
+            {
+                var previous = current.Value;
+                current.Value = captured;
+                try
+                {
+                    await work().ConfigureAwait(false);
+                }
+                finally
+                {
+                    current.Value = previous;
+                }
+            };
+        }
+    }
+
+    private sealed class ScopeObservingDriver(Action onBroadcast) : IBroadcastDriver
+    {
+        public string Name => "scope-observer";
+
+        public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
+        {
+            onBroadcast();
+            return Task.CompletedTask;
+        }
+
+        public Task<BroadcastAuthResult> AuthorizeAsync(
+            string channelName,
+            string socketId,
+            object? channelData = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(BroadcastAuthResult.Denied());
     }
 
     private sealed record PlainDomainEvent(string Label);
@@ -250,20 +332,5 @@ public sealed class BroadcastManagerAndEventsTests
             object? channelData = null,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(BroadcastAuthResult.Denied());
-    }
-
-    private sealed class FakeTransaction : ITransactionContext
-    {
-        private readonly List<Func<CancellationToken, Task>> callbacks = [];
-
-        public object? Resource => null;
-        public void AfterCommit(Func<CancellationToken, Task> callback) => callbacks.Add(callback);
-        public void AfterRollback(Func<CancellationToken, Task> callback) => ArgumentNullException.ThrowIfNull(callback);
-
-        public async Task CommitAsync(CancellationToken cancellationToken)
-        {
-            foreach (var callback in callbacks)
-                await callback(cancellationToken).ConfigureAwait(false);
-        }
     }
 }

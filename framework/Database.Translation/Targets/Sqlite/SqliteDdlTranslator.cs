@@ -229,13 +229,74 @@ internal static class SqliteDdlTranslator
 
     private static void OrderTablesForDrop(List<string> names, SqliteSchemaCatalog catalog)
     {
+        var (referenced, inDegree) = BuildDropGraph(names, catalog);
+        var ordered = DrainDropOrder(names, referenced, inDegree);
+        names.Clear();
+        names.AddRange(ordered);
+    }
+
+    private static (List<int>[] Referenced, int[] InDegree) BuildDropGraph(List<string> names, SqliteSchemaCatalog catalog)
+    {
+        var count = names.Count;
+        var inDegree = new int[count];
+        var referenced = new List<int>[count];
+        for (var i = 0; i < count; i++)
+            referenced[i] = [];
+
+        for (var child = 0; child < count; child++)
+            AddDropEdges(names, catalog, child, referenced[child], inDegree);
+
+        return (referenced, inDegree);
+    }
+
+    private static void AddDropEdges(
+        List<string> names, SqliteSchemaCatalog catalog, int child, List<int> targets, int[] inDegree)
+    {
+        for (var parent = 0; parent < names.Count; parent++)
+        {
+            if (child == parent || string.Equals(names[child], names[parent], StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!catalog.HasForeignKeyFromTo(names[child], names[parent]))
+                continue;
+            targets.Add(parent);
+            inDegree[parent]++;
+        }
+    }
+
+    private static List<string> DrainDropOrder(List<string> names, List<int>[] referenced, int[] inDegree)
+    {
+        var ready = new PriorityQueue<int, int>();
         for (var i = 0; i < names.Count; i++)
         {
-            for (var j = i + 1; j < names.Count; j++)
-            {
-                if (catalog.HasForeignKeyFromTo(names[j], names[i]))
-                    (names[i], names[j]) = (names[j], names[i]);
-            }
+            if (inDegree[i] == 0)
+                ready.Enqueue(i, i);
+        }
+
+        var ordered = new List<string>(names.Count);
+        var emitted = new bool[names.Count];
+        while (ready.Count > 0)
+        {
+            var index = ready.Dequeue();
+            emitted[index] = true;
+            ordered.Add(names[index]);
+            EnqueueReadyParents(referenced[index], inDegree, ready);
+        }
+
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (!emitted[i])
+                ordered.Add(names[i]);
+        }
+
+        return ordered;
+    }
+
+    private static void EnqueueReadyParents(List<int> parents, int[] inDegree, PriorityQueue<int, int> ready)
+    {
+        foreach (var parent in parents)
+        {
+            if (--inDegree[parent] == 0)
+                ready.Enqueue(parent, parent);
         }
     }
 

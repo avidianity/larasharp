@@ -267,6 +267,62 @@ public sealed class CacheStoreTests
         Assert.Equal(token, spy.LastExecuteToken);
     }
 
+    [Fact]
+    public async Task CacheLockHandleAllowsRetryAndDisposeAfterCancelledOrFailedRelease()
+    {
+        var now = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        using var inner = new ArrayCache();
+        var failNextRelease = false;
+        var driver = new ReleaseFailingDriver(inner, () => failNextRelease);
+        var store = new CacheStore(driver, "unit", () => now);
+        var ttl = TimeSpan.FromMinutes(1);
+        var token = TestContext.Current.CancellationToken;
+
+        var cancelledHandle = await store.Lock("cancel-lock", ttl).AcquireAsync(token);
+        Assert.NotNull(cancelledHandle);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledHandle.ReleaseAsync(cancelled.Token));
+        Assert.False(cancelledHandle.Released);
+        Assert.Null(await store.AcquireAsync("cancel-lock", ttl, token));
+
+        await cancelledHandle.DisposeAsync();
+        Assert.True(cancelledHandle.Released);
+        var reacquired = await store.AcquireAsync("cancel-lock", ttl, token);
+        Assert.NotNull(reacquired);
+        Assert.True(await store.ReleaseAsync("cancel-lock", reacquired, token));
+
+        var errorHandle = await store.Lock("error-lock", ttl).AcquireAsync(token);
+        Assert.NotNull(errorHandle);
+        failNextRelease = true;
+        await Assert.ThrowsAsync<IOException>(() => errorHandle.ReleaseAsync(token));
+        Assert.False(errorHandle.Released);
+        Assert.Null(await store.AcquireAsync("error-lock", ttl, token));
+
+        failNextRelease = false;
+        await errorHandle.DisposeAsync();
+        Assert.True(errorHandle.Released);
+        var afterError = await store.AcquireAsync("error-lock", ttl, token);
+        Assert.NotNull(afterError);
+        Assert.True(await store.ReleaseAsync("error-lock", afterError, token));
+    }
+
+    private sealed class ReleaseFailingDriver(ICacheDriver inner, Func<bool> failRelease) : ICacheDriver
+    {
+        public StoreReach Reach => inner.Reach;
+
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
+        {
+            if (operation.Verb == CacheVerb.Release)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (failRelease())
+                    throw new IOException("transient release failure");
+            }
+            return inner.ExecuteAsync(operation, cancellationToken);
+        }
+    }
+
     private sealed class TokenRecordingDriver(ICacheDriver inner) : ICacheDriver, IInitializable
     {
         public StoreReach Reach => inner.Reach;

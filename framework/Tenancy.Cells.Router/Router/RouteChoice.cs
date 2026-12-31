@@ -34,7 +34,12 @@ internal sealed class RouteChoice(RouterSettings settings)
     }
 
     /// <summary>A request without a host is only unknown. Another one needs a host that can also stand in an address, for example with a possible port.</summary>
-    private static bool IsValid(HostString host) => !host.HasValue || Uri.TryCreate($"http://u@{host.Value}/", UriKind.Absolute, out _);
+    private static bool IsValid(HostString host) =>
+        !host.HasValue
+        || (Uri.TryCreate($"http://u@{host.Value}/", UriKind.Absolute, out var uri)
+            && uri.AbsolutePath == "/"
+            && uri.Query.Length == 0
+            && uri.Fragment.Length == 0);
 
     /// <summary>A cell gets a repeated header as one joined text, and can read another tenant in it than the router.</summary>
     private bool HasRepeatedSource(IHeaderDictionary headers) =>

@@ -626,6 +626,37 @@ public sealed partial class QueueCoreHardeningTests
     }
 
     [Fact]
+    public async Task AddToBatchInsideAmbientTransactionReturnsProjectedBatch()
+    {
+        var clock = FrozenClock();
+        var batchStore = new InMemoryBatchStore(clock);
+        var queue = CreateManager(clock, batches: batchStore, jobTypes: [typeof(RecordJob)]);
+
+        var batchId = await queue.BatchAsync(new BatchDispatch("deferred-add", [new RecordJob { Name = "first" }]), new DispatchOptions(), Token);
+        var transaction = new Larasharp.Tests.Support.Core.TestTransaction();
+        JobBatch? projected;
+        using (Larasharp.Framework.Foundation.AmbientTransaction.Enter(transaction))
+        {
+            projected = await queue.AddToBatchAsync(batchId, [new RecordJob { Name = "second" }, new RecordJob { Name = "third" }], new DispatchOptions(), Token);
+            var beforeCommit = await batchStore.FindAsync(batchId, Token);
+            Assert.NotNull(beforeCommit);
+            Assert.Equal(1, beforeCommit.TotalJobs);
+            Assert.Equal(1, beforeCommit.PendingJobs);
+        }
+
+        Assert.NotNull(projected);
+        Assert.Equal(batchId, projected.Id);
+        Assert.Equal(3, projected.TotalJobs);
+        Assert.Equal(3, projected.PendingJobs);
+
+        await transaction.CommitAsync(Token);
+        var afterCommit = await batchStore.FindAsync(batchId, Token);
+        Assert.NotNull(afterCommit);
+        Assert.Equal(3, afterCommit.TotalJobs);
+        Assert.Equal(3, afterCommit.PendingJobs);
+    }
+
+    [Fact]
     public async Task ObserversAndOpenTelemetryMetricsRecordFullLifecycleAndSurviveObserverFaults()
     {
         var clock = FrozenClock();

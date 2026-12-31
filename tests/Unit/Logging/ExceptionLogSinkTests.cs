@@ -49,11 +49,6 @@ public sealed class ExceptionLogSinkTests
     [Fact]
     public async Task ThrownExceptionIncludesStackTraceWithoutRawMessageSecrets()
     {
-        using var fixture = new Fixture();
-        var recorder = new ChannelTests.Recorder();
-        var log = fixture.CreateLog().Build(recorder, Severity.Debug);
-        using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
-        using var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
         Exception? thrown = null;
         try
         {
@@ -64,14 +59,84 @@ public sealed class ExceptionLogSinkTests
             thrown = error;
         }
 
-        await sink.ReportAsync(thrown!, LogLevel.Error, new Dictionary<string, object?>(), TestContext.Current.CancellationToken);
-        var entry = Assert.Single(recorder.Entries);
+        var entry = await ReportSingleAsync(thrown!);
         Assert.Contains("System.InvalidOperationException", entry.Json, StringComparison.Ordinal);
         Assert.Contains(nameof(ThrowWithSecret), entry.Json, StringComparison.Ordinal);
         Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("super-secret-token-value", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("db-pass-123", entry.Json, StringComparison.Ordinal);
         Assert.DoesNotContain("url-pass-456", entry.Json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RedactsJsonFormattedAndQuotedSecretsInExceptionText()
+    {
+        var error = new InvalidOperationException(
+            """{"password":"json-pass-1","api_key": "json-key-2"} password="quoted pass 3" token='single-quoted-4'""");
+
+        var entry = await ReportSingleAsync(error);
+        Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("json-pass-1", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("json-key-2", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("quoted pass 3", entry.Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("single-quoted-4", entry.Json, StringComparison.Ordinal);
+    }
+
+    private static async Task<LogEntry> ReportSingleAsync(Exception error)
+    {
+        using var fixture = new Fixture();
+        var recorder = new ChannelTests.Recorder();
+        var log = fixture.CreateLog().Build(recorder, Severity.Debug);
+        using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
+        using var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
+        await sink.ReportAsync(error, LogLevel.Error, new Dictionary<string, object?>(), TestContext.Current.CancellationToken).ConfigureAwait(false);
+        return Assert.Single(recorder.Entries);
+    }
+
+    [Fact]
+    public async Task TimedOutReportDoesNotDisposeDriverTokenWhileCancellationIsInFlight()
+    {
+        using var fixture = new Fixture();
+        var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbackStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbackCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCallbackFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowWriteFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = new StallingDriver(writeStarted, callbackStarted, callbackCompleted, allowCallbackFinish.Task, allowWriteFinish.Task);
+        var log = fixture.CreateLog().Build(driver, Severity.Debug);
+        using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
+        using var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
+        using var callerCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var report = sink.ReportAsync(new InvalidOperationException("stalled"), LogLevel.Error, new Dictionary<string, object?>(), callerCts.Token);
+        await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await callerCts.CancelAsync();
+        await report.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await callbackStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        allowCallbackFinish.SetResult();
+        await callbackCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        allowWriteFinish.SetResult();
+    }
+
+    private sealed class StallingDriver(
+        TaskCompletionSource writeStarted,
+        TaskCompletionSource callbackStarted,
+        TaskCompletionSource callbackCompleted,
+        Task allowCallbackFinish,
+        Task allowWriteFinish) : Larasharp.Framework.Logging.Contracts.ILogDriver
+    {
+        public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken = default)
+        {
+            using var registration = cancellationToken.Register(() =>
+            {
+                callbackStarted.TrySetResult();
+                allowCallbackFinish.GetAwaiter().GetResult();
+                callbackCompleted.TrySetResult();
+            });
+            writeStarted.TrySetResult();
+            await allowWriteFinish.ConfigureAwait(false);
+        }
     }
 
     private static void ThrowWithSecret() =>

@@ -59,8 +59,10 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
         if (QueueManager.IsNullDriver(connection.Driver))
             return existing;
         JobBatch? updated = null;
-        await PublishBatchAsync(store, connection, payloads, dispatchOptions, PublishAddedAsync, cancellationToken).ConfigureAwait(false);
-        return updated;
+        var deferred = await PublishBatchAsync(store, connection, payloads, dispatchOptions, PublishAddedAsync, cancellationToken).ConfigureAwait(false);
+        return deferred
+            ? existing with { TotalJobs = existing.TotalJobs + payloads.Length, PendingJobs = existing.PendingJobs + payloads.Length }
+            : updated;
 
         async Task PublishAddedAsync(DispatchOptions dispatch, CancellationToken token)
         {
@@ -114,7 +116,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             throw new AggregateException(failures);
     }
 
-    private Task PublishBatchAsync(IBatchStore store, QueueConnection connection, JobPayload[] payloads, DispatchOptions options,
+    private async Task<bool> PublishBatchAsync(IBatchStore store, QueueConnection connection, JobPayload[] payloads, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
         // A mixed batch must reach the transactional driver before commit. Each push still chooses its own driver.
@@ -128,9 +130,10 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             transaction.AfterCommit(queue.Runtime.KeepIsolation(token => sameSource
                 ? PublishTransactionAsync(token)
                 : publish(options with { AfterCommit = false }, token)));
-            return Task.CompletedTask;
+            return true;
         }
-        return sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken);
+        await (sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken)).ConfigureAwait(false);
+        return false;
 
         Task PublishTransactionAsync(CancellationToken token) =>
             store.RunInTransactionAsync(inner => publish(options with { AfterCommit = false }, inner), token);

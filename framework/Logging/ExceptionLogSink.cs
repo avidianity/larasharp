@@ -42,24 +42,51 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
         // Keep the wait independent of synchronous driver code, including cancellation callbacks.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, cancellationToken);
         limit.CancelAfter(DeliveryLimit);
-        using var driver = new CancellationTokenSource();
-        var token = driver.Token;
-        var write = Task.Run(() => WriteAsync(exception, level, context, token), CancellationToken.None);
+        CancellationTokenSource? driver = new();
         try
         {
-            await write.WaitAsync(limit.Token).ConfigureAwait(false);
+            var token = driver.Token;
+            var write = Task.Run(() => WriteAsync(exception, level, context, token), CancellationToken.None);
+            try
+            {
+                await write.WaitAsync(limit.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                Volatile.Write(ref stalled, write);
+                Warn();
+                var stalledDriver = driver;
+                driver = null;
+                ScheduleStalledCleanup(stalledDriver, write);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException && !TakeWarning())
+            {
+                // The handler logs the first failure of a minute. A destination that stays broken must not flood the console.
+            }
         }
-        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        finally
         {
-            Volatile.Write(ref stalled, write);
-            Warn();
-            _ = driver.CancelAsync();
-            _ = write.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            driver?.Dispose();
         }
-        catch (Exception error) when (error is not OutOfMemoryException && !TakeWarning())
+    }
+
+    private static void ScheduleStalledCleanup(CancellationTokenSource driver, Task write) =>
+        _ = CleanupStalledAsync(driver, write);
+
+    private static async Task CleanupStalledAsync(CancellationTokenSource driver, Task write)
+    {
+        try
         {
-            // The handler logs the first failure of a minute. A destination that stays broken must not flood the console.
+            var cancel = driver.CancelAsync();
+            await Task.WhenAll(cancel, write).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Observe faults from cancellation callbacks or the stalled write before releasing the token source.
+        }
+        finally
+        {
+            driver.Dispose();
         }
     }
 
@@ -111,6 +138,6 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     [GeneratedRegex(@"(?<=://)([^/\s:@]+):([^/\s@]+)@")]
     private static partial Regex UrlCredentialPattern();
 
-    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)\s*([=:])\s*([^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)([""']?\s*[=:]\s*)(?:""[^""\r\n]+""|'[^'\r\n]+'|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecretPattern();
 }

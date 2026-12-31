@@ -67,7 +67,14 @@ internal sealed class FlexibleValue<T>(
         }
         finally
         {
-            await store.ReleaseAsync(key, owner, CacheStore.FlexibleLocksScopePrefix).ConfigureAwait(false);
+            try
+            {
+                await store.ReleaseAsync(key, owner, CacheStore.FlexibleLocksScopePrefix).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // The lock expires on its own; release failures must not mask refresh results or exceptions.
+            }
         }
     }
 

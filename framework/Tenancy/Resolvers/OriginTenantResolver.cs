@@ -9,6 +9,7 @@ internal sealed class OriginTenantResolver(TenantLookup lookup, TenancyOptions o
     {
         if (!options.IsSharedHost(context.Request.Host.Value)
             || TenantSources.FindOriginHostname(context.Request.Headers) is not { } hostname
+            || options.IsReservedHost(hostname)
             || await lookup.ByHostnameAsync(hostname, cancellationToken).ConfigureAwait(false) is not { Status: not TenantStatus.Closed } tenant)
             return null;
         HostnameTenantResolver.Remember(context, tenant, hostname);
