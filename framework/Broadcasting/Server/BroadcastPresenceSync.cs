@@ -286,7 +286,7 @@ internal sealed class BroadcastPresenceSync(
             onPublishTimedOut?.Invoke(eventName);
     }
 
-    private static async Task<bool> WaitForLoopsAsync(Task? pubTask, Task? maintTask, Task? deferredTask)
+    internal static async Task<bool> WaitForLoopsAsync(Task? pubTask, Task? maintTask, Task? deferredTask = null)
     {
         var tasks = new List<Task>(3);
         if (pubTask is not null) tasks.Add(pubTask);
@@ -301,7 +301,7 @@ internal sealed class BroadcastPresenceSync(
         return true;
     }
 
-    private static (CancellationTokenSource Source, CancellationToken Token) CreateShutdown()
+    internal static (CancellationTokenSource Source, CancellationToken Token) CreateShutdown()
     {
         var source = new CancellationTokenSource();
         return (source, source.Token);

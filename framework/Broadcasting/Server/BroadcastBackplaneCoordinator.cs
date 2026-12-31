@@ -15,7 +15,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private readonly ILogger? logger;
     private readonly string nodeId;
     private readonly Lock subscribeGate = new();
-    private readonly CancellationTokenSource subscribeShutdownCts = new();
+    private readonly (CancellationTokenSource Source, CancellationToken Token) subscribeShutdown = BroadcastPresenceSync.CreateShutdown();
     private readonly BroadcastPresenceSync? presenceSync;
     private readonly BroadcastWhisperPublisher? whisperPublisher;
     private Task? pendingSubscribe, retryLoopTask;
@@ -108,7 +108,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         var envelope = new BroadcastBackplaneMessage(nodeId, [.. channels], eventName, dataJson, socketId) { UserId = userId };
         try
         {
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, subscribeShutdownCts.Token);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, subscribeShutdown.Token);
             timeoutCts.CancelAfter(PublishTimeout);
             var publishTask = backplane.PublishAsync(envelope, timeoutCts.Token);
             var completed = await Task.WhenAny(publishTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
@@ -164,7 +164,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
 
     private async Task SubscribeOnceAsync()
     {
-        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(subscribeShutdownCts.Token);
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(subscribeShutdown.Token);
         attemptCts.CancelAfter(SubscribeTimeout);
         try
         {
@@ -216,7 +216,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         {
             while (Volatile.Read(ref disposed) == 0 && Volatile.Read(ref subscription) is null)
             {
-                await Task.Delay(delay, timeProvider, subscribeShutdownCts.Token).ConfigureAwait(false);
+                await Task.Delay(delay, timeProvider, subscribeShutdown.Token).ConfigureAwait(false);
                 if (TryStartRetryAttempt(generation) is not { } attempt)
                     return;
                 await attempt.ConfigureAwait(false);
@@ -291,20 +291,16 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
 
     private async Task DisposeSubscriptionAsync()
     {
-        await subscribeShutdownCts.CancelAsync().ConfigureAwait(false);
+        await subscribeShutdown.Source.CancelAsync().ConfigureAwait(false);
         IAsyncDisposable? activeSub;
-        Task? retry;
+        Task? pending, retry;
         lock (subscribeGate)
-        {
-            activeSub = subscription;
-            subscription = null;
-            retry = retryLoopTask;
-        }
-        if (retry is not null)
-            await retry.ConfigureAwait(false);
+            (activeSub, subscription, pending, retry) = (subscription, null, pendingSubscribe, retryLoopTask);
+        var drained = await BroadcastPresenceSync.WaitForLoopsAsync(pending, retry).ConfigureAwait(false);
         if (activeSub is not null)
             await DisposeSubSafelyAsync(activeSub).ConfigureAwait(false);
-        subscribeShutdownCts.Dispose();
+        if (drained)
+            subscribeShutdown.Source.Dispose();
     }
 
     private async Task DisposeSubSafelyAsync(IAsyncDisposable sub)

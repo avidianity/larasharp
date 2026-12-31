@@ -13,7 +13,13 @@ internal sealed class TenantDatabaseLease(DatabaseConnection connection, Action 
     {
         if (Interlocked.Exchange(ref released, 1) != 0)
             return;
-        connection.Dispose();
-        release();
+        try
+        {
+            connection.Dispose();
+        }
+        finally
+        {
+            release();
+        }
     }
 }

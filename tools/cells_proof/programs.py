@@ -1,8 +1,10 @@
 """Start and stop the programs of the proof, and keep what they write."""
 
+import itertools
 import re
 import signal
 import subprocess
+import threading
 import time
 
 from process import kill_process_tree, start
@@ -91,14 +93,19 @@ class Programs:
         self.secrets = secrets
         self._folder = folder
         self._folder.mkdir()
+        self._lock = threading.Lock()
+        self._sequence = itertools.count()
         self._started = []
 
     def start(self, name, command, env, cwd):
-        log = self._folder / f"{len(self._started):03}-{re.sub(r'[^\w.-]+', '-', name)}.log"
+        with self._lock:
+            number = next(self._sequence)
+        log = self._folder / f"{number:03}-{re.sub(r'[^\w.-]+', '-', name)}.log"
         with log.open("wb") as output:
             process = start(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, env=env, cwd=cwd)
         program = Program(name, process, log)
-        self._started.append(program)
+        with self._lock:
+            self._started.append(program)
         return program
 
     def run(self, name, command, env, cwd, limit=120):
@@ -107,14 +114,18 @@ class Programs:
 
     def leaks(self):
         """Return which logs contain which secrets."""
-        return {program.log.name: names for program in self._started if (names := self.secrets.names_in(program.text()))}
+        with self._lock:
+            started = list(self._started)
+        return {program.log.name: names for program in started if (names := self.secrets.names_in(program.text()))}
 
     def last_lines(self, program):
         lines = program.text().splitlines()[-LAST_LINES:]
         return self.secrets.hide("\n".join(f"  | {line}" for line in lines))
 
     def close(self):
-        for program in self._started:
+        with self._lock:
+            started = list(self._started)
+        for program in started:
             if not program.ended():
                 program.kill()
 

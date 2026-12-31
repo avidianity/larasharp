@@ -12,6 +12,7 @@ using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
+using System.Data.Common;
 using System.Reflection;
 using System.Security.Cryptography;
 using Xunit;
@@ -224,7 +225,27 @@ public sealed class TenantConnectionsTests
     }
 
     [Fact]
-    public async Task PoolLeaseDoesNotLeakRefCountWhenCreateScopeThrows()
+    public Task PoolLeaseDoesNotLeakRefCountWhenCreateScopeThrows() =>
+        WithSqlitePoolAsync(async (pool, _) =>
+        {
+            Assert.Throws<InvalidOperationException>(() => pool.Lease(Sample, _ => throw new InvalidOperationException("scope failed")));
+            Assert.Equal(1, pool.OpenCount);
+            await pool.CloseUnusedAsync(Sample).ConfigureAwait(true);
+            Assert.Equal(0, pool.OpenCount);
+        });
+
+    [Fact]
+    public Task PoolLeaseReleasesRefCountWhenConnectionDisposeThrows() =>
+        WithSqlitePoolAsync(async (pool, sqliteDriver) =>
+        {
+            var lease = pool.Lease(Sample, _ => new DatabaseConnection("tenant", sqliteDriver, new ThrowingDisposeDataSource(), ownsSources: true));
+            Assert.Throws<InvalidOperationException>(() => lease.Dispose());
+            Assert.Equal(1, pool.OpenCount);
+            await pool.CloseUnusedAsync(Sample).ConfigureAwait(true);
+            Assert.Equal(0, pool.OpenCount);
+        });
+
+    private static async Task WithSqlitePoolAsync(Func<TenantDatabasePool, IDatabaseDriver, Task> action)
     {
         var tempDir = Directory.CreateTempSubdirectory("tenant-pool-lease-");
         try
@@ -247,17 +268,25 @@ public sealed class TenantConnectionsTests
                 var connections = new TenantConnections(sqliteManager, new TenancyOptions());
                 var pool = new TenantDatabasePool(connections, new TenancyOptions(), TimeProvider.System);
                 await using (pool.ConfigureAwait(true))
-                {
-                    Assert.Throws<InvalidOperationException>(() => pool.Lease(Sample, _ => throw new InvalidOperationException("scope failed")));
-                    Assert.Equal(1, pool.OpenCount);
-                    await pool.CloseUnusedAsync(Sample).ConfigureAwait(true);
-                    Assert.Equal(0, pool.OpenCount);
-                }
+                    await action(pool, sqliteDriver).ConfigureAwait(true);
             }
         }
         finally
         {
             tempDir.Delete(recursive: true);
+        }
+    }
+
+    private sealed class ThrowingDisposeDataSource : DbDataSource
+    {
+        public override string ConnectionString => string.Empty;
+
+        protected override DbConnection CreateDbConnection() => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            throw new InvalidOperationException("dispose failed");
         }
     }
 }

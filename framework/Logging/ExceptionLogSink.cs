@@ -13,17 +13,34 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     private readonly CancellationTokenSource shutdown = new();
     private readonly CancellationTokenRegistration stopping;
     private long nextWarning;
+    private int disposed;
     private Task? stalled;
 
     public ExceptionLogSink(IServiceScopeFactory scopes, IOptions<HostOptions>? host = null, IHostApplicationLifetime? lifetime = null)
     {
         this.scopes = scopes;
         if (lifetime is not null && host?.Value.ShutdownTimeout is { } timeout && timeout >= TimeSpan.Zero)
-            stopping = lifetime.ApplicationStopping.Register(() => shutdown.CancelAfter(timeout / 2));
+        {
+            stopping = lifetime.ApplicationStopping.Register(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0)
+                    return;
+                try
+                {
+                    shutdown.CancelAfter(timeout / 2);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Sink disposed while stopping callback was in flight.
+                }
+            });
+        }
     }
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return;
         stopping.Dispose();
         shutdown.Dispose();
     }
@@ -33,14 +50,19 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     {
         if (level == LogLevel.None)
             return;
-        if (shutdown.IsCancellationRequested || Volatile.Read(ref stalled) is { IsCompleted: false })
+        if (Volatile.Read(ref disposed) != 0 || shutdown.IsCancellationRequested || Volatile.Read(ref stalled) is { IsCompleted: false })
         {
             Warn();
             return;
         }
 
         // Keep the wait independent of synchronous driver code, including cancellation callbacks.
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, cancellationToken);
+        using var limit = TryCreateLimit(cancellationToken);
+        if (limit is null)
+        {
+            Warn();
+            return;
+        }
         limit.CancelAfter(DeliveryLimit);
         CancellationTokenSource? driver = new();
         try
@@ -67,6 +89,18 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
         finally
         {
             driver?.Dispose();
+        }
+    }
+
+    private CancellationTokenSource? TryCreateLimit(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, cancellationToken);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
         }
     }
 
@@ -138,6 +172,6 @@ internal sealed partial class ExceptionLogSink : IExceptionReportSink, IDisposab
     [GeneratedRegex(@"(?<=://)([^/\s:@]+):([^/\s@]+)@")]
     private static partial Regex UrlCredentialPattern();
 
-    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)([""']?\s*[=:]\s*)(?:""(?:\\.|[^""\\\r\n])+""|'(?:\\.|[^'\\\r\n])+'|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(password|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|token|accountkey|sharedaccesskey|private[_-]?key)((?:\\?[""'])?\s*[=:]\s*)(?:\\""(?:\\[^""\r\n]|[^""\\\r\n])+(?:\\"")?|""(?:\\.|[^""\\\r\n])+""?|'(?:\\.|[^'\\\r\n])+'?|[^\s;&,""'\]}]+)", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecretPattern();
 }

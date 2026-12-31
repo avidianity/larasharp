@@ -18,13 +18,16 @@ internal sealed class SchedulePruner(QueueManager queue)
         }
     }
 
-    // A one-shot command can exit and dispose the store as soon as RunAsync returns.
-    public async Task FinishPassAsync(CancellationToken stop)
+    // A one-shot command or stopping worker can exit and dispose the store as soon as it returns.
+    public async Task FinishPassAsync()
     {
         Task pending;
         lock (gate)
             pending = sweep;
-        await Task.WhenAny(pending, Task.Delay(Budget, stop)).ConfigureAwait(false);
+        if (pending.IsCompleted)
+            return;
+        using var waitCts = new CancellationTokenSource(Budget);
+        await Task.WhenAny(pending, Task.Delay(Timeout.InfiniteTimeSpan, waitCts.Token)).ConfigureAwait(false);
     }
 
     private async Task PruneAsync(CancellationToken stop)

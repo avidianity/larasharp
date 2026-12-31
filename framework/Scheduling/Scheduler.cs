@@ -63,13 +63,13 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         {
             var runs = await RunDueAsync(schedule.Jobs, minute, cancellationToken).ConfigureAwait(false);
             pruner.Start(cancellationToken);
-            await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
+            await pruner.FinishPassAsync().ConfigureAwait(false);
             return runs;
         }
 
         var baseline = await ScheduleObservability.ReadInterruptBaselineAsync(queue, now, cancellationToken).ConfigureAwait(false);
-        var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
-        await pruner.FinishPassAsync(cancellationToken).ConfigureAwait(false);
+        var results = await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken, cancellationToken).ConfigureAwait(false);
+        await pruner.FinishPassAsync().ConfigureAwait(false);
         return results;
     }
 
@@ -107,35 +107,45 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
         var time = queue.ScheduledJobs.Time;
         var baseline = await ScheduleObservability.ReadInterruptBaselineAsync(queue, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         DateTimeOffset? nextMinute = null;
-        while (!cancellationToken.IsCancellationRequested)
+        using var pruneStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
         {
-            if (await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
-                return;
-            var now = time.GetUtcNow();
-            var currentMinute = ScheduleObservability.FloorMinute(now);
-            var minute = ScheduleObservability.ResolveWorkMinute(currentMinute, nextMinute);
-            if (!await RunWorkPassAsync(now, currentMinute, minute, baseline, cancellationToken).ConfigureAwait(false))
-                return;
-            if (cancellationToken.IsCancellationRequested || await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
-                return;
-            nextMinute = minute.AddMinutes(1);
-            if (!await ScheduleObservability.WaitUntilAsync(nextMinute.Value, time, cancellationToken).ConfigureAwait(false))
-                return;
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
+                    return;
+                var now = time.GetUtcNow();
+                var currentMinute = ScheduleObservability.FloorMinute(now);
+                var minute = ScheduleObservability.ResolveWorkMinute(currentMinute, nextMinute);
+                if (!await RunWorkPassAsync(now, currentMinute, minute, baseline, pruneStop.Token, cancellationToken).ConfigureAwait(false))
+                    return;
+                if (cancellationToken.IsCancellationRequested || await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
+                    return;
+                nextMinute = minute.AddMinutes(1);
+                if (!await ScheduleObservability.WaitUntilAsync(nextMinute.Value, time, cancellationToken).ConfigureAwait(false))
+                    return;
+            }
+        }
+        finally
+        {
+            await pruneStop.CancelAsync().ConfigureAwait(false);
+            await pruner.FinishPassAsync().ConfigureAwait(false);
         }
     }
 
     private async Task<bool> RunWorkPassAsync(
-        DateTimeOffset now, DateTimeOffset currentMinute, DateTimeOffset minute, ScheduleObservability.InterruptBaseline baseline, CancellationToken cancellationToken)
+        DateTimeOffset now, DateTimeOffset currentMinute, DateTimeOffset minute, ScheduleObservability.InterruptBaseline baseline,
+        CancellationToken pruneToken, CancellationToken cancellationToken)
     {
         try
         {
             var hasSubMinute = HasSubMinuteTasks();
             var repeat = hasSubMinute && minute == currentMinute;
             _ = repeat
-                ? await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false)
+                ? await RunMinuteWithSubMinuteAsync(now, minute, baseline, pruneToken, cancellationToken).ConfigureAwait(false)
                 : await RunDueAsync(schedule.Jobs.Where(job => !hasSubMinute || job.RepeatSeconds is null), minute, cancellationToken).ConfigureAwait(false);
             if (!repeat)
-                pruner.Start(cancellationToken);
+                pruner.Start(pruneToken);
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -188,12 +198,13 @@ public sealed partial class Scheduler(Schedule schedule, QueueManager queue, IAp
     private bool HasSubMinuteTasks() => schedule.Jobs.Any(job => job.RepeatSeconds is not null);
 
     private async Task<IReadOnlyList<ScheduleRun>> RunMinuteWithSubMinuteAsync(
-        DateTimeOffset startedAt, DateTimeOffset minute, ScheduleObservability.InterruptBaseline interruptBaseline, CancellationToken cancellationToken)
+        DateTimeOffset startedAt, DateTimeOffset minute, ScheduleObservability.InterruptBaseline interruptBaseline,
+        CancellationToken pruneToken, CancellationToken cancellationToken)
     {
         var time = queue.ScheduledJobs.Time;
         var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null);
         var runs = new List<ScheduleRun>(await RunDueAsync(minuteJobs, minute, cancellationToken).ConfigureAwait(false));
-        pruner.Start(cancellationToken);
+        pruner.Start(pruneToken);
         var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();
         var minuteEnd = minute.AddMinutes(1);
         if (time.GetUtcNow() >= minuteEnd)

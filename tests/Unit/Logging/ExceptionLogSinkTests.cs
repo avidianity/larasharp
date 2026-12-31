@@ -68,31 +68,34 @@ public sealed class ExceptionLogSinkTests
         Assert.DoesNotContain("url-pass-456", entry.Json, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task RedactsJsonFormattedAndQuotedSecretsInExceptionText()
+    [Theory]
+    [InlineData("""{"password":"json-pass-1","api_key": "json-key-2"} password="quoted pass 3" token='single-quoted-4'""", "json-pass-1", "json-key-2", "quoted pass 3", "single-quoted-4")]
+    [InlineData("""{"password": "foo\"bar"} token='abc\'def'""", "foo", "bar", "abc", "def")]
+    [InlineData("private_key=\"-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\"", "BEGIN PRIVATE KEY")]
+    [InlineData("password=\"truncated-secret token='single-truncated", "truncated-secret", "single-truncated")]
+    [InlineData("""{\"password\":\"s3cr3t\",\"access_token\":\"eyJ123\"}""", "s3cr3t", "eyJ123")]
+    public async Task RedactsStructuredQuotedAndEscapedSecretsInExceptionText(string message, params string[] secrets)
     {
-        var error = new InvalidOperationException(
-            """{"password":"json-pass-1","api_key": "json-key-2"} password="quoted pass 3" token='single-quoted-4'""");
-
-        var entry = await ReportSingleAsync(error);
+        ArgumentNullException.ThrowIfNull(secrets);
+        var entry = await ReportSingleAsync(new InvalidOperationException(message));
         Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("json-pass-1", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("json-key-2", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("quoted pass 3", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("single-quoted-4", entry.Json, StringComparison.Ordinal);
+        foreach (var secret in secrets)
+            Assert.DoesNotContain(secret, entry.Json, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task RedactsEscapedQuotesInsideQuotedAndJsonSecrets()
+    public async Task ReportAsyncAfterDisposeDoesNotThrowObjectDisposedException()
     {
-        var error = new InvalidOperationException("""{"password": "foo\"bar"} token='abc\'def'""");
+        using var fixture = new Fixture();
+        var recorder = new ChannelTests.Recorder();
+        var log = fixture.CreateLog().Build(recorder, Severity.Debug);
+        using var services = new ServiceCollection().AddScoped(_ => log).BuildServiceProvider();
+        var sink = new ExceptionLogSink(services.GetRequiredService<IServiceScopeFactory>());
+        sink.Dispose();
+        sink.Dispose();
 
-        var entry = await ReportSingleAsync(error);
-        Assert.Contains("[REDACTED]", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("foo", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("bar", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("abc", entry.Json, StringComparison.Ordinal);
-        Assert.DoesNotContain("def", entry.Json, StringComparison.Ordinal);
+        await sink.ReportAsync(new InvalidOperationException("after-dispose"), LogLevel.Error, new Dictionary<string, object?>(), TestContext.Current.CancellationToken);
+        Assert.Empty(recorder.Entries);
     }
 
     private static async Task<LogEntry> ReportSingleAsync(Exception error)

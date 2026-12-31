@@ -490,6 +490,55 @@ public sealed class BroadcastServerReviewFindingsTests
         Assert.True(publisher.SenderCount <= maxPendingTotal + maxConcurrency, $"senders grew to {publisher.SenderCount} (limit {maxPendingTotal + maxConcurrency}).");
     }
 
+    [Fact]
+    public async Task BackplaneCoordinatorDisposeAwaitsPendingSubscribeAndDoesNotThrowObjectDisposedException()
+    {
+        var subscribeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscribeCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowSubscribeReturn = new ManualResetEventSlim();
+        var backplane = new CancellableSubscribeBackplane(subscribeEntered, subscribeCancelled, allowSubscribeReturn);
+        var logger = new TestLogger<BroadcastWebSocketHub>();
+        var coordinator = new BroadcastBackplaneCoordinator(backplane, static _ => Task.CompletedTask, logger);
+
+        var startTask = coordinator.StartAsync(Token);
+        try
+        {
+            await subscribeEntered.Task.WaitAsync(Deadline, Token);
+
+            var disposeTask = coordinator.DisposeAsync().AsTask();
+            await subscribeCancelled.Task.WaitAsync(Deadline, Token);
+            Assert.False(disposeTask.IsCompleted);
+
+            allowSubscribeReturn.Set();
+            await disposeTask.WaitAsync(Deadline, Token);
+            await startTask.WaitAsync(Deadline, Token);
+        }
+        finally
+        {
+            allowSubscribeReturn.Set();
+        }
+
+        await coordinator.PublishAsync(["public-room"], "evt", "{}", null, null, Token);
+        Assert.DoesNotContain(logger.Warnings, static w => w.Contains("ObjectDisposedException", StringComparison.Ordinal));
+    }
+
+    private sealed class CancellableSubscribeBackplane(
+        TaskCompletionSource entered,
+        TaskCompletionSource cancelled,
+        ManualResetEventSlim allowReturn) : IBroadcastBackplane
+    {
+        public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> onMessage, CancellationToken cancellationToken = default)
+        {
+            using var registration = cancellationToken.Register(() => cancelled.TrySetResult());
+            entered.TrySetResult();
+            allowReturn.Wait(TimeSpan.FromSeconds(5), CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IAsyncDisposable>(NoopDisposable.Instance);
+        }
+    }
+
     private static async Task SeedPresenceChannelAsync(
         BroadcastWebSocketHub hub,
         List<(BroadcastTestWebSocket Socket, Task RunTask)> seedClients,

@@ -125,4 +125,59 @@ public sealed class SchedulerPruningTests
         if (block)
             await cancelled.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WorkDrainsInFlightPruneOnCancellationAndInterrupt(bool interrupt) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new DelegatingAtomicStore(harness.CreateAtomics())
+        {
+            OnPrune = async token =>
+            {
+                started.TrySetResult();
+                try
+                {
+                    await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled.TrySetResult();
+                    await allowCleanup.Task.ConfigureAwait(false);
+                    throw;
+                }
+                return 0;
+            },
+        };
+        var schedule = new Schedule();
+        schedule.Call("minute", _ => Task.CompletedTask).EveryMinute();
+        var scheduler = new Scheduler(schedule, harness.Manager(atomics: store));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var work = scheduler.WorkAsync(stop.Token);
+        try
+        {
+            await started.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+            if (interrupt)
+            {
+                await scheduler.InterruptAsync(Token).ConfigureAwait(true);
+                harness.Time.Advance(TimeSpan.FromMinutes(1));
+            }
+            else
+            {
+                await stop.CancelAsync().ConfigureAwait(true);
+            }
+            await cancelled.Task.WaitAsync(Timeout, Token).ConfigureAwait(true);
+            Assert.False(work.IsCompleted);
+            allowCleanup.SetResult();
+            await work.WaitAsync(Timeout, Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            allowCleanup.TrySetResult();
+            await stop.CancelAsync().ConfigureAwait(true);
+        }
+    });
 }

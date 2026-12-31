@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from cells_proof import programs as cells_programs
 from cells_proof.servers import Servers
 import services
 from test_check import GRANDCHILD_SCRIPT, process_alive, wait_until
@@ -350,6 +351,42 @@ class CellsProofServersCloseTests(unittest.TestCase):
 
         self.assertIn("WARNING: network larasharp-test-net can still exist", errors.getvalue())
         self.assertIn("docker network rm larasharp-test-net", errors.getvalue())
+
+
+class CellsProofProgramsTests(unittest.TestCase):
+    def test_concurrent_start_assigns_distinct_logs_without_overwriting(self):
+        workers = 8
+        barrier = threading.Barrier(workers, timeout=5)
+        fake_process = SimpleNamespace(poll=lambda: 0, returncode=0)
+
+        def fake_start(command, *, stdout, **_):
+            barrier.wait()
+            stdout.write(f"worker-{command[0]}\n".encode())
+            stdout.flush()
+            return fake_process
+
+        with tempfile.TemporaryDirectory() as directory:
+            programs = cells_programs.Programs(Path(directory) / "logs", cells_programs.Secrets())
+            started = [None] * workers
+            errors = []
+
+            def run_one(index):
+                try:
+                    started[index] = programs.start("build", [str(index)], None, None)
+                except BaseException as error:  # pragma: no cover - surfaced by assertion below
+                    errors.append(error)
+
+            with patch.object(cells_programs, "start", side_effect=fake_start):
+                threads = [threading.Thread(target=run_one, args=(index,)) for index in range(workers)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=10)
+
+            self.assertEqual([], errors)
+            self.assertEqual(workers, len({program.log for program in started}))
+            self.assertEqual({f"worker-{index}\n" for index in range(workers)}, {program.text() for program in started})
+            self.assertEqual(workers, len(programs._started))
 
 
 if __name__ == "__main__":
