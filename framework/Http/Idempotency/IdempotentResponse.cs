@@ -58,8 +58,12 @@ internal static class IdempotentResponse
                 context.Response.Body = original;
             }
 
-            await FinalizeResponseAsync(context, store, owner, buffer, original, frameworkError).ConfigureAwait(false);
+            var pending = await SettleResponseAsync(context, store, owner, buffer, frameworkError).ConfigureAwait(false);
             settled = true;
+            if (pending.FlushBuffer)
+                await buffer.FlushBufferedAsync(context.RequestAborted).ConfigureAwait(false);
+            else if (!pending.Body.IsEmpty)
+                await original.WriteAsync(pending.Body, context.RequestAborted).ConfigureAwait(false);
         }
         finally
         {
@@ -83,25 +87,23 @@ internal static class IdempotentResponse
         return true;
     }
 
-    private static async Task FinalizeResponseAsync(
+    private static async Task<(bool FlushBuffer, ReadOnlyMemory<byte> Body)> SettleResponseAsync(
         HttpContext context,
         IdempotencyStore store,
         IdempotencyOwner owner,
         BoundedBufferStream buffer,
-        Stream original,
         bool frameworkError)
     {
         if (ShouldRelease(context.Response.StatusCode))
         {
             await store.ReleaseAsync(owner).ConfigureAwait(false);
-            await buffer.FlushBufferedAsync(context.RequestAborted).ConfigureAwait(false);
-            return;
+            return (true, default);
         }
 
         if (buffer.Overflowed)
         {
             await store.AbandonAsync(owner).ConfigureAwait(false);
-            return;
+            return (false, default);
         }
 
         var response = new StoredResponse(
@@ -111,8 +113,7 @@ internal static class IdempotentResponse
             buffer.ToArray(), frameworkError,
             context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
         await store.CompleteAsync(owner, response).ConfigureAwait(false);
-        if (!response.Body.IsEmpty)
-            await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
+        return (false, response.Body);
     }
 
     public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)

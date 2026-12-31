@@ -203,6 +203,38 @@ public sealed class HttpAuditRegressionTests
         Assert.IsType<IdempotencyMismatch>(await store.ClaimAsync("stream-crash", "fp-other", Token));
     }
 
+    [Fact]
+    public async Task IdempotentResponseDoesNotAbandonClaimWhenFlushFailsAfterCompleteOrRelease()
+    {
+        var clock = new ManualTime();
+        var claimStore = new TrackingClaimStore(new MemoryIdempotencyClaimStore(clock, TimeSpan.FromMinutes(10)));
+        var store = new IdempotencyStore(clock, Options.Create(new HttpOptions()), claimStore);
+
+        var completeOwner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("flush-after-complete", "fp1", Token));
+        var completeCtx = new DefaultHttpContext();
+        completeCtx.Response.Body = new FailingWriteStream();
+        await Assert.ThrowsAsync<IOException>(() => IdempotentResponse.RunAsync(completeCtx, async ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status200OK;
+            await ctx.Response.Body.WriteAsync("{\"ok\":true}"u8.ToArray(), Token).ConfigureAwait(false);
+        }, store, completeOwner));
+        Assert.Equal(1, claimStore.CompleteCount);
+        Assert.Equal(0, claimStore.ReleaseCount);
+        Assert.Equal(0, claimStore.AbandonCount);
+
+        var releaseOwner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("flush-after-release", "fp2", Token));
+        var releaseCtx = new DefaultHttpContext();
+        releaseCtx.Response.Body = new FailingWriteStream();
+        await Assert.ThrowsAsync<IOException>(() => IdempotentResponse.RunAsync(releaseCtx, async ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            await ctx.Response.Body.WriteAsync("{\"errors\":{}}"u8.ToArray(), Token).ConfigureAwait(false);
+        }, store, releaseOwner));
+        Assert.Equal(1, claimStore.CompleteCount);
+        Assert.Equal(1, claimStore.ReleaseCount);
+        Assert.Equal(0, claimStore.AbandonCount);
+    }
+
     private static async Task CompleteEntryAsync(MemoryIdempotencyClaimStore store, string key, string fingerprint, int bodyLength)
     {
         var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync(key, fingerprint, Token).ConfigureAwait(false));
@@ -528,6 +560,42 @@ public sealed class HttpAuditRegressionTests
             {
                 Content = new StringContent("""{"display_name":"Bolt","unknown_extra":999}""", Encoding.UTF8, MediaTypes.Json),
             });
+    }
+
+    private sealed class TrackingClaimStore(IIdempotencyClaimStore inner) : IIdempotencyClaimStore
+    {
+        public int CompleteCount { get; private set; }
+        public int AbandonCount { get; private set; }
+        public int ReleaseCount { get; private set; }
+
+        public Task<IdempotencyClaim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken = default) =>
+            inner.ClaimAsync(key, fingerprint, cancellationToken);
+
+        public Task CompleteAsync(IdempotencyOwner owner, StoredResponse response)
+        {
+            CompleteCount++;
+            return inner.CompleteAsync(owner, response);
+        }
+
+        public Task AbandonAsync(IdempotencyOwner owner)
+        {
+            AbandonCount++;
+            return inner.AbandonAsync(owner);
+        }
+
+        public Task ReleaseAsync(IdempotencyOwner owner)
+        {
+            ReleaseCount++;
+            return inner.ReleaseAsync(owner);
+        }
+    }
+
+    private sealed class FailingWriteStream : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Client disconnected.");
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException(new IOException("Client disconnected."));
     }
 
     private sealed class UnbufferedCheckContent(string text) : HttpContent

@@ -271,7 +271,13 @@ public sealed class FileMimeDetectionTests
     [InlineData("<!DOCTYPE svg [ {PAD} ]><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
     [InlineData("<!DOCTYPE svg [ <!ENTITY x \">\"> <!ENTITY y \"<\"> {PAD} ]><svg/>", "svg", true)]
     [InlineData("<!DOCTYPE svg [ <!ENTITY x '>'> <!ENTITY y '<'> {PAD} ]><svg/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ <!-- don't --> ]><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ <!-- > --> ]><svg xmlns=\"http://www.w3.org/2000/svg\"/>", "svg", true)]
+    [InlineData("<!DOCTYPE svg [ <!-- don't --> {PAD} ]><script>alert(1)</script>", "html", false)]
+    [InlineData("<!DOCTYPE svg [ <!-- don't --> ]>{PAD}<script>alert(1)</script>", "html", false)]
     [InlineData("<!DOCTYPE xhtml [ {PAD} ]><html><body>xss</body></html>", "html", false)]
+    [InlineData("<!DOCTYPE custom [ <!-- unterminated", "txt", false)]
+    [InlineData("<!DOCTYPE custom [ <!ENTITY x \"unterminated", "txt", false)]
     [InlineData("<!DOCTYPE custom><custom/>", "txt", false)]
     public void DoctypeWithoutXmlDeclarationCannotBypassSvgOrHtmlDetection(string template, string expectedExt, bool isSvgImage)
     {

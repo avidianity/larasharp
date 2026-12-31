@@ -55,6 +55,15 @@ public abstract class ResourcePolicy<T> : IResourcePolicy<T>
         CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<AuthorizationResponse?>(null);
 
+    /// <summary>Authorizes type-level custom policy abilities when no resource instance is supplied.</summary>
+    protected virtual ValueTask<AuthorizationResponse?> AuthorizeCustomTypeAsync(
+        AccessActor actor,
+        string ability,
+        CancellationToken cancellationToken = default) =>
+        typeof(T).IsValueType
+            ? ValueTask.FromResult<AuthorizationResponse?>(null)
+            : AuthorizeCustomAsync(actor, ability, default, cancellationToken);
+
     /// <inheritdoc />
     public ValueTask<AuthorizationResponse?> AuthorizeAsync(
         AccessActor actor,
@@ -79,14 +88,28 @@ public abstract class ResourcePolicy<T> : IResourcePolicy<T>
         {
             "viewany" => ViewAnyAsync(actor, cancellationToken),
             "create" => CreateAsync(actor, cancellationToken),
-            "view" when hasInstance => ViewAsync(actor, resource!, cancellationToken),
-            "update" when hasInstance => UpdateAsync(actor, resource!, cancellationToken),
-            "delete" when hasInstance => DeleteAsync(actor, resource!, cancellationToken),
-            "restore" when hasInstance => RestoreAsync(actor, resource!, cancellationToken),
-            "forcedelete" when hasInstance => ForceDeleteAsync(actor, resource!, cancellationToken),
-            _ => AuthorizeCustomAsync(actor, ability, resource, cancellationToken),
+            "" => hasInstance
+                ? AuthorizeCustomAsync(actor, ability, resource, cancellationToken)
+                : AuthorizeCustomTypeAsync(actor, ability, cancellationToken),
+            _ => hasInstance
+                ? AuthorizeInstanceAsync(actor, normalized, resource!, cancellationToken)
+                : ValueTask.FromResult<AuthorizationResponse?>(null),
         };
     }
+
+    private ValueTask<AuthorizationResponse?> AuthorizeInstanceAsync(
+        AccessActor actor,
+        string normalized,
+        T resource,
+        CancellationToken cancellationToken) =>
+        normalized switch
+        {
+            "view" => ViewAsync(actor, resource, cancellationToken),
+            "update" => UpdateAsync(actor, resource, cancellationToken),
+            "delete" => DeleteAsync(actor, resource, cancellationToken),
+            "restore" => RestoreAsync(actor, resource, cancellationToken),
+            _ => ForceDeleteAsync(actor, resource, cancellationToken),
+        };
 
     /// <summary>Returns an allowed <see cref="AuthorizationResponse"/>.</summary>
     protected static AuthorizationResponse Allow(string? message = null, string? code = null) =>

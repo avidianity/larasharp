@@ -61,21 +61,39 @@ internal static class MarkupHeadReader
     private static bool SkipDoctype(StreamReader reader, Queue<char> pending)
     {
         var depth = 1;
-        char quote = default;
+        while (depth > 0)
+        {
+            if (!TryAdvanceDoctype(reader, pending, ref depth))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryAdvanceDoctype(StreamReader reader, Queue<char> pending, ref int depth)
+    {
+        if (TryConsumePrefix(reader, pending, "<!--", ignoreCase: false))
+            return SkipUntil(reader, pending, "-->");
+
+        if (!TryReadChar(reader, pending, out var ch))
+            return false;
+
+        if (ch is '"' or '\'')
+            return SkipQuoted(reader, pending, ch);
+
+        if (ch == '<')
+            depth++;
+        else if (ch == '>')
+            depth--;
+
+        return true;
+    }
+
+    private static bool SkipQuoted(StreamReader reader, Queue<char> pending, char quote)
+    {
         while (TryReadChar(reader, pending, out var ch))
         {
-            if (quote != default)
-            {
-                if (ch == quote)
-                    quote = default;
-                continue;
-            }
-
-            if (ch is '"' or '\'')
-                quote = ch;
-            else if (ch == '<')
-                depth++;
-            else if (ch == '>' && --depth == 0)
+            if (ch == quote)
                 return true;
         }
 

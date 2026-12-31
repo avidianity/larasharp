@@ -116,6 +116,9 @@ public sealed class ResourcePolicyTests
         Assert.True(await alice.AllowsAsync("force_delete", doc, Token));
         Assert.True(await alice.AllowsAsync("publish", doc, Token));
         Assert.False(await bob.AllowsAsync("publish", doc, Token));
+        Assert.True(await alice.AllowsAsync<Article>("archiveAll", Token));
+        Assert.False(await bob.AllowsAsync<Article>("archiveAll", Token));
+        Assert.False(await alice.AllowsAsync<Article>("view", Token));
 
         var missing = await bob.InspectAsync("view", doc, Token);
         Assert.Equal(404, missing.Status);
@@ -272,7 +275,9 @@ public sealed class ResourcePolicyTests
         string[] instanceAbilities = ["view", "update", "delete", "restore", "forceDelete"];
         foreach (var ability in instanceAbilities)
             Assert.False(await alice.AllowsAsync<AttributedStructItem>(ability, Token));
+        Assert.False(await alice.AllowsAsync<AttributedStructItem>("publish", Token));
         Assert.Equal(0, tracker.InstanceCalls);
+        Assert.Equal(0, tracker.CustomCalls);
 
         var owned = new AttributedStructItem("alice");
         foreach (var ability in instanceAbilities)
@@ -281,7 +286,10 @@ public sealed class ResourcePolicyTests
             Assert.False(await bob.AllowsAsync(ability, owned, Token));
         }
 
+        Assert.True(await alice.AllowsAsync("publish", owned, Token));
+        Assert.False(await bob.AllowsAsync("publish", owned, Token));
         Assert.Equal(instanceAbilities.Length * 2, tracker.InstanceCalls);
+        Assert.Equal(2, tracker.CustomCalls);
     }
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
@@ -405,7 +413,10 @@ public sealed class ResourcePolicyTests
             Article? resource,
             CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<AuthorizationResponse?>(
-                ability == "publish" && resource is not null && actor.Name == resource.Owner ? Allow() : null);
+                ability == "publish" && resource is not null && actor.Name == resource.Owner
+                    || ability == "archiveAll" && resource is null && actor.Name == "alice"
+                    ? Allow()
+                    : null);
     }
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated via ActivatorUtilities.")]
@@ -473,6 +484,7 @@ public sealed class ResourcePolicyTests
     private sealed class StructPolicyTracker
     {
         public int InstanceCalls { get; set; }
+        public int CustomCalls { get; set; }
     }
 
     [UsePolicy(typeof(AttributedStructItemPolicy))]
@@ -494,6 +506,17 @@ public sealed class ResourcePolicyTests
         {
             tracker.InstanceCalls++;
             return ValueTask.FromResult<AuthorizationResponse?>(resource.Owner is null || actor.Name == resource.Owner ? Allow() : Deny());
+        }
+
+        protected override ValueTask<AuthorizationResponse?> AuthorizeCustomAsync(
+            AccessActor actor,
+            string ability,
+            AttributedStructItem resource,
+            CancellationToken cancellationToken = default)
+        {
+            tracker.CustomCalls++;
+            return ValueTask.FromResult<AuthorizationResponse?>(
+                ability == "publish" && (resource.Owner is null || actor.Name == resource.Owner) ? Allow() : null);
         }
     }
 }
