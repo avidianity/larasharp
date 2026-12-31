@@ -5,28 +5,28 @@
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.2, )",
-          "Larasharp.Support": "[0.5.2, )",
+          "Larasharp.Foundation": "[0.5.3, )",
+          "Larasharp.Support": "[0.5.3, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.console": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.2, )"
+          "Larasharp.Foundation": "[0.5.3, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.5.2, )",
-          "Larasharp.Support": "[0.5.2, )"
+          "Larasharp.Foundation": "[0.5.3, )",
+          "Larasharp.Support": "[0.5.3, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.5.2, )"
+          "Larasharp.Support": "[0.5.3, )"
         }
       },
       "larasharp.support": {
