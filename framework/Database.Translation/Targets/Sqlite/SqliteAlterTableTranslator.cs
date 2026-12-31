@@ -119,12 +119,13 @@ internal static class SqliteAlterTableTranslator
             return string.Empty;
 
         var preservedColumns = model!.Columns.Select(static c => c.Name).ToList();
+        var addedColumnDefaults = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var scope = context.PushScope();
         try
         {
             scope.AddTable(model.Name, model);
             foreach (var node in alter.Cmds)
-                SqliteRebuildCommands.Apply(model, node.AlterTableCmd, preservedColumns, context);
+                SqliteRebuildCommands.Apply(model, node.AlterTableCmd, preservedColumns, addedColumnDefaults, context);
             if (alter.Cmds.Count > 1 || alter.Cmds[0].AlterTableCmd.Subtype == AlterTableType.AtAddColumn)
                 SqliteDefaultNaming.MarkDuplicateKeys(model);
         }
@@ -137,6 +138,6 @@ internal static class SqliteAlterTableTranslator
             return string.Empty;
 
         context.RequiresWithoutForeignKeys = true;
-        return SqliteTableRebuildRenderer.Render(model, preservedColumns, context);
+        return SqliteTableRebuildRenderer.Render(model, preservedColumns, addedColumnDefaults, context);
     }
 }

@@ -111,6 +111,54 @@ public sealed class SqliteAddColumnExecutionTests
         Assert.Equal(1.5d, Convert.ToDouble(cmd.ExecuteScalar(), CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public void AddColumnNotNullWithDefaultThenDropDefaultBackfillsExistingRowsAndRejectsFutureNullsOnRealSqlite()
+    {
+        using var conn = ApplyUsersAlter("alter table users add column role text not null default 'member', alter column role drop default;");
+
+        Assert.Equal("member", QueryScalar(conn, "SELECT role FROM users WHERE id = 1;"));
+        var ex = Assert.Throws<SqliteException>(() => ExecuteSql(conn, "INSERT INTO users (id) VALUES (2);"));
+        Assert.Contains("NOT NULL constraint failed", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("alter table users add column role text, alter column role set default 'member';", null, "member")]
+    [InlineData("alter table users add column role text default 'a', alter column role set default 'b';", "a", "b")]
+    public void AddColumnThenSetDefaultBackfillsAddTimeDefaultAndUsesNewDefaultForFutureRowsOnRealSqlite(
+        string alterSql,
+        string? expectedExisting,
+        string expectedInserted)
+    {
+        using var conn = ApplyUsersAlter(alterSql);
+        ExecuteSql(conn, "INSERT INTO users (id) VALUES (2);");
+
+        var existing = QueryScalar(conn, "SELECT role FROM users WHERE id = 1;");
+        if (expectedExisting is null)
+            Assert.Equal(DBNull.Value, existing);
+        else
+            Assert.Equal(expectedExisting, existing);
+
+        Assert.Equal(expectedInserted, QueryScalar(conn, "SELECT role FROM users WHERE id = 2;"));
+    }
+
+    private static SqliteConnection ApplyUsersAlter(string alterSql)
+    {
+        var outputs = TranslateAll("create table users (id int primary key);", alterSql);
+        var conn = OpenMemorySqlite();
+        ExecuteSql(conn, outputs[0].RenderedBody!);
+        ExecuteSql(conn, "INSERT INTO users (id) VALUES (1);");
+        ExecuteSql(conn, outputs[1].RenderedBody!);
+        return conn;
+    }
+
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Executes constant test queries against an in-memory SQLite database.")]
+    private static object? QueryScalar(SqliteConnection conn, string sql)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        return cmd.ExecuteScalar();
+    }
+
     private static SqliteConnection OpenMemorySqlite()
     {
         var conn = new SqliteConnection("Data Source=:memory:");

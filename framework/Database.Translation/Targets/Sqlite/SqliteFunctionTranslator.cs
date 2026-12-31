@@ -198,6 +198,8 @@ internal static class SqliteFunctionTranslator
 
     private static TranslatedExpr TranslateMod(FuncCall call, SqliteTranslationContext context)
     {
+        if (call.Args.Count != 2)
+            return FailUnsupportedFunction("mod", context);
         var a = SqliteExpressionTranslator.Translate(call.Args[0], context);
         var b = SqliteExpressionTranslator.Translate(call.Args[1], context);
         if (!SqliteTypeRules.IsInteger(a.Type) || !SqliteTypeRules.IsInteger(b.Type))
@@ -208,6 +210,8 @@ internal static class SqliteFunctionTranslator
 
     private static TranslatedExpr TranslateLeft(FuncCall call, SqliteTranslationContext context)
     {
+        if (call.Args.Count != 2)
+            return FailUnsupportedFunction("left", context);
         var str = SqliteExpressionTranslator.Translate(call.Args[0], context);
         SqliteFunctionValidator.EnsureTextArg("left", str, context);
         var count = SqliteExpressionTranslator.Translate(call.Args[1], context);
@@ -267,6 +271,8 @@ internal static class SqliteFunctionTranslator
             return context.FailExpr("concat_ws()", "concat_ws() requires at least a separator argument.", "Pass a separator and values to concat_ws().");
         var sep = SqliteExpressionTranslator.Translate(call.Args[0], context);
         SqliteFunctionValidator.EnsureTextArg("concat_ws", sep, context);
+        if (call.Args.Count == 1)
+            return new TranslatedExpr($"concat_ws({sep.Sql}, NULL)", SqlValueType.Text);
         var rendered = new List<SqlFragment>(call.Args.Count) { sep.Sql };
         for (var i = 1; i < call.Args.Count; i++)
         {

@@ -6,7 +6,11 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Renders the statements that create a table again, copy its rows and restore its indexes.</summary>
 internal static class SqliteTableRebuildRenderer
 {
-    internal static string Render(SqliteTableModel table, IReadOnlyList<string> preservedColumns, SqliteTranslationContext context)
+    internal static string Render(
+        SqliteTableModel table,
+        IReadOnlyList<string> preservedColumns,
+        IReadOnlyDictionary<string, string?> addedColumnDefaults,
+        SqliteTranslationContext context)
     {
         var tempName = $"__larasharp_rebuild_{table.Name}";
         var quotedTemp = SqliteQuoting.QuoteIdentifier(tempName);
@@ -16,11 +20,7 @@ internal static class SqliteTableRebuildRenderer
         builder.Append(table.RenderCreate(context, tempName, ifNotExists: false));
         builder.Append(";\n");
 
-        if (preservedColumns.Count > 0)
-        {
-            var cols = string.Join(", ", preservedColumns.Select(SqliteQuoting.QuoteIdentifier));
-            builder.Append(CultureInfo.InvariantCulture, $"INSERT INTO {quotedTemp} ({cols}) SELECT {cols} FROM {quotedTable};\n");
-        }
+        AppendBackfillInsert(builder, table, preservedColumns, addedColumnDefaults, quotedTemp, quotedTable);
 
         if (table.Columns.Any(static c => c.IsAutoIncrement))
         {
@@ -42,5 +42,40 @@ internal static class SqliteTableRebuildRenderer
         }
 
         return builder.ToString();
+    }
+
+    private static void AppendBackfillInsert(
+        StringBuilder builder,
+        SqliteTableModel table,
+        IReadOnlyList<string> preservedColumns,
+        IReadOnlyDictionary<string, string?> addedColumnDefaults,
+        string quotedTemp,
+        string quotedTable)
+    {
+        var insertColumns = new List<string>(preservedColumns.Count);
+        var selectExpressions = new List<string>(preservedColumns.Count);
+        foreach (var name in preservedColumns)
+        {
+            var quoted = SqliteQuoting.QuoteIdentifier(name);
+            insertColumns.Add(quoted);
+            selectExpressions.Add(quoted);
+        }
+
+        foreach (var col in table.Columns)
+        {
+            if (col.GeneratedExprAst is null
+                && addedColumnDefaults.TryGetValue(col.Name, out var addDefault)
+                && !string.Equals(addDefault, col.DefaultExpression, StringComparison.Ordinal))
+            {
+                insertColumns.Add(SqliteQuoting.QuoteIdentifier(col.Name));
+                selectExpressions.Add(addDefault ?? "NULL");
+            }
+        }
+
+        if (insertColumns.Count > 0)
+        {
+            builder.Append(CultureInfo.InvariantCulture,
+                $"INSERT INTO {quotedTemp} ({string.Join(", ", insertColumns)}) SELECT {string.Join(", ", selectExpressions)} FROM {quotedTable};\n");
+        }
     }
 }

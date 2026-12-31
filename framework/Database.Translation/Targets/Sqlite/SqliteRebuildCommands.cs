@@ -6,42 +6,47 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Applies each <c>ALTER TABLE</c> command to the model of a table that SQLite must rebuild.</summary>
 internal static class SqliteRebuildCommands
 {
-    private static readonly FrozenDictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>> Handlers =
-        new Dictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>>
+    private static readonly FrozenDictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, Dictionary<string, string?>, SqliteTranslationContext>> Handlers =
+        new Dictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, Dictionary<string, string?>, SqliteTranslationContext>>
         {
-            [AlterTableType.AtAddColumn] = static (m, cmd, _, ctx) =>
+            [AlterTableType.AtAddColumn] = static (m, cmd, _, addedDefaults, ctx) =>
             {
                 if (cmd.Def?.ColumnDef is { } colDef)
-                    m.Columns.Add(SqliteAlterTableTranslator.TranslateAddedColumnInScope(colDef, m.Name, m, ctx));
+                {
+                    var col = SqliteAlterTableTranslator.TranslateAddedColumnInScope(colDef, m.Name, m, ctx);
+                    m.Columns.Add(col);
+                    addedDefaults[col.Name] = col.DefaultExpression;
+                }
             },
             [AlterTableType.AtDropColumn] = ApplyDropColumn,
-            [AlterTableType.AtColumnDefault] = static (m, cmd, _, ctx) => ApplyColumnDefault(m, cmd, ctx),
-            [AlterTableType.AtSetNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: true, ctx),
-            [AlterTableType.AtDropNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: false, ctx),
-            [AlterTableType.AtAlterColumnType] = static (m, cmd, _, ctx) =>
+            [AlterTableType.AtColumnDefault] = static (m, cmd, _, _, ctx) => ApplyColumnDefault(m, cmd, ctx),
+            [AlterTableType.AtSetNotNull] = static (m, cmd, _, _, ctx) => SetNullability(m, cmd.Name, isNotNull: true, ctx),
+            [AlterTableType.AtDropNotNull] = static (m, cmd, _, _, ctx) => SetNullability(m, cmd.Name, isNotNull: false, ctx),
+            [AlterTableType.AtAlterColumnType] = static (m, cmd, _, _, ctx) =>
             {
                 if (cmd.Def?.ColumnDef is { } typeDef)
                     ApplyAlterColumnType(m, cmd.Name, typeDef, ctx);
             },
-            [AlterTableType.AtAddConstraint] = static (m, cmd, _, ctx) =>
+            [AlterTableType.AtAddConstraint] = static (m, cmd, _, _, ctx) =>
             {
                 if (cmd.Def?.Constraint is { } constraint)
                     m.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, m, ctx));
             },
-            [AlterTableType.AtDropConstraint] = static (m, cmd, _, ctx) => ApplyDropConstraint(m, cmd, ctx),
+            [AlterTableType.AtDropConstraint] = static (m, cmd, _, _, ctx) => ApplyDropConstraint(m, cmd, ctx),
         }.ToFrozenDictionary();
 
     internal static void Apply(
         SqliteTableModel model,
         AlterTableCmd cmd,
         List<string> preservedColumns,
+        Dictionary<string, string?> addedColumnDefaults,
         SqliteTranslationContext context)
     {
         if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model, context))
             return;
         if (Handlers.TryGetValue(cmd.Subtype, out var handler))
         {
-            handler(model, cmd, preservedColumns, context);
+            handler(model, cmd, preservedColumns, addedColumnDefaults, context);
             return;
         }
         context.Fail($"ALTER TABLE ({cmd.Subtype})",
@@ -53,6 +58,7 @@ internal static class SqliteRebuildCommands
         SqliteTableModel model,
         AlterTableCmd cmd,
         List<string> preservedColumns,
+        Dictionary<string, string?> addedColumnDefaults,
         SqliteTranslationContext context)
     {
         if (context.Catalog.IsColumnReferencedByForeignKey(model.Name, cmd.Name, out var childTable))
@@ -66,6 +72,7 @@ internal static class SqliteRebuildCommands
             return;
         model.Columns.Remove(dropped);
         preservedColumns.RemoveAll(c => string.Equals(c, cmd.Name, StringComparison.OrdinalIgnoreCase));
+        addedColumnDefaults.Remove(cmd.Name);
         model.TableConstraints.RemoveAll(c => SqliteAstRewriter.ConstraintReferencesColumn(c.Ast, cmd.Name));
         context.Catalog.Indexes.RemoveReferencing(model.Name, cmd.Name);
         model.RebuildReferencedTables();

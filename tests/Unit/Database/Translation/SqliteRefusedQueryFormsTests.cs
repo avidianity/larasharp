@@ -84,6 +84,18 @@ public sealed class SqliteRefusedQueryFormsTests
         }
     }
 
+    [Theory]
+    [InlineData("select mod(qty) from items;", "function 'mod'")]
+    [InlineData("select mod(1, 2, 3) from items;", "function 'mod'")]
+    [InlineData("select left(label) from items;", "function 'left'")]
+    [InlineData("select left(label, 1, 2) from items;", "function 'left'")]
+    public void RefusesModAndLeftWithWrongArity(string sql, string expectedConstruct)
+    {
+        var output = Translate(sql);
+        Assert.False(output.Succeeded, $"Expected refusal for: {sql}\nGot: {output.RenderedBody}");
+        Assert.Contains(output.Diagnostics, d => d.Format().Contains(expectedConstruct, StringComparison.Ordinal));
+    }
+
     private static SqlTargetOutput Translate(string querySql)
     {
         var schema = SqliteTranslationTargetTests.Parse("20260101000001_items.sql", SqlFileKind.Migration, Schema);
