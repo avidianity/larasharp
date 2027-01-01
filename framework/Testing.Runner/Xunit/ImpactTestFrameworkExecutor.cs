@@ -10,6 +10,8 @@ namespace Larasharp.Framework.Testing.Runner.Xunit;
 
 internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembly) : XunitTestFrameworkExecutor(testAssembly)
 {
+    internal string? RepoRootOverride { get; set; }
+
     public override async ValueTask RunTestCases(
         IReadOnlyCollection<IXunitTestCase> testCases,
         IMessageSink executionMessageSink,
@@ -38,9 +40,10 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
             return;
         }
 
-        var repoRoot = ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
+        var repoRoot = RepoRootOverride ?? ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
         var (tiaPlan, tiaChangeSet) = BuildTiaPlan(repoRoot, testCases, options, context);
-        var (selected, shardPlan) = ApplyShardSelection(testCases, options, context);
+        var shardCandidates = ResolveShardCandidates(testCases, tiaPlan, options);
+        var (selected, shardPlan) = ApplyShardSelection(testCases, shardCandidates, options, context);
 
         if (options.TiaExplain)
         {
@@ -55,7 +58,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
 
     private void RunTiaReset(RunnerOptions options, ImpactSessionContext context)
     {
-        var repoRoot = ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
+        var repoRoot = RepoRootOverride ?? ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
         var store = new TiaStore(repoRoot, options.TiaCacheDir);
         store.Reset();
         context.AddSummary($"Larasharp TIA reset: cleared local index at {store.DirectoryPath}.");
@@ -94,17 +97,26 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         return (plan, changeSet);
     }
 
+    private static IReadOnlyCollection<IXunitTestCase> ResolveShardCandidates(
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        TiaSelectionPlan? tiaPlan,
+        RunnerOptions options) =>
+        tiaPlan is not null && !options.TiaVerify
+            ? tiaPlan.LiveTests
+            : allDiscovered;
+
     private (IReadOnlyCollection<IXunitTestCase> Selected, ShardPlan? Plan) ApplyShardSelection(
-        IReadOnlyCollection<IXunitTestCase> testCases,
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        IReadOnlyCollection<IXunitTestCase> candidates,
         RunnerOptions options,
         ImpactSessionContext context)
     {
         if (options.Shard is not { } shardSpec)
-            return (testCases, null);
+            return (allDiscovered, null);
 
-        var weightProvider = ResolveWeightProvider(testCases, options, context);
-        var shardPlan = ShardPlanner.BuildPlan(testCases, shardSpec, options.ShardGranularity, weightProvider);
-        var selected = ShardPlanner.FilterTestCases(testCases, shardPlan, options.ShardGranularity);
+        var weightProvider = ResolveWeightProvider(allDiscovered, candidates, options, context);
+        var shardPlan = ShardPlanner.BuildPlan(candidates, shardSpec, options.ShardGranularity, weightProvider);
+        var selected = ShardPlanner.FilterTestCases(candidates, shardPlan, options.ShardGranularity);
         foreach (var line in ShardPlanner.FormatPlanSummary(shardPlan, options.TiaExplain))
             context.AddSummary(line);
 
@@ -116,7 +128,8 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
     }
 
     private Func<ShardUnit, long>? ResolveWeightProvider(
-        IReadOnlyCollection<IXunitTestCase> testCases,
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        IReadOnlyCollection<IXunitTestCase> candidates,
         RunnerOptions options,
         ImpactSessionContext context)
     {
@@ -132,8 +145,9 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
 
         var projectKey = ProjectIdentityResolver.ResolveProjectKey(TestAssembly.Assembly);
         manifest!.Projects.TryGetValue(projectKey, out var projectManifest);
-        var counts = CountTestsByClass(testCases);
-        return TimingManifestLoader.CreateWeightProvider(projectManifest, counts, counts);
+        var selectedCounts = CountTestsByClass(candidates);
+        var discoveredCounts = CountTestsByClass(allDiscovered);
+        return TimingManifestLoader.CreateWeightProvider(projectManifest, selectedCounts, discoveredCounts);
     }
 
     private static Dictionary<string, int> CountTestsByClass(IReadOnlyCollection<IXunitTestCase> testCases)
@@ -165,7 +179,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         var timingSink = recorder ?? executionMessageSink;
         var verifySink = CreateVerifySink(options, tiaPlan, timingSink);
         var activeUpstreamSink = verifySink ?? timingSink;
-        var replayedOutcomes = options.TiaVerify ? null : tiaPlan?.ReplayedOutcomes;
+        var replayedOutcomes = options.TiaVerify || shardPlan is not null ? null : tiaPlan?.ReplayedOutcomes;
 
         using var tiaRuntime = ShouldRecordTia(repoRoot) ? TiaRuntime.BeginSession(repoRoot, AppContext.BaseDirectory) : null;
         var tiaSink = CreateTiaSink(tiaRuntime, activeUpstreamSink, selected, replayedOutcomes);
@@ -187,7 +201,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         IReadOnlyCollection<IXunitTestCase> allDiscovered,
         IReadOnlyCollection<IXunitTestCase> selected) =>
         options.TimingsOut is not null
-            ? new ExecutionRecorderSink(executionMessageSink, allDiscovered, selected)
+            ? new ExecutionRecorderSink(executionMessageSink, allDiscovered, selected, forcePartial: options.HasUserFilter)
             : null;
 
     private static TiaVerifySink? CreateVerifySink(
@@ -272,6 +286,11 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         if (record.Tests.Count > 0)
             TiaHitMapArtifact.WriteAtomic(store.DirectoryPath, record);
 
+        // Under sharded --affected, preserve the shared tia.db baseline so sibling shards compute identical plans;
+        // pending run-*.bin hit-map artifacts remain on disk and are ingested on the next unsharded run.
+        if (options.Affected && options.Shard is not null)
+            return;
+
         var config = ProjectIdentityResolver.ResolveConfiguration(TestAssembly.Assembly);
         var envFp = TiaEnvironmentFingerprint.Compute(config);
         var changeSet = TiaChangeDetector.Detect(repoRoot, store.LoadSnapshot(), envFp, options.TiaBase);
@@ -300,7 +319,8 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
     {
         var projectKey = ProjectIdentityResolver.ResolveProjectKey(TestAssembly.Assembly);
         var outputPath = TimingPathResolver.ResolveOutputPath(options.TimingsOut!, projectKey, options.Shard);
-        var observation = recorder.BuildObservation(projectKey, options.Shard, completeSelection: !options.Affected);
+        var completeSelection = !options.Affected && !options.HasUserFilter;
+        var observation = recorder.BuildObservation(projectKey, options.Shard, completeSelection);
         ExecutionRecorderSink.WriteAtomic(outputPath, observation);
         context.AddArtifact(outputPath);
     }

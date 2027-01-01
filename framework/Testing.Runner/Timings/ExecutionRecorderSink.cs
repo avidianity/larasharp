@@ -20,10 +20,11 @@ internal sealed class ExecutionRecorderSink : IMessageSink
     internal ExecutionRecorderSink(
         IMessageSink inner,
         IReadOnlyCollection<IXunitTestCase> allDiscovered,
-        IReadOnlyCollection<IXunitTestCase> selected)
+        IReadOnlyCollection<IXunitTestCase> selected,
+        bool forcePartial = false)
     {
         this.inner = inner;
-        plannedClasses = BuildClassPlans(allDiscovered, selected);
+        plannedClasses = BuildClassPlans(allDiscovered, selected, forcePartial);
     }
 
     public bool OnMessage(IMessageSinkMessage message)
@@ -162,7 +163,8 @@ internal sealed class ExecutionRecorderSink : IMessageSink
 
     private static Dictionary<string, ClassPlanInfo> BuildClassPlans(
         IReadOnlyCollection<IXunitTestCase> allDiscovered,
-        IReadOnlyCollection<IXunitTestCase> selected)
+        IReadOnlyCollection<IXunitTestCase> selected,
+        bool forcePartial)
     {
         var discoveredCounts = new Dictionary<string, (int Count, string? ExplicitCollection)>(StringComparer.Ordinal);
         foreach (var testCase in allDiscovered)
@@ -193,7 +195,7 @@ internal sealed class ExecutionRecorderSink : IMessageSink
             plans[className] = new ClassPlanInfo(
                 discoveredCount,
                 explicitCollection,
-                Partial: selectedCount > 0 && selectedCount < discoveredCount);
+                Partial: forcePartial || (selectedCount > 0 && selectedCount < discoveredCount));
         }
 
         return plans;
