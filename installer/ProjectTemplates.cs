@@ -55,6 +55,7 @@ internal static class ProjectTemplates
           <ItemGroup>
             {string.Join("\n    ", Packages(options).Select(package => $"<PackageVersion Include=\"{package}\" Version=\"{escaped}\" />"))}
             <PackageVersion Include="Larasharp.Testing" Version="{escaped}" />
+            <PackageVersion Include="Larasharp.Testing.Runner" Version="{escaped}" />
             <PackageVersion Include="xunit.v3" Version="4.0.4" />
           </ItemGroup>
         </Project>
@@ -98,6 +99,7 @@ internal static class ProjectTemplates
             <FrameworkReference Include="Microsoft.AspNetCore.App" />
             <PackageReference Include="xunit.v3" />
             <PackageReference Include="Larasharp.Testing" />
+            <PackageReference Include="Larasharp.Testing.Runner" />
             <ProjectReference Include="../app/{name}.App.csproj" />
             <Using Include="Microsoft.AspNetCore.Builder" />
             <Using Include="Microsoft.AspNetCore.Http" />
@@ -247,6 +249,7 @@ internal static class ProjectTemplates
         bin/
         obj/
         .env
+        .larasharp/
         database/*.sqlite
         database/*.sqlite-wal
         database/*.sqlite-shm
@@ -298,6 +301,8 @@ internal static class ProjectTemplates
         dotnet run --project app -- serve
         dotnet run --project app -- make:controller Billing ReadInvoice
         dotnet run --project tests
+        dotnet run --project tests -- --affected
+        dotnet test -- --affected
         ```
         """;
 }

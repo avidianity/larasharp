@@ -122,7 +122,7 @@ def exercise(app, environment, migrate=True):
     env = environment | {"JWT_SECRET": secrets.token_hex(32)}
     for command in (["migrate"] if migrate else []) + ["about", "config:show"]:
         run(["dotnet", "run", "--no-build", "--project", "app", "--", command], cwd=app, env=env)
-    run(["dotnet", "run", "--no-build", "--project", "tests", "--", "-class", "DemoApp.Tests.Feature.DriverTests"],
+    run(["dotnet", "run", "--no-build", "--project", "tests", "--", "--filter-class", "DemoApp.Tests.Feature.DriverTests"],
         cwd=app, env=env)
 
     verify_failures(app, env)

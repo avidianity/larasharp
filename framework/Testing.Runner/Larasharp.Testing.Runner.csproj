@@ -5,6 +5,7 @@
     <RootNamespace>Larasharp.Framework.Testing.Runner</RootNamespace>
     <Description>Pure-.NET Test Impact Analysis (TIA) and time-balanced sharding runner extension for xUnit v3 and Microsoft.Testing.Platform in Larasharp.</Description>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackLarasharpTiaTaskFiles</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
@@ -29,7 +30,13 @@
 
   <Target Name="_PackLarasharpTiaTaskFiles" DependsOnTargets="Build">
     <ItemGroup>
-      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)*.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)Larasharp.Testing.Runner.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)Larasharp.Support.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)Mono.Cecil*.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)Microsoft.Testing.Platform.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)xunit.v3.core.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)xunit.v3.common.dll" />
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)Microsoft.Bcl.AsyncInterfaces.dll" />
       <TfmSpecificPackageFile Include="@(_LarasharpTiaTaskPackFiles)" PackagePath="tasks/$(TargetFramework)/" />
     </ItemGroup>
   </Target>

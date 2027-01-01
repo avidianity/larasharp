@@ -230,7 +230,7 @@ def verify_first_cells_guide(app_dir, version, env):
         require_last_migrations(app_dir, settings, first, second)
         run_steps(app_dir, version, settings, [
             "dotnet run --project app -- tenant:migrate",
-            "dotnet run --project tests -- -class Shop.Tests.Feature.CellsGuideTests",
+            "dotnet run --project tests -- --filter-class Shop.Tests.Feature.CellsGuideTests",
         ])
     print("The code of docs/cells-guide.md builds and runs in a new application.")
 

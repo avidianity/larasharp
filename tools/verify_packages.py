@@ -179,6 +179,7 @@ def run_installer_e2e(feed, version, scratch):
 
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "contract:check"], cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "tests", "--no-build"], cwd=app_dir, env=env)
+    verify_testing_runner(app_dir, env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:controller", "Billing", "ReadInvoice"],
         cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:migration", "create_products"],
@@ -220,6 +221,44 @@ def run_installer_e2e(feed, version, scratch):
     verify_translated_application(app_dir, version, env)
     verify_publish_without_translator(app_dir, env)
     print("Installer end-to-end smoke test passed (DemoApp build, about, contract:check, make:controller, sql-translate, tests).")
+
+
+def verify_testing_runner(app_dir, env):
+    require(not list(app_dir.rglob("*.py")), "Scaffolded application unexpectedly shipped Python files.")
+    require(".larasharp/" in (app_dir / ".gitignore").read_text(encoding="utf-8"), "Missing .larasharp/ in .gitignore.")
+    require("Microsoft.Testing.Platform" in (app_dir / "global.json").read_text(encoding="utf-8"), "Missing MTP runner in global.json.")
+    require("--affected" in (app_dir / "README.md").read_text(encoding="utf-8"), "Missing --affected in starter README.md.")
+    require((app_dir / ".larasharp/tia/tia.db").is_file(), "Cold test run did not populate .larasharp/tia/tia.db.")
+
+    local_env = {
+        key: value for key, value in env.items()
+        if key not in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL")
+    }
+    affected = subprocess.check_output(
+        ["dotnet", "run", "--project", "tests", "--no-build", "--", "--affected"],
+        cwd=app_dir, env=local_env, text=True, timeout=120,
+    )
+    require("Larasharp TIA: executed 0, replayed 4 passed, total 4" in affected, f"Expected cached TIA replay, got:\n{affected}")
+
+    unit_test = app_dir / "tests/Unit/ExampleUnitTests.cs"
+    original_unit = unit_test.read_text(encoding="utf-8")
+    try:
+        unit_test.write_text(original_unit + "// trigger single-file TIA edit\n", encoding="utf-8")
+        run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
+        shard_one = subprocess.check_output(
+            ["dotnet", "test", "--no-build", "--output", "Detailed", "--", "--affected", "--shard", "1/2", "--tia-allow-ci"],
+            cwd=app_dir, env=env, text=True, timeout=120,
+        )
+        require("Larasharp TIA: executed 1, replayed 3 passed, total 4" in shard_one, f"Expected 1 affected test, got:\n{shard_one}")
+        require("Larasharp shard 1/2: 1/1 unit(s), 1 class(es), 1 test case(s)" in shard_one, f"Expected shard 1/2 assignment, got:\n{shard_one}")
+
+        shard_two = subprocess.check_output(
+            ["dotnet", "test", "--no-build", "--output", "Detailed", "--", "--affected", "--shard", "2/2", "--tia-allow-ci", "--ignore-exit-code", "8"],
+            cwd=app_dir, env=env, text=True, timeout=120,
+        )
+        require("Larasharp shard 2/2: 0/1 unit(s), 0 class(es), 0 test case(s)" in shard_two, f"Expected empty shard 2/2, got:\n{shard_two}")
+    finally:
+        unit_test.write_text(original_unit, encoding="utf-8")
 
 
 def verify_publish_without_translator(app_dir, env):

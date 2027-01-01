@@ -52,8 +52,12 @@ public sealed class InstallerPackageTests
         var app = XDocument.Load(Path.Combine(root, "app", "Shop.App.csproj"));
         Assert.Equal("Shop.Host", Assert.Single(app.Descendants("AssemblyName")).Value);
         var versions = XDocument.Load(Path.Combine(root, "Directory.Packages.props"));
+        var tests = XDocument.Load(Path.Combine(root, "tests", "Shop.Tests.csproj"));
         Assert.Equal(expected, Packages(app, "PackageReference"));
-        Assert.Equal(expected.Concat(["Larasharp.Testing", "xunit.v3"]), Packages(versions, "PackageVersion"));
+        Assert.Equal(expected.Concat(["Larasharp.Testing", "Larasharp.Testing.Runner", "xunit.v3"]), Packages(versions, "PackageVersion"));
+        Assert.Equal(["xunit.v3", "Larasharp.Testing", "Larasharp.Testing.Runner"], Packages(tests, "PackageReference"));
+        Assert.Contains(".larasharp/", await File.ReadAllTextAsync(Path.Combine(root, ".gitignore"), TestContext.Current.CancellationToken).ConfigureAwait(false), StringComparison.Ordinal);
+        Assert.Contains("Microsoft.Testing.Platform", await File.ReadAllTextAsync(Path.Combine(root, "global.json"), TestContext.Current.CancellationToken).ConfigureAwait(false), StringComparison.Ordinal);
         foreach (var file in new[] { ".env", ".env.example" })
         {
             var env = await File.ReadAllTextAsync(Path.Combine(root, file), TestContext.Current.CancellationToken).ConfigureAwait(false);

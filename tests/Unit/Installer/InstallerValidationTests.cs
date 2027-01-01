@@ -172,7 +172,10 @@ public sealed class InstallerValidationTests
 
         var readme = ProjectTemplates.Readme("Cedar");
         Assert.Contains("dotnet run --project tests", readme, StringComparison.Ordinal);
-        Assert.DoesNotContain("dotnet test", readme, StringComparison.Ordinal);
+        Assert.Contains("dotnet run --project tests -- --affected", readme, StringComparison.Ordinal);
+        Assert.Contains("dotnet test -- --affected", readme, StringComparison.Ordinal);
+
+        Assert.Contains(".larasharp/", ProjectTemplates.GitIgnore(), StringComparison.Ordinal);
 
         var testApi = ProjectTemplates.TestApiHelper("Cedar");
         Assert.Contains("ArgumentNullException.ThrowIfNull(client);", testApi, StringComparison.Ordinal);

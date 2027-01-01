@@ -206,3 +206,191 @@ app.Context
     .AssertHasHidden("api_secret", "top-secret")
     .AssertMissingHidden("unused");
 ```
+
+## Test runner, impact analysis, and sharding
+
+`Larasharp.Testing.Runner` adds pure-.NET Test Impact Analysis (TIA) and deterministic time-balanced sharding to xUnit v3 on Microsoft.Testing.Platform with zero Python dependencies.
+Applications created with `larasharp new` include it automatically in `Directory.Packages.props`, the test `.csproj`, `.gitignore` (`.larasharp/`), and an MTP-enabled `global.json`.
+
+### Opting in for existing applications
+
+Existing applications need only one package reference in the test project and the Microsoft.Testing.Platform runner setting in `global.json`, with zero C# boilerplate.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Larasharp.Testing.Runner" />
+</ItemGroup>
+```
+
+```json
+{
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
+  }
+}
+```
+
+The package's `buildTransitive` props and targets automatically enable Microsoft.Testing.Platform, register the xUnit v3 `ImpactTestFramework`, and weave incremental method-entry hit-map probes into `Debug` test outputs.
+Production `Release` and Native AOT builds are never woven.
+
+### Local affected test execution
+
+A normal test run (`dotnet run --project tests` or `dotnet test`) passively records a per-test dependency graph in `.larasharp/tia/tia.db`.
+The dependency graph tracks executed C# source files, static constructors and `[ModuleInitializer]` closures, loopback Kestrel HTTP requests across controllers and middleware, named SQL queries, localization files, disk-asset reads, and a Roslyn static safety net for `const`, `enum`, `[Attribute]`, `partial`, `struct`, and `record` edits.
+
+```bash
+# Run the full suite and populate the local TIA index
+dotnet run --project tests
+
+# Run only tests affected by local changes and replay unchanged cached passes
+dotnet run --project tests -- --affected
+dotnet test -- --affected
+
+# Diff against a specific Git ref instead of the last indexed commit
+dotnet test -- --affected --tia-base origin/main
+
+# Preview which tests would run or replay without executing them
+dotnet test -- --affected --tia-explain
+
+# Execute all selected tests live without replaying cached passes
+dotnet test -- --affected --no-cache
+
+# Reset the local TIA index and dependency graph
+dotnet test -- --tia-reset
+```
+
+Previously failing tests always re-run until they pass.
+Editing project files, lockfiles, configuration, migrations, seeders, source generators, or adding new controllers, middleware, service providers, hosted services, or route registrations triggers a safe full run.
+Apply `[TiaAlwaysRun]` from `Larasharp.Framework.Testing.Runner` to any test method or class that must execute on every `--affected` run regardless of detected file changes.
+
+```csharp
+using Larasharp.Framework.Testing.Runner;
+using Xunit;
+
+public sealed class SmokeTests
+{
+    [Fact]
+    [TiaAlwaysRun]
+    public void CriticalBootCheckAlwaysRuns() => Assert.True(true);
+}
+```
+
+### Auditing TIA accuracy with `--tia-verify`
+
+Run `--tia-verify` to execute the entire test suite live with zero cached replay and compare the failures against TIA's predicted affected set.
+If any test that TIA would have skipped fails, the command prints the missed test and changed file list and exits non-zero.
+
+```bash
+dotnet test -- --tia-verify
+```
+
+### Time-balanced sharding and timing manifests
+
+Use `--shard k/n` to split a test suite deterministically across `N` workers using Longest Processing Time (LPT) bin packing with zero coordinator server.
+By default (`--shard-granularity collection`), explicit `[Collection]` groups stay together on one shard while unannotated classes partition individually.
+Pass `--shard-granularity class` to split mutex-only collections per class.
+
+```bash
+# Cold-start deterministic sharding (1-based index/count)
+dotnet test --no-build -- --shard 1/4 --timings-out artifacts/timings-1.json
+
+# Warm-start LPT sharding using a merged timing manifest
+dotnet test --no-build -- --shard 1/4 \
+  --timings-in .larasharp/test-timings.json \
+  --timings-out artifacts/timings-1.json
+
+# Merge per-shard observations with winsorized EMA (no tests run)
+dotnet run --no-build --project tests -- --merge-timings \
+  artifacts/timings-*.json --into .larasharp/test-timings.json
+```
+
+`--merge-timings` uses winsorized exponential moving averages (`--ema-alpha`, default `0.3`), ignores failed or partial-class observations so they never deflate full-class durations, and prunes deleted classes only when given a complete unpartial shard set.
+
+### Composing `--affected` with `--shard k/n`
+
+Combining `--affected` and `--shard k/n` filters to impacted tests first, scales partial-class LPT weights proportionally to selected test counts, and partitions only the impacted tests across shards.
+Empty shards write valid empty `--timings-out` fragments and exit `0` automatically under `dotnet run --project tests`.
+When invoking via `dotnet test` in .NET 11, pass `--ignore-exit-code 8` so the outer `dotnet test` host also exits `0` when an affected shard has zero tests.
+When a `CI` environment variable is present, `--affected` requires `--tia-allow-ci` so CI workflows opt into selective PR runs explicitly.
+
+### GitHub Actions workflow (zero Python)
+
+```yaml
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Restore TIA index and timing manifest
+        uses: actions/cache@v4
+        with:
+          path: .larasharp
+          key: larasharp-test-meta-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            larasharp-test-meta-main-
+      - name: Build tests
+        run: dotnet build tests -c Debug
+      - name: Run shard ${{ matrix.shard }}/4 (PR affected)
+        if: github.event_name == 'pull_request'
+        run: |
+          dotnet test --project tests --no-build -c Debug -- \
+            --affected --tia-allow-ci --tia-base origin/${{ github.base_ref }} \
+            --shard ${{ matrix.shard }}/4 --ignore-exit-code 8 \
+            --timings-in .larasharp/test-timings.json \
+            --timings-out artifacts/timings-${{ matrix.shard }}.json
+      - name: Run shard ${{ matrix.shard }}/4 (main full)
+        if: github.event_name != 'pull_request'
+        run: |
+          dotnet test --project tests --no-build -c Debug -- \
+            --shard ${{ matrix.shard }}/4 --no-cache --ignore-exit-code 8 \
+            --timings-in .larasharp/test-timings.json \
+            --timings-out artifacts/timings-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timings-${{ matrix.shard }}
+          path: artifacts/timings-${{ matrix.shard }}.json
+
+  merge-timings:
+    if: github.event_name != 'pull_request' && success()
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: timings-*
+          path: artifacts
+          merge-multiple: true
+      - name: Build tests
+        run: dotnet build tests -c Debug
+      - name: Merge shard timings
+        run: |
+          dotnet run --no-build --project tests -- \
+            --merge-timings artifacts \
+            --into .larasharp/test-timings.json
+      - name: Save updated timing manifest
+        uses: actions/cache/save@v4
+        with:
+          path: .larasharp
+          key: larasharp-test-meta-main-${{ github.sha }}
+```

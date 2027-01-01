@@ -172,7 +172,7 @@ def _run_queries(app_dir, env, settings):
     env = {**env, **settings, RESULT_FILE: str(results)}
     for command in ("migrate", "migrate:rollback", "migrate"):
         run(["dotnet", "run", "--project", "app", "--no-build", "--", command], cwd=app_dir, env=env)
-    run(["dotnet", "run", "--project", "tests", "--no-build", "--", "-class", "DemoApp.Tests.Feature.SqlTranslationTests"],
+    run(["dotnet", "run", "--project", "tests", "--no-build", "--", "--filter-class", "DemoApp.Tests.Feature.SqlTranslationTests"],
         cwd=app_dir, env=env)
     lines = results.read_text(encoding="utf-8").splitlines()
     require(lines == EXPECTED, f"{settings['DB_CONNECTION']} returned {lines}, expected {EXPECTED}.")
