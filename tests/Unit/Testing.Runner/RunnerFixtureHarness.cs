@@ -75,7 +75,7 @@ internal static class RunnerFixtureHarness
             writeSources(projectDir);
 
             var build = await RunDotnetAsync(projectDir, "build", "-v", "q").ConfigureAwait(false);
-            Assert.Equal(0, build.ExitCode);
+            Assert.True(build.ExitCode == 0, build.Output);
             return new BuiltGitFixture(tempRoot, projectDir);
         }
         catch
@@ -94,7 +94,7 @@ internal static class RunnerFixtureHarness
         public void Dispose() => TryDeleteDirectory(RootDirectory);
     }
 
-    internal static void WriteProject(string directory, bool xunitAot = false)
+    internal static void WriteProject(string directory, bool xunitAot = false, string? extraProjectReference = null)
     {
         var repoRoot = FindRepoRoot();
         var runnerDir = Path.Combine(repoRoot, "framework", "Testing.Runner");
@@ -110,6 +110,9 @@ internal static class RunnerFixtureHarness
             """);
 
         var aotTag = xunitAot ? "    <XunitTestProjectAOT>true</XunitTestProjectAOT>\n" : string.Empty;
+        var extraRefTag = string.IsNullOrWhiteSpace(extraProjectReference)
+            ? string.Empty
+            : $"    <ProjectReference Include=\"{extraProjectReference}\" />\n";
         var xunitVersion = typeof(FactAttribute).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion?.Split('+')[0] ?? "4.0.4";
@@ -132,7 +135,7 @@ internal static class RunnerFixtureHarness
                   <ItemGroup>
                     <PackageReference Include="xunit.v3" Version="{xunitVersion}" />
                     <ProjectReference Include="{Path.Combine(runnerDir, "Larasharp.Testing.Runner.csproj")}" />
-                  </ItemGroup>
+                {extraRefTag}  </ItemGroup>
                   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
                   <Import Project="{Path.Combine(runnerDir, "buildTransitive", "Larasharp.Testing.Runner.targets")}" />
                 </Project>

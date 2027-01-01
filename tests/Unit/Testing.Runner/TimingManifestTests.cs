@@ -173,6 +173,17 @@ public sealed class TimingManifestTests
         // 2 shards: shard 1 gets 1000, shard 2 gets 550+300+200=1050 (well balanced, no warning).
         var balanced = ShardPlanner.Partition(units, new ShardSpec(1, 2));
         Assert.Null(TimingManifestLoader.CheckImbalanceWarning(balanced));
+        Assert.Null(TimingManifestLoader.CheckImbalanceWarning(ShardPlanner.Partition(units, new ShardSpec(1, 1))));
+        Assert.Null(TimingManifestLoader.CheckImbalanceWarning(ShardPlanner.Partition([], new ShardSpec(1, 2))));
+
+        // Partial-class scaling and null discoveredTestsPerClass fallback.
+        var partialWeight = TimingManifestLoader.CreateWeightProvider(
+            projectManifest,
+            new Dictionary<string, int>(StringComparer.Ordinal) { ["Tests.Slow"] = 1 },
+            discoveredTestsPerClass: null);
+        Assert.Equal(500, partialWeight(units[0]));
+        var noManifestWeight = TimingManifestLoader.CreateWeightProvider(null, selected, null);
+        Assert.Equal(200, noManifestWeight(units[0]));
 
         // 4 shards: 1000ms exceeds 2050/4 = 512ms -> imbalance warning emitted.
         var imbalanced = ShardPlanner.Partition(units, new ShardSpec(1, 4));
@@ -232,7 +243,14 @@ public sealed class TimingManifestTests
             var manifestPath = Path.Combine(tempDir, "manifest.json");
             var (_, count, _) = TimingManifestMerger.MergeFiles([obsDir], manifestPath, alpha: 0.3);
             Assert.Equal(1, count);
+            var (_, memCount, _) = TimingManifestMerger.MergeFiles([obsFile], destinationPath: null, alpha: 0.3);
+            Assert.Equal(1, memCount);
+            Assert.Contains("<memory>", TimingManifestMerger.FormatMergeSummary(1, null, 0, 0.3), StringComparison.Ordinal);
             Assert.Throws<FileNotFoundException>(() => TimingManifestMerger.MergeFiles([Path.Combine(tempDir, "nope.json")], manifestPath, 0.3));
+
+            var badSchemaObs = Path.Combine(tempDir, "bad-schema.json");
+            await File.WriteAllTextAsync(badSchemaObs, """{"schema":99,"project":"p","completeSelection":true,"classes":[],"collectionOverheads":[]}""", TestContext.Current.CancellationToken);
+            Assert.Throws<InvalidDataException>(() => TimingManifestMerger.MergeFiles([badSchemaObs], null, 0.3));
 
             var framework = new ImpactTestFramework();
             await using var scope = framework.ConfigureAwait(false);

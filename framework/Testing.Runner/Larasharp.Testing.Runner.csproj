@@ -4,6 +4,8 @@
     <AssemblyName>Larasharp.Testing.Runner</AssemblyName>
     <RootNamespace>Larasharp.Framework.Testing.Runner</RootNamespace>
     <Description>Pure-.NET Test Impact Analysis (TIA) and time-balanced sharding runner extension for xUnit v3 and Microsoft.Testing.Platform in Larasharp.</Description>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackLarasharpTiaTaskFiles</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Remove="Microsoft.AspNetCore.App" />
@@ -15,9 +17,18 @@
     <Using Remove="Microsoft.Extensions.DependencyInjection" />
     <Using Remove="Microsoft.Extensions.Hosting" />
     <Using Remove="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="Mono.Cecil" />
     <PackageReference Include="xunit.v3.extensibility.core" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
+
+  <Target Name="_PackLarasharpTiaTaskFiles" DependsOnTargets="Build">
+    <ItemGroup>
+      <_LarasharpTiaTaskPackFiles Include="$(TargetDir)*.dll" />
+      <TfmSpecificPackageFile Include="@(_LarasharpTiaTaskPackFiles)" PackagePath="tasks/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
 </Project>

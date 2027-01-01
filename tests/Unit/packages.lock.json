@@ -865,6 +865,7 @@
         "dependencies": {
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "Microsoft.Testing.Platform": "[2.5.3, )",
+          "Mono.Cecil": "[0.11.6, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
         }
       },
@@ -988,6 +989,12 @@
         "dependencies": {
           "ModelContextProtocol": "[2.5.0]"
         }
+      },
+      "Mono.Cecil": {
+        "type": "CentralTransitive",
+        "requested": "[0.11.6, )",
+        "resolved": "0.11.6",
+        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
       },
       "OpenTelemetry": {
         "type": "CentralTransitive",

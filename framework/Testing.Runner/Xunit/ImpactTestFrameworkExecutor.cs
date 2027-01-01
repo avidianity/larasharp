@@ -131,20 +131,73 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         var recorder = options.TimingsOut is not null
             ? new ExecutionRecorderSink(executionMessageSink, allDiscovered, selected)
             : null;
-        var activeSink = recorder ?? executionMessageSink;
+        var timingSink = recorder ?? executionMessageSink;
+        var repoRoot = ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
+        using var tiaRuntime = ShouldRecordTia(repoRoot) ? TiaRuntime.BeginSession(repoRoot, AppContext.BaseDirectory) : null;
+        var tiaSink = tiaRuntime is not null ? new TiaExecutionSink(timingSink, selected) : null;
 
         try
         {
-            if (selected.Count == 0 && shardPlan is not null)
-                await ImpactTestAssemblyRunner.RunEmptyAsync(TestAssembly, activeSink, executionOptions, cancellationToken).ConfigureAwait(false);
-            else
-                await ImpactTestAssemblyRunner.RunCasesAsync(TestAssembly, selected, activeSink, executionOptions, cancellationToken).ConfigureAwait(false);
+            await RunSelectedCasesAsync(selected, shardPlan, tiaSink ?? timingSink, executionOptions, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            if (recorder is not null && options.TimingsOut is not null)
-                FlushTimingObservation(recorder, options, context);
+            FlushSessionOutputs(repoRoot, tiaRuntime, tiaSink, recorder, allDiscovered, shardPlan, options, context);
         }
+    }
+
+    private ValueTask RunSelectedCasesAsync(
+        IReadOnlyCollection<IXunitTestCase> selected,
+        ShardPlan? shardPlan,
+        IMessageSink activeSink,
+        ITestFrameworkExecutionOptions executionOptions,
+        CancellationToken cancellationToken) =>
+        selected.Count == 0 && shardPlan is not null
+            ? ImpactTestAssemblyRunner.RunEmptyAsync(TestAssembly, activeSink, executionOptions, cancellationToken)
+            : ImpactTestAssemblyRunner.RunCasesAsync(TestAssembly, selected, activeSink, executionOptions, cancellationToken);
+
+    private void FlushSessionOutputs(
+        string repoRoot,
+        TiaRuntime? tiaRuntime,
+        TiaExecutionSink? tiaSink,
+        ExecutionRecorderSink? recorder,
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        ShardPlan? shardPlan,
+        RunnerOptions options,
+        ImpactSessionContext context)
+    {
+        if (tiaRuntime is not null && tiaSink is not null)
+            FlushTiaHitMap(repoRoot, tiaRuntime, tiaSink, allDiscovered, shardPlan is null && !options.Affected);
+
+        if (recorder is not null && options.TimingsOut is not null)
+            FlushTimingObservation(recorder, options, context);
+    }
+
+    private static bool ShouldRecordTia(string repoRoot) =>
+        Directory.Exists(AppContext.BaseDirectory)
+        && Directory.EnumerateFiles(AppContext.BaseDirectory, "*.tia.map").Any()
+        && Directory.Exists(repoRoot);
+
+    internal void FlushTiaHitMap(
+        string repoRoot,
+        TiaRuntime runtime,
+        TiaExecutionSink tiaSink,
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        bool isFullSuiteRun)
+    {
+        var store = new TiaStore(repoRoot);
+        var record = tiaSink.BuildRecord(runtime);
+        if (record.Tests.Count == 0)
+            return;
+
+        TiaHitMapArtifact.WriteAtomic(store.DirectoryPath, record);
+        var config = ProjectIdentityResolver.ResolveConfiguration(TestAssembly.Assembly);
+        var envFp = TiaEnvironmentFingerprint.Compute(config);
+        var changeSet = TiaChangeDetector.Detect(repoRoot, store.LoadSnapshot(), envFp);
+        var liveIds = isFullSuiteRun
+            ? new HashSet<string>(allDiscovered.Select(static tc => tc.UniqueID), StringComparer.Ordinal)
+            : null;
+        TiaHitMapArtifact.IngestPending(repoRoot, store, changeSet.GitHead, envFp, liveIds);
     }
 
     private void FlushTimingObservation(ExecutionRecorderSink recorder, RunnerOptions options, ImpactSessionContext context)

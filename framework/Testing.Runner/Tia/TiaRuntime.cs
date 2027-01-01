@@ -1,0 +1,248 @@
+using System.Collections.Concurrent;
+using Xunit;
+
+namespace Larasharp.Framework.Testing.Runner.Tia;
+
+internal sealed class TiaRuntime : IDisposable
+{
+    private static readonly AsyncLocal<TiaScope?> ExplicitScopeSlot = new();
+    private static volatile TiaRuntime? ActiveRuntime;
+
+    [ThreadStatic]
+    private static List<int>? CctorStack;
+
+    private readonly ConcurrentDictionary<string, TiaScope> testScopes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TiaScope> classFixtureScopes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TiaScope> collectionFixtureScopes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(int Declaring, int Target), byte> cctorEdges = new();
+    private readonly TiaScope globalUnattributed = new();
+    private readonly Lock fileTableSync = new();
+
+    internal TiaRuntime(string repoRoot, string? outputDirectory = null)
+    {
+        RepoRoot = TiaFileTable.CanonicalizePath(repoRoot);
+        OutputDirectory = string.IsNullOrWhiteSpace(outputDirectory) ? null : TiaFileTable.CanonicalizePath(outputDirectory);
+        FileTable = TiaFileTable.LoadForRepository(RepoRoot, OutputDirectory);
+    }
+
+    internal static bool IsActive => ActiveRuntime is not null;
+
+    internal static TiaRuntime? Current => ActiveRuntime;
+
+    internal string RepoRoot { get; }
+
+    internal string? OutputDirectory { get; }
+
+    internal TiaFileTable FileTable { get; }
+
+    internal static TiaRuntime BeginSession(string repoRoot, string? outputDirectory = null)
+    {
+        var runtime = new TiaRuntime(repoRoot, outputDirectory);
+        ActiveRuntime = runtime;
+        return runtime;
+    }
+
+    internal static IDisposable PushExplicitScope(TiaScope? scope)
+    {
+        var prior = ExplicitScopeSlot.Value;
+        ExplicitScopeSlot.Value = scope;
+        return new ScopeRestore(prior);
+    }
+
+    internal TiaScope GetOrCreateTestScope(string testUniqueId) =>
+        testScopes.GetOrAdd(testUniqueId, static _ => new TiaScope());
+
+    internal TiaScope GetOrCreateClassFixtureScope(string classUniqueId) =>
+        classFixtureScopes.GetOrAdd(classUniqueId, static _ => new TiaScope());
+
+    internal TiaScope GetOrCreateCollectionFixtureScope(string collectionUniqueId) =>
+        collectionFixtureScopes.GetOrAdd(collectionUniqueId, static _ => new TiaScope());
+
+    internal static void RecordHit(int fileId)
+    {
+        var runtime = ActiveRuntime;
+        if (runtime is null || fileId < 0)
+            return;
+
+        var scope = runtime.ResolveActiveScope();
+        scope.RecordHit(fileId);
+
+        var stack = CctorStack;
+        if (stack is { Count: > 0 })
+        {
+            for (var i = 0; i < stack.Count; i++)
+            {
+                var declaring = stack[i];
+                if (declaring != fileId)
+                    runtime.cctorEdges.TryAdd((declaring, fileId), 0);
+            }
+        }
+    }
+
+    internal static void EnterCctor(int declaringFileId)
+    {
+        if (declaringFileId < 0)
+            return;
+
+        RecordHit(declaringFileId);
+        CctorStack ??= new List<int>(4);
+        CctorStack.Add(declaringFileId);
+    }
+
+    internal static void LeaveCctor()
+    {
+        var stack = CctorStack;
+        if (stack is { Count: > 0 })
+            stack.RemoveAt(stack.Count - 1);
+    }
+
+    internal static void RecordFilePath(string path)
+    {
+        var runtime = ActiveRuntime;
+        if (runtime is null)
+            return;
+
+        var repoRelative = runtime.TryMapToRepoRelative(path);
+        if (repoRelative is null)
+            return;
+
+        int fileId;
+        lock (runtime.fileTableSync)
+            fileId = runtime.FileTable.GetOrAssign(repoRelative);
+
+        RecordHit(fileId);
+    }
+
+    internal string? TryMapToRepoRelative(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        var fullPath = TiaFileTable.CanonicalizePath(path);
+        if (OutputDirectory is not null)
+        {
+            var outWithSep = TiaFileTable.EnsureTrailingSeparator(OutputDirectory);
+            if (fullPath.StartsWith(outWithSep, StringComparison.OrdinalIgnoreCase))
+            {
+                var relFromOut = Path.GetRelativePath(OutputDirectory, fullPath);
+                return File.Exists(Path.Combine(RepoRoot, relFromOut))
+                    ? TiaFileTable.Normalize(relFromOut)
+                    : null;
+            }
+        }
+
+        var repoWithSep = TiaFileTable.EnsureTrailingSeparator(RepoRoot);
+        if (fullPath.StartsWith(repoWithSep, StringComparison.OrdinalIgnoreCase))
+            return TiaFileTable.Normalize(Path.GetRelativePath(RepoRoot, fullPath));
+
+        return null;
+    }
+
+    internal ulong[] SnapshotGlobalUnattributed() => globalUnattributed.Snapshot();
+
+    internal ulong[] SnapshotCombinedTestBits(string testUniqueId, string? classUniqueId, string? collectionUniqueId)
+    {
+        ulong[] combined = testScopes.TryGetValue(testUniqueId, out var testScope)
+            ? testScope.Snapshot()
+            : [];
+
+        if (!string.IsNullOrEmpty(classUniqueId) && classFixtureScopes.TryGetValue(classUniqueId, out var classScope))
+            combined = TiaBitset.Union(combined, classScope.Snapshot());
+
+        if (!string.IsNullOrEmpty(collectionUniqueId) && collectionFixtureScopes.TryGetValue(collectionUniqueId, out var collScope))
+            combined = TiaBitset.Union(combined, collScope.Snapshot());
+
+        return TiaBitset.Union(combined, globalUnattributed.Snapshot());
+    }
+
+    internal Dictionary<int, IReadOnlyList<int>> SnapshotCctorClosure()
+    {
+        var direct = new Dictionary<int, HashSet<int>>();
+        foreach (var (declaring, target) in cctorEdges.Keys)
+        {
+            if (!direct.TryGetValue(declaring, out var set))
+            {
+                set = [];
+                direct[declaring] = set;
+            }
+
+            set.Add(target);
+        }
+
+        var closure = new Dictionary<int, IReadOnlyList<int>>(direct.Count);
+        foreach (var root in direct.Keys)
+            closure[root] = ComputeReachable(root, direct);
+
+        return closure;
+    }
+
+    internal IReadOnlyDictionary<int, string> SnapshotFileTable()
+    {
+        lock (fileTableSync)
+            return new Dictionary<int, string>(FileTable.IdToPath);
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(ActiveRuntime, this))
+            ActiveRuntime = null;
+
+        globalUnattributed.Dispose();
+        foreach (var scope in testScopes.Values)
+            scope.Dispose();
+        foreach (var scope in classFixtureScopes.Values)
+            scope.Dispose();
+        foreach (var scope in collectionFixtureScopes.Values)
+            scope.Dispose();
+    }
+
+    private TiaScope ResolveActiveScope()
+    {
+        if (ExplicitScopeSlot.Value is { } explicitScope)
+            return explicitScope;
+
+        var testContext = TestContext.Current;
+        if (testContext is null)
+            return globalUnattributed;
+
+        if (testContext.TestCase is { } testCase)
+            return GetOrCreateTestScope(testCase.UniqueID);
+
+        if (testContext.TestClass is { } testClass)
+            return GetOrCreateClassFixtureScope(testClass.UniqueID);
+
+        if (testContext.TestCollection is { } testCollection)
+            return GetOrCreateCollectionFixtureScope(testCollection.UniqueID);
+
+        return globalUnattributed;
+    }
+
+    private static int[] ComputeReachable(int root, Dictionary<int, HashSet<int>> adjacency)
+    {
+        var visited = new HashSet<int>();
+        var queue = new Queue<int>();
+        queue.Enqueue(root);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!adjacency.TryGetValue(current, out var targets))
+                continue;
+
+            foreach (var next in targets)
+            {
+                if (next != root && visited.Add(next))
+                    queue.Enqueue(next);
+            }
+        }
+
+        var sorted = visited.ToArray();
+        Array.Sort(sorted);
+        return sorted;
+    }
+
+    private sealed class ScopeRestore(TiaScope? previous) : IDisposable
+    {
+        public void Dispose() => ExplicitScopeSlot.Value = previous;
+    }
+}

@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <_LarasharpTiaTaskAssembly Condition="Exists('$(MSBuildThisFileDirectory)..\tasks\net11.0\Larasharp.Testing.Runner.dll')">$(MSBuildThisFileDirectory)..\tasks\net11.0\Larasharp.Testing.Runner.dll</_LarasharpTiaTaskAssembly>
+    <_LarasharpTiaTaskAssembly Condition="'$(_LarasharpTiaTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)..\bin\$(Configuration)\net11.0\Larasharp.Testing.Runner.dll')">$(MSBuildThisFileDirectory)..\bin\$(Configuration)\net11.0\Larasharp.Testing.Runner.dll</_LarasharpTiaTaskAssembly>
+    <_LarasharpTiaTaskAssembly Condition="'$(_LarasharpTiaTaskAssembly)' == '' and Exists('$(MSBuildThisFileDirectory)..\bin\Debug\net11.0\Larasharp.Testing.Runner.dll')">$(MSBuildThisFileDirectory)..\bin\Debug\net11.0\Larasharp.Testing.Runner.dll</_LarasharpTiaTaskAssembly>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Larasharp.Framework.Testing.Runner.Tasks.LarasharpTiaWeaveTask"
+             AssemblyFile="$(_LarasharpTiaTaskAssembly)"
+             Condition="'$(_LarasharpTiaTaskAssembly)' != ''" />
+
   <ItemGroup Condition="'$(XunitTestProject)' == 'true' and '$(XunitTestProjectAOT)' != 'true' and '$(PublishAot)' != 'true' and '$(LarasharpTestingFrameworkAutoRegister)' != 'false'">
     <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">
       <_Parameter1>Larasharp.Framework.Testing.Runner.ImpactTestFramework</_Parameter1>
@@ -14,5 +24,19 @@
       <AssemblyMetadata Include="Larasharp.Testing.TargetPath" Value="$(TargetPath)" />
       <AssemblyMetadata Include="Larasharp.Testing.Configuration" Value="$(Configuration)" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="_LarasharpTiaWeave"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(XunitTestProject)' == 'true' and '$(Configuration)' == 'Debug' and '$(PublishAot)' != 'true' and '$(XunitTestProjectAOT)' != 'true' and '$(LarasharpTiaWeave)' != 'false' and '$(_LarasharpTiaTaskAssembly)' != ''">
+    <ItemGroup>
+      <_LarasharpTiaLocalAssemblies Remove="@(_LarasharpTiaLocalAssemblies)" />
+      <_LarasharpTiaLocalAssemblies Include="$(TargetPath)" />
+      <_LarasharpTiaLocalAssemblies Include="@(ReferenceCopyLocalPaths->'$(TargetDir)%(DestinationSubDirectory)%(Filename)%(Extension)')"
+                                    Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+    </ItemGroup>
+    <LarasharpTiaWeaveTask TargetDirectory="$(TargetDir)"
+                           ProjectDirectory="$(MSBuildProjectDirectory)"
+                           Assemblies="@(_LarasharpTiaLocalAssemblies)" />
   </Target>
 </Project>
