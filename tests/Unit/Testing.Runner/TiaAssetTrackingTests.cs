@@ -148,7 +148,7 @@ public sealed class TiaAssetTrackingTests
 
         var addedOverride = new TiaChangeSet(
             [],
-            ["database/queries/sqlite/find_order.sql", "docs/notes.md"],
+            ["database/queries/sqlite/find_order.sql", "notes/guide.txt"],
             [],
             UsedGit: false,
             GitHead: null,

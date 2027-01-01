@@ -23,17 +23,17 @@ public sealed class TiaChangeDetectorTests
             Directory.CreateDirectory(Path.Combine(repoDir, "app"));
             var servicePath = Path.Combine(repoDir, "app", "Billing.cs");
             var renameSource = Path.Combine(repoDir, "app", "OldName.cs");
-            var readmePath = Path.Combine(repoDir, "README.md");
+            var guidePath = Path.Combine(repoDir, "testing.md");
             File.WriteAllText(servicePath, "class Billing { int V() => 1; }\n");
             File.WriteAllText(renameSource, "class OldName {}\n");
-            File.WriteAllText(readmePath, "# Demo\n");
+            File.WriteAllText(guidePath, "# Demo\n");
             RunGit(repoDir, "add", ".");
             RunGit(repoDir, "commit", "-m", "initial");
             var initialHead = RunGit(repoDir, "rev-parse", "HEAD").Trim();
 
             var store = new TiaStore(repoDir);
             var envFp = TiaEnvironmentFingerprint.Compute("Debug");
-            RecordBaseline(store, repoDir, initialHead, envFp, "app/Billing.cs", "app/OldName.cs", "README.md");
+            RecordBaseline(store, repoDir, initialHead, envFp, "app/Billing.cs", "app/OldName.cs", "testing.md");
 
             // Clean tree -> zero changes.
             var clean = TiaChangeDetector.Detect(repoDir, store.LoadSnapshot(), envFp);
@@ -51,10 +51,10 @@ public sealed class TiaChangeDetectorTests
             // Modify tracked file + add untracked file + edit doc -> exact changes, no full invalidation.
             File.WriteAllText(servicePath, "class Billing { int V() => 3; }\n");
             File.WriteAllText(Path.Combine(repoDir, "app", "NewHelper.cs"), "class NewHelper {}\n");
-            File.WriteAllText(readmePath, "# Updated docs\n");
+            File.WriteAllText(guidePath, "# Updated docs\n");
             var edited = TiaChangeDetector.Detect(repoDir, store.LoadSnapshot(), envFp);
             Assert.Contains("app/Billing.cs", edited.ModifiedFiles);
-            Assert.Contains("README.md", edited.ModifiedFiles);
+            Assert.Contains("testing.md", edited.ModifiedFiles);
             Assert.Contains("app/NewHelper.cs", edited.AddedFiles);
             Assert.False(edited.FullInvalidation);
 
@@ -134,7 +134,7 @@ public sealed class TiaChangeDetectorTests
     [InlineData("app/Modules/Orders/OrderService.cs", false)]
     [InlineData("database/queries/pgsql/find_order.sql", false)]
     [InlineData("docs/testing.md", false)]
-    [InlineData("README.md", false)]
+    [InlineData("testing.md", false)]
     public void ClassifiesFullInvalidationTriggersAndDocsAccurately(string path, bool expectedFull)
     {
         var (full, reason) = TiaFullInvalidationClassifier.Classify([path], "fp1", "fp1");
@@ -156,8 +156,8 @@ public sealed class TiaChangeDetectorTests
         Assert.True(full);
         Assert.Contains("fingerprint", reason, StringComparison.OrdinalIgnoreCase);
 
-        Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("docs/architecture.md"));
-        Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("README.md"));
+        Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("docs/testing.md"));
+        Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("testing.md"));
         Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("LICENSE"));
         Assert.True(TiaFullInvalidationClassifier.IsDocumentationPath("notes/guide.rst"));
         Assert.False(TiaFullInvalidationClassifier.IsDocumentationPath("app/Order.cs"));
