@@ -3,10 +3,10 @@ using Larasharp.Framework.Testing.Runner.Cli;
 using Larasharp.Framework.Testing.Runner.Sharding;
 using Larasharp.Framework.Testing.Runner.Xunit;
 using Xunit;
-using Xunit.v3;
 
 namespace Larasharp.Tests.Unit.Testing.Runner;
 
+[Collection("RunnerSession")]
 public sealed class ShardPlannerTests
 {
     [Fact]
@@ -98,18 +98,7 @@ public sealed class ShardPlannerTests
     {
         var framework = new ImpactTestFramework();
         await using var scope = framework.ConfigureAwait(false);
-        var discoverer = framework.GetDiscoverer(typeof(ShardPlannerTests).Assembly);
-        var discovered = new List<IXunitTestCase>();
-
-        await discoverer.Find(
-            testCase =>
-            {
-                if (testCase is IXunitTestCase xunitCase)
-                    discovered.Add(xunitCase);
-                return new ValueTask<bool>(true);
-            },
-            RunnerFixtureHarness.EmptyDiscoveryOptions(),
-            types: [typeof(ShardSpecTests), typeof(RunnerOptionsTests)]);
+        var discovered = await RunnerFixtureHarness.DiscoverAsync(framework, typeof(ShardSpecTests), typeof(RunnerOptionsTests));
 
         Assert.NotEmpty(discovered);
 

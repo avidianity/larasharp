@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using Larasharp.Framework.Testing.Runner;
 using Larasharp.Framework.Testing.Runner.Cli;
 using Larasharp.Framework.Testing.Runner.Mtp;
 using Larasharp.Framework.Testing.Runner.Xunit;
@@ -13,6 +14,22 @@ namespace Larasharp.Tests.Unit.Testing.Runner;
 
 internal static class RunnerFixtureHarness
 {
+    internal static async Task<IReadOnlyList<IXunitTestCase>> DiscoverAsync(ImpactTestFramework framework, params Type[] types)
+    {
+        var discoverer = framework.GetDiscoverer(types[0].Assembly);
+        var discovered = new List<IXunitTestCase>();
+        await discoverer.Find(
+            testCase =>
+            {
+                if (testCase is IXunitTestCase xunitCase)
+                    discovered.Add(xunitCase);
+                return new ValueTask<bool>(true);
+            },
+            EmptyDiscoveryOptions(),
+            types: types).ConfigureAwait(false);
+        return discovered;
+    }
+
     internal static async Task<string[]> RunWithOptionsAsync(
         ImpactTestFrameworkExecutor executor,
         IReadOnlyCollection<IXunitTestCase> cases,

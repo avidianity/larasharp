@@ -7,6 +7,7 @@ internal sealed class ImpactSessionContext(RunnerOptions options)
     private static readonly Lock Gate = new();
     private static ImpactSessionContext? current;
     private readonly List<string> summaryLines = [];
+    private readonly List<string> artifactPaths = [];
 
     internal static ImpactSessionContext? Current
     {
@@ -35,5 +36,17 @@ internal sealed class ImpactSessionContext(RunnerOptions options)
     {
         lock (summaryLines)
             return [.. summaryLines];
+    }
+
+    internal void AddArtifact(string filePath)
+    {
+        lock (artifactPaths)
+            artifactPaths.Add(filePath);
+    }
+
+    internal string[] SnapshotArtifacts()
+    {
+        lock (artifactPaths)
+            return [.. artifactPaths];
     }
 }

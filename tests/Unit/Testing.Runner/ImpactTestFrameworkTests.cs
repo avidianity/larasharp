@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Testing.Runner;
 
+[Collection("RunnerSession")]
 public sealed class ImpactTestFrameworkTests
 {
     [Fact]
