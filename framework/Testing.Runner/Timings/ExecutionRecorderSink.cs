@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using Larasharp.Framework.Testing.Runner.Cli;
 using Larasharp.Framework.Testing.Runner.Sharding;
@@ -57,22 +56,8 @@ internal sealed class ExecutionRecorderSink : IMessageSink
 
     internal static void WriteAtomic(string destinationPath, TimingObservationFile observation)
     {
-        var directory = Path.GetDirectoryName(destinationPath);
-        if (!string.IsNullOrEmpty(directory))
-            Directory.CreateDirectory(directory);
-
         var json = JsonSerializer.Serialize(observation, TimingJsonContext.Default.TimingObservationFile);
-        var tempPath = $"{destinationPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(tempPath, json + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(tempPath, destinationPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
-        }
+        TimingFileWriter.WriteUtf8Line(destinationPath, json);
     }
 
     private void Record(IMessageSinkMessage message)

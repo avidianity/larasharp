@@ -10,21 +10,12 @@ public sealed class TimingExportEndToEndTests
     [Fact]
     public async Task ExportsClassAndCollectionOverheadObservationsIncludingFailedAndEmptyShards()
     {
-        var tempDir = RunnerFixtureHarness.CreateTempDirectory();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(tempDir, ".git"));
-            var projectDir = Path.Combine(tempDir, "tests", "Demo");
-            Directory.CreateDirectory(projectDir);
-            RunnerFixtureHarness.WriteProject(projectDir);
-            WriteTimingFixture(projectDir);
+        using var fixture = await RunnerFixtureHarness.CreateBuiltGitProjectAsync(
+            Path.Combine("tests", "Demo"), WriteTimingFixture);
 
-            var build = await RunnerFixtureHarness.RunDotnetAsync(projectDir, "build", "-v", "q");
-            Assert.Equal(0, build.ExitCode);
-
-            var timingsDir = Path.Combine(tempDir, "timings");
-            var run = await RunnerFixtureHarness.RunDotnetAsync(
-                projectDir, "run", "--no-build", "--", "--timings-out", timingsDir);
+        var timingsDir = Path.Combine(fixture.RootDirectory, "timings");
+        var run = await RunnerFixtureHarness.RunDotnetAsync(
+            fixture.ProjectDirectory, "run", "--no-build", "--", "--timings-out", timingsDir);
             // One class intentionally fails, so exit code is 2, yet timing file must still be written.
             Assert.Equal(2, run.ExitCode);
 
@@ -52,8 +43,8 @@ public sealed class TimingExportEndToEndTests
 
             // Empty shard writes valid empty observation JSON and exits 0.
             var emptyOut = Path.Combine(timingsDir, "empty-shard.json");
-            var emptyRun = await RunnerFixtureHarness.RunDotnetAsync(
-                projectDir, "run", "--no-build", "--", "--shard", "10/10", "--timings-out", emptyOut);
+        var emptyRun = await RunnerFixtureHarness.RunDotnetAsync(
+            fixture.ProjectDirectory, "run", "--no-build", "--", "--shard", "10/10", "--timings-out", emptyOut);
             Assert.Equal(0, emptyRun.ExitCode);
             Assert.True(File.Exists(emptyOut));
             var emptyObs = JsonSerializer.Deserialize(
@@ -61,13 +52,8 @@ public sealed class TimingExportEndToEndTests
                 TimingJsonContext.Default.TimingObservationFile);
             Assert.NotNull(emptyObs);
             Assert.Equal("10/10", emptyObs.Shard);
-            Assert.Empty(emptyObs.Classes);
-            Assert.Empty(emptyObs.CollectionOverheads);
-        }
-        finally
-        {
-            RunnerFixtureHarness.TryDeleteDirectory(tempDir);
-        }
+        Assert.Empty(emptyObs.Classes);
+        Assert.Empty(emptyObs.CollectionOverheads);
     }
 
     private static void WriteTimingFixture(string directory)

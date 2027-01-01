@@ -61,6 +61,39 @@ internal static class RunnerFixtureHarness
         return path;
     }
 
+    internal static async Task<BuiltGitFixture> CreateBuiltGitProjectAsync(
+        string relativeSubdir,
+        Action<string> writeSources)
+    {
+        var tempRoot = CreateTempDirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tempRoot, ".git"));
+            var projectDir = Path.Combine(tempRoot, relativeSubdir);
+            Directory.CreateDirectory(projectDir);
+            WriteProject(projectDir);
+            writeSources(projectDir);
+
+            var build = await RunDotnetAsync(projectDir, "build", "-v", "q").ConfigureAwait(false);
+            Assert.Equal(0, build.ExitCode);
+            return new BuiltGitFixture(tempRoot, projectDir);
+        }
+        catch
+        {
+            TryDeleteDirectory(tempRoot);
+            throw;
+        }
+    }
+
+    internal sealed class BuiltGitFixture(string rootDirectory, string projectDirectory) : IDisposable
+    {
+        internal string RootDirectory { get; } = rootDirectory;
+
+        internal string ProjectDirectory { get; } = projectDirectory;
+
+        public void Dispose() => TryDeleteDirectory(RootDirectory);
+    }
+
     internal static void WriteProject(string directory, bool xunitAot = false)
     {
         var repoRoot = FindRepoRoot();

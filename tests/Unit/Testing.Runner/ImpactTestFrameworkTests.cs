@@ -1,5 +1,6 @@
 using Larasharp.Framework.Testing.Runner;
 using Larasharp.Framework.Testing.Runner.Mtp;
+using Larasharp.Framework.Testing.Runner.Timings;
 using Larasharp.Framework.Testing.Runner.Xunit;
 using Microsoft.Testing.Platform.Builder;
 using Xunit;
@@ -40,8 +41,23 @@ public sealed class ImpactTestFrameworkTests
             executor, [], new Dictionary<string, string[]> { ["tia-explain"] = [] });
         Assert.Single(explainSummary);
 
-        var mergeSummary = await RunnerFixtureHarness.RunWithOptionsAsync(
-            executor, [], new Dictionary<string, string[]> { ["merge-timings"] = ["a.json"] });
-        Assert.Single(mergeSummary);
+        var tempDir = RunnerFixtureHarness.CreateTempDirectory();
+        try
+        {
+            var obsPath = Path.Combine(tempDir, "obs.json");
+            var manifestPath = Path.Combine(tempDir, "manifest.json");
+            ExecutionRecorderSink.WriteAtomic(
+                obsPath,
+                new TimingObservationFile(1, "tests/Demo.csproj", null, null, null, true, [], []));
+
+            var mergeSummary = await RunnerFixtureHarness.RunWithOptionsAsync(
+                executor, [], new Dictionary<string, string[]> { ["merge-timings"] = [obsPath], ["into"] = [manifestPath] });
+            Assert.Single(mergeSummary);
+            Assert.True(File.Exists(manifestPath));
+        }
+        finally
+        {
+            RunnerFixtureHarness.TryDeleteDirectory(tempDir);
+        }
     }
 }

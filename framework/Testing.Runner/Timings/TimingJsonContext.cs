@@ -7,4 +7,5 @@ namespace Larasharp.Framework.Testing.Runner.Timings;
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(TimingObservationFile))]
+[JsonSerializable(typeof(TimingManifest))]
 internal sealed partial class TimingJsonContext : JsonSerializerContext;
