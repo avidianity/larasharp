@@ -15,8 +15,12 @@ internal sealed class TiaRuntime : IDisposable
     private readonly ConcurrentDictionary<string, TiaScope> classFixtureScopes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TiaScope> collectionFixtureScopes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(int Declaring, int Target), byte> cctorEdges = new();
+    private readonly ConcurrentDictionary<long, TiaScope> scopeBySlot = new();
+    private readonly ConcurrentDictionary<TiaScope, long> slotByScope = new();
     private readonly TiaScope globalUnattributed = new();
     private readonly Lock fileTableSync = new();
+    private TiaHttpAttributionBridge? httpBridge;
+    private long nextSlotId;
 
     internal TiaRuntime(string repoRoot, string? outputDirectory = null)
     {
@@ -39,14 +43,35 @@ internal sealed class TiaRuntime : IDisposable
     {
         var runtime = new TiaRuntime(repoRoot, outputDirectory);
         ActiveRuntime = runtime;
+        runtime.httpBridge = new TiaHttpAttributionBridge();
         return runtime;
     }
 
-    internal static IDisposable PushExplicitScope(TiaScope? scope)
+    internal long? TryGetCurrentScopeSlot()
+    {
+        var scope = ResolveActiveScope();
+        if (ReferenceEquals(scope, globalUnattributed))
+            return null;
+
+        return slotByScope.GetOrAdd(scope, s =>
+        {
+            var slot = Interlocked.Increment(ref nextSlotId);
+            scopeBySlot[slot] = s;
+            return slot;
+        });
+    }
+
+    internal TiaScope? TryGetScopeBySlot(long slotId) =>
+        scopeBySlot.GetValueOrDefault(slotId);
+
+    internal static IDisposable PushExplicitScope(TiaScope? scope) =>
+        new ScopeRestore(SwapExplicitScope(scope));
+
+    internal static TiaScope? SwapExplicitScope(TiaScope? scope)
     {
         var prior = ExplicitScopeSlot.Value;
         ExplicitScopeSlot.Value = scope;
-        return new ScopeRestore(prior);
+        return prior;
     }
 
     internal TiaScope GetOrCreateTestScope(string testUniqueId) =>
@@ -186,6 +211,9 @@ internal sealed class TiaRuntime : IDisposable
 
     public void Dispose()
     {
+        httpBridge?.Dispose();
+        httpBridge = null;
+
         if (ReferenceEquals(ActiveRuntime, this))
             ActiveRuntime = null;
 

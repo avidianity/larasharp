@@ -90,6 +90,42 @@ internal static class RunnerFixtureHarness
         }
     }
 
+    internal static AppTestWorkspace CreateAppTestWorkspace() => new();
+
+    internal sealed class AppTestWorkspace : IDisposable
+    {
+        internal AppTestWorkspace()
+        {
+            Root = CreateTempDirectory();
+            MarkerDir = CreateTempDirectory();
+            Directory.CreateDirectory(Path.Combine(Root, ".git"));
+            AppDir = Path.Combine(Root, "app");
+            TestDir = Path.Combine(Root, "tests");
+            Directory.CreateDirectory(AppDir);
+            Directory.CreateDirectory(TestDir);
+        }
+
+        internal string Root { get; }
+
+        internal string AppDir { get; }
+
+        internal string TestDir { get; }
+
+        internal string MarkerDir { get; }
+
+        internal void ClearMarkers()
+        {
+            foreach (var file in Directory.EnumerateFiles(MarkerDir))
+                File.Delete(file);
+        }
+
+        public void Dispose()
+        {
+            TryDeleteDirectory(Root);
+            TryDeleteDirectory(MarkerDir);
+        }
+    }
+
     internal sealed class BuiltGitFixture(string rootDirectory, string projectDirectory) : IDisposable
     {
         internal string RootDirectory { get; } = rootDirectory;

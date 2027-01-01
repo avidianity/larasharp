@@ -9,18 +9,14 @@ public sealed class TiaAffectedEndToEndTests
     [Fact]
     public async Task AffectedModeReplaysUntouchedWithoutFixturesRerunsFailedTracksSkipsPrunesDeletedAndGuardsCi()
     {
-        var tempRoot = RunnerFixtureHarness.CreateTempDirectory();
-        var markerDir = RunnerFixtureHarness.CreateTempDirectory();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(tempRoot, ".git"));
-            var appDir = Path.Combine(tempRoot, "app");
-            var testDir = Path.Combine(tempRoot, "tests");
-            Directory.CreateDirectory(appDir);
-            Directory.CreateDirectory(testDir);
+        using var workspace = RunnerFixtureHarness.CreateAppTestWorkspace();
+        var tempRoot = workspace.Root;
+        var appDir = workspace.AppDir;
+        var testDir = workspace.TestDir;
+        var markerDir = workspace.MarkerDir;
 
-            WriteApp(appDir, billingDelta: 1, cctorSeed: "ready");
-            WriteTests(testDir, appDir, markerDir, includeDeletableTest: true, skipPendingTest: true);
+        WriteApp(appDir, billingDelta: 1, cctorSeed: "ready");
+        WriteTests(testDir, appDir, markerDir, includeDeletableTest: true, skipPendingTest: true);
 
             var build = await RunnerFixtureHarness.RunDotnetAsync(testDir, RunnerFixtureHarness.NoCiEnvironment, "build", "-c", "Debug", "-v", "q");
             Assert.True(build.ExitCode == 0, build.Output);
@@ -41,7 +37,7 @@ public sealed class TiaAffectedEndToEndTests
             Assert.True(ciAllowed.ExitCode == 0, ciAllowed.Output);
 
             // 3. Zero-change --affected run: only [TiaAlwaysRun] executes; Shipping fixtures are NOT constructed!
-            ClearMarkers(markerDir);
+            workspace.ClearMarkers();
             var warmZero = await RunnerFixtureHarness.RunDotnetAsync(testDir, RunnerFixtureHarness.NoCiEnvironment, "run", "-c", "Debug", "--no-build", "--", "--affected");
             Assert.True(warmZero.ExitCode == 0, warmZero.Output);
             Assert.Contains("Larasharp TIA: executed 1, replayed 3 passed, 1 skipped, total 5", warmZero.Output, StringComparison.Ordinal);
@@ -51,7 +47,7 @@ public sealed class TiaAffectedEndToEndTests
             Assert.True(File.Exists(Path.Combine(markerDir, "always-ran.txt")));
 
             // 4. Edit BillingService.cs -> only BillingTests + [TiaAlwaysRun] run; Shipping fixtures still bypassed!
-            ClearMarkers(markerDir);
+            workspace.ClearMarkers();
             WriteApp(appDir, billingDelta: 2, cctorSeed: "ready");
             var rebuild1 = await RunnerFixtureHarness.RunDotnetAsync(testDir, RunnerFixtureHarness.NoCiEnvironment, "build", "-c", "Debug", "--no-restore", "-v", "q");
             Assert.True(rebuild1.ExitCode == 0, rebuild1.Output);
@@ -70,7 +66,7 @@ public sealed class TiaAffectedEndToEndTests
             Assert.False(File.Exists(Path.Combine(markerDir, "shipping-class-fixture.txt")));
 
             // 5. With ZERO file changes, previously failed BillingTests MUST still re-run!
-            ClearMarkers(markerDir);
+            workspace.ClearMarkers();
             var rerunFailed = await RunnerFixtureHarness.RunDotnetAsync(testDir, RunnerFixtureHarness.NoCiEnvironment, "run", "-c", "Debug", "--no-build", "--", "--affected");
             Assert.NotEqual(0, rerunFailed.ExitCode);
             Assert.True(File.Exists(Path.Combine(markerDir, "billing-ran.txt")));
@@ -84,7 +80,7 @@ public sealed class TiaAffectedEndToEndTests
             Assert.True(fixedRun.ExitCode == 0, fixedRun.Output);
 
             // 6. --no-cache forces live execution of every test (constructs Shipping fixtures!).
-            ClearMarkers(markerDir);
+            workspace.ClearMarkers();
             var noCache = await RunnerFixtureHarness.RunDotnetAsync(testDir, RunnerFixtureHarness.NoCiEnvironment, "run", "-c", "Debug", "--no-build", "--", "--affected", "--no-cache");
             Assert.True(noCache.ExitCode == 0, noCache.Output);
             Assert.Contains("Larasharp TIA: executed 5, replayed 0 passed, total 5", noCache.Output, StringComparison.Ordinal);
@@ -103,18 +99,6 @@ public sealed class TiaAffectedEndToEndTests
             Assert.DoesNotContain(snapshot.TestsByUniqueId.Values, static t => t.DisplayName.Contains("DeletableTest", StringComparison.Ordinal));
             var unskipped = Assert.Single(snapshot.TestsByUniqueId.Values, static t => t.DisplayName.Contains("PendingSkippedTest", StringComparison.Ordinal));
             Assert.Equal(TiaTestOutcome.Passed, unskipped.LastOutcome);
-        }
-        finally
-        {
-            RunnerFixtureHarness.TryDeleteDirectory(tempRoot);
-            RunnerFixtureHarness.TryDeleteDirectory(markerDir);
-        }
-    }
-
-    private static void ClearMarkers(string markerDir)
-    {
-        foreach (var file in Directory.EnumerateFiles(markerDir))
-            File.Delete(file);
     }
 
     private static void WriteApp(string appDir, int billingDelta, string cctorSeed)
