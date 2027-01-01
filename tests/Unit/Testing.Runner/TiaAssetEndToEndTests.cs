@@ -52,21 +52,12 @@ public sealed class TiaAssetEndToEndTests
         await AssertOnlyOrderRunsAsync(workspace, rebuild: false);
     }
 
-    private static async Task AssertOnlyOrderRunsAsync(RunnerFixtureHarness.AppTestWorkspace workspace, bool rebuild)
-    {
-        workspace.ClearMarkers();
-        if (rebuild)
-        {
-            var build = await workspace.BuildAsync(noRestore: true).ConfigureAwait(false);
-            Assert.True(build.ExitCode == 0, build.Output);
-        }
-
-        var run = await workspace.RunTestsAsync(runnerArgs: ["--affected"]).ConfigureAwait(false);
-        Assert.True(run.ExitCode == 0, run.Output);
-        Assert.Contains("Larasharp TIA: executed 1, replayed 1 passed, total 2", run.Output, StringComparison.Ordinal);
-        Assert.True(File.Exists(Path.Combine(workspace.MarkerDir, "order-asset-ran.txt")));
-        Assert.False(File.Exists(Path.Combine(workspace.MarkerDir, "shipment-asset-ran.txt")));
-    }
+    private static Task AssertOnlyOrderRunsAsync(RunnerFixtureHarness.AppTestWorkspace workspace, bool rebuild) =>
+        workspace.AssertAffectedRunAsync(
+            rebuild,
+            "Larasharp TIA: executed 1, replayed 1 passed, total 2",
+            "order-asset-ran.txt",
+            "shipment-asset-ran.txt");
 
     private static void VerifyInProcessFileReadWeaving(string repoRoot, string appDir)
     {

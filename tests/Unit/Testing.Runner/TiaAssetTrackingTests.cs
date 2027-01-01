@@ -122,11 +122,10 @@ public sealed class TiaAssetTrackingTests
     [Fact]
     public async Task AddingDriverSpecificSqlOverrideInvalidatesOnlyTestsTouchingBaseQuery()
     {
-        var framework = new ImpactTestFramework();
-        await using var scope = framework.ConfigureAwait(false);
-        var cases = await RunnerFixtureHarness.DiscoverAsync(framework, typeof(SqlOverrideSampleSuite));
-        var orderCase = Assert.Single(cases, static c => c.TestMethodName == nameof(SqlOverrideSampleSuite.ReadsOrderQuery));
-        var shipmentCase = Assert.Single(cases, static c => c.TestMethodName == nameof(SqlOverrideSampleSuite.ReadsShipmentQuery));
+        var (orderCase, shipmentCase) = await RunnerFixtureHarness.DiscoverPairAsync(
+            typeof(SqlOverrideSampleSuite),
+            nameof(SqlOverrideSampleSuite.ReadsOrderQuery),
+            nameof(SqlOverrideSampleSuite.ReadsShipmentQuery));
 
         var filesByPath = new Dictionary<string, TiaFileRecord>(StringComparer.Ordinal)
         {
@@ -158,7 +157,7 @@ public sealed class TiaAssetTrackingTests
             filesByPath);
         var options = RunnerOptions.From(new FakeCommandLineOptions(new Dictionary<string, string[]> { ["affected"] = [] }));
 
-        var plan = TiaSelector.Select(cases, snapshot, addedOverride, options);
+        var plan = TiaSelector.Select([orderCase, shipmentCase], snapshot, addedOverride, options);
         Assert.Single(plan.LiveTests, orderCase);
         Assert.Equal(TiaTestOutcome.Passed, plan.ReplayedOutcomes[shipmentCase.UniqueID]);
     }

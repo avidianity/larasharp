@@ -71,6 +71,9 @@ internal static class TiaChangeDetector
             baseline.EnvironmentFingerprint,
             currentEnvironmentFingerprint);
 
+        if (!fullInvalidation && baseline.FilesByPath.Count > 0 && added.Count > 0)
+            (fullInvalidation, reason) = TiaNewFileClassifier.ClassifyAddedFiles(repoRoot, added);
+
         return new TiaChangeSet(modified, added, deleted, usedGit, gitHead, fullInvalidation, reason, currentFiles);
     }
 

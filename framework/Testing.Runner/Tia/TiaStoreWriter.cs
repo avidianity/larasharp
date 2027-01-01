@@ -132,6 +132,66 @@ internal sealed class TiaStoreWriter(SqliteConnection connection, SqliteTransact
         }
     }
 
+    internal Dictionary<int, string> ListCSharpFiles()
+    {
+        var result = new Dictionary<int, string>();
+        using var command = CreateCommand();
+        command.CommandText = "SELECT id, path FROM files WHERE path LIKE '%.cs';";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result[reader.GetInt32(0)] = reader.GetString(1);
+        return result;
+    }
+
+    internal void UpsertStaticFileSymbols(int fileId, TiaStaticSymbols symbols)
+    {
+        using var command = CreateCommand();
+        command.CommandText =
+            """
+            INSERT INTO static_file_symbols (file_id, declared_symbols, referenced_symbols)
+            VALUES ($fileId, $declared, $referenced)
+            ON CONFLICT(file_id) DO UPDATE SET
+                declared_symbols = excluded.declared_symbols,
+                referenced_symbols = excluded.referenced_symbols;
+            """;
+        command.Parameters.AddWithValue("$fileId", fileId);
+        command.Parameters.AddWithValue("$declared", string.Join('\n', symbols.DeclaredSymbols));
+        command.Parameters.AddWithValue("$referenced", string.Join('\n', symbols.ReferencedSymbols));
+        command.ExecuteNonQuery();
+    }
+
+    internal void DeleteStaticFileSymbols(IEnumerable<int> fileIds)
+    {
+        using var command = CreateCommand();
+        command.CommandText = "DELETE FROM static_file_symbols WHERE file_id = $fileId;";
+        var param = command.Parameters.Add("$fileId", SqliteType.Integer);
+        foreach (var fileId in fileIds)
+        {
+            param.Value = fileId;
+            command.ExecuteNonQuery();
+        }
+    }
+
+    internal void ReplaceAllStaticEdges(IEnumerable<(int SourceFileId, int ReferencingFileId)> edges)
+    {
+        using (var clear = CreateCommand())
+        {
+            clear.CommandText = "DELETE FROM static_edges;";
+            clear.ExecuteNonQuery();
+        }
+
+        using var insert = CreateCommand();
+        insert.CommandText = "INSERT OR IGNORE INTO static_edges (source_file_id, referencing_file_id) VALUES ($src, $ref);";
+        var srcParam = insert.Parameters.Add("$src", SqliteType.Integer);
+        var refParam = insert.Parameters.Add("$ref", SqliteType.Integer);
+        foreach (var (sourceFileId, referencingFileId) in edges)
+        {
+            srcParam.Value = sourceFileId;
+            refParam.Value = referencingFileId;
+            insert.ExecuteNonQuery();
+        }
+    }
+
     internal void RebuildFileDependents()
     {
         var inverted = new Dictionary<int, ulong[]>();

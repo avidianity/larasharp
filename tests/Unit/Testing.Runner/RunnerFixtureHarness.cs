@@ -30,6 +30,19 @@ internal static class RunnerFixtureHarness
         return discovered;
     }
 
+    internal static async Task<(IXunitTestCase First, IXunitTestCase Second)> DiscoverPairAsync(
+        Type suiteType,
+        string firstMethodName,
+        string secondMethodName)
+    {
+        var framework = new ImpactTestFramework();
+        await using var scope = framework.ConfigureAwait(false);
+        var cases = await DiscoverAsync(framework, suiteType).ConfigureAwait(false);
+        var first = Assert.Single(cases, tc => tc.TestMethodName == firstMethodName);
+        var second = Assert.Single(cases, tc => tc.TestMethodName == secondMethodName);
+        return (first, second);
+    }
+
     internal static async Task<string[]> RunWithOptionsAsync(
         ImpactTestFrameworkExecutor executor,
         IReadOnlyCollection<IXunitTestCase> cases,
@@ -134,6 +147,26 @@ internal static class RunnerFixtureHarness
                 ? new[] { "run", "-c", "Debug", "--no-build" }
                 : ["run", "-c", "Debug", "--no-build", "--", .. runnerArgs];
             return RunDotnetAsync(TestDir, environment ?? NoCiEnvironment, args);
+        }
+
+        internal async Task AssertAffectedRunAsync(
+            bool rebuild,
+            string expectedSummary,
+            string expectedRanMarker,
+            string expectedSkippedMarker)
+        {
+            ClearMarkers();
+            if (rebuild)
+            {
+                var build = await BuildAsync(noRestore: true).ConfigureAwait(false);
+                Assert.True(build.ExitCode == 0, build.Output);
+            }
+
+            var run = await RunTestsAsync(runnerArgs: ["--affected"]).ConfigureAwait(false);
+            Assert.True(run.ExitCode == 0, run.Output);
+            Assert.Contains(expectedSummary, run.Output, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(MarkerDir, expectedRanMarker)));
+            Assert.False(File.Exists(Path.Combine(MarkerDir, expectedSkippedMarker)));
         }
 
         internal string WriteClassLibraryProject(string name, string extraItemGroup = "")

@@ -54,7 +54,8 @@ internal static class TiaHitMapArtifact
         IReadOnlySet<string>? liveDiscoveredTestIds = null,
         string? assemblyName = null,
         IReadOnlyCollection<string>? deletedFilePaths = null,
-        IReadOnlyDictionary<string, TiaFileRecord>? baselineFilesToSync = null)
+        IReadOnlyDictionary<string, TiaFileRecord>? baselineFilesToSync = null,
+        IReadOnlySet<string>? changedCsPaths = null)
     {
         var artifacts = Directory.Exists(store.DirectoryPath)
             ? Directory.EnumerateFiles(store.DirectoryPath, "run-*.bin")
@@ -95,6 +96,8 @@ internal static class TiaHitMapArtifact
 
             if (liveDiscoveredTestIds is not null)
                 PruneDeletedTests(writer, existingSnapshot, liveDiscoveredTestIds, assemblyName);
+
+            _ = TiaStaticIndex.SyncIncremental(repoRoot, writer, existingSnapshot, changedCsPaths);
         });
 
         foreach (var path in ingested)

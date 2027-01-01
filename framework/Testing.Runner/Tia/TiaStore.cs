@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Testing.Runner.Tia;
 
 internal sealed class TiaStore
 {
-    internal const string CurrentSchemaVersion = "2";
+    internal const string CurrentSchemaVersion = "3";
 
     private const string SchemaSql =
         """
@@ -42,6 +42,11 @@ internal sealed class TiaStore
             source_file_id INTEGER NOT NULL,
             referencing_file_id INTEGER NOT NULL,
             PRIMARY KEY (source_file_id, referencing_file_id)
+        );
+        CREATE TABLE IF NOT EXISTS static_file_symbols (
+            file_id INTEGER PRIMARY KEY,
+            declared_symbols TEXT NOT NULL,
+            referenced_symbols TEXT NOT NULL
         );
         """;
 
@@ -92,7 +97,8 @@ internal sealed class TiaStore
         var fileDependents = ReadFileDependents(connection);
         var cctorEdges = ReadCctorEdges(connection);
         var staticEdges = ReadStaticEdges(connection);
-        return new TiaStoreSnapshot(metadata, filesByPath, filesById, testsByUniqueId, fileDependents, cctorEdges, staticEdges);
+        var staticSymbols = ReadStaticFileSymbols(connection);
+        return new TiaStoreSnapshot(metadata, filesByPath, filesById, testsByUniqueId, fileDependents, cctorEdges, staticEdges, staticSymbols);
     }
 
     internal void Commit(Action<TiaStoreWriter> mutate, bool rebuildDependents = true)
@@ -158,6 +164,7 @@ internal sealed class TiaStore
             DROP TABLE IF EXISTS file_dependents;
             DROP TABLE IF EXISTS cctor_edges;
             DROP TABLE IF EXISTS static_edges;
+            DROP TABLE IF EXISTS static_file_symbols;
             """;
         drop.ExecuteNonQuery();
         EnsureSchema(connection);
@@ -243,6 +250,26 @@ internal sealed class TiaStore
         command.CommandText = "SELECT source_file_id, referencing_file_id FROM static_edges;";
         return ReadEdgeMap(command);
     }
+
+    private static Dictionary<int, TiaStaticSymbols> ReadStaticFileSymbols(SqliteConnection connection)
+    {
+        var result = new Dictionary<int, TiaStaticSymbols>();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT file_id, declared_symbols, referenced_symbols FROM static_file_symbols;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var fileId = reader.GetInt32(0);
+            var declared = SplitLines(reader.GetString(1));
+            var referenced = SplitLines(reader.GetString(2));
+            result[fileId] = new TiaStaticSymbols(declared, referenced);
+        }
+
+        return result;
+    }
+
+    private static string[] SplitLines(string raw) =>
+        string.IsNullOrEmpty(raw) ? [] : raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     private static Dictionary<int, IReadOnlyList<int>> ReadEdgeMap(SqliteCommand command)
     {

@@ -7,7 +7,8 @@ internal sealed record TiaStoreSnapshot(
     IReadOnlyDictionary<string, TiaTestRecord> TestsByUniqueId,
     IReadOnlyDictionary<int, ulong[]> FileDependents,
     IReadOnlyDictionary<int, IReadOnlyList<int>> CctorEdges,
-    IReadOnlyDictionary<int, IReadOnlyList<int>> StaticEdges)
+    IReadOnlyDictionary<int, IReadOnlyList<int>> StaticEdges,
+    IReadOnlyDictionary<int, TiaStaticSymbols>? StaticFileSymbols = null)
 {
     internal static TiaStoreSnapshot Empty { get; } = new(
         new Dictionary<string, string>(StringComparer.Ordinal),
@@ -16,7 +17,11 @@ internal sealed record TiaStoreSnapshot(
         new Dictionary<string, TiaTestRecord>(StringComparer.Ordinal),
         new Dictionary<int, ulong[]>(),
         new Dictionary<int, IReadOnlyList<int>>(),
-        new Dictionary<int, IReadOnlyList<int>>());
+        new Dictionary<int, IReadOnlyList<int>>(),
+        new Dictionary<int, TiaStaticSymbols>());
+
+    internal IReadOnlyDictionary<int, TiaStaticSymbols> SymbolsByFileId =>
+        StaticFileSymbols ?? Empty.StaticFileSymbols!;
 
     internal string? GitHead => Metadata.GetValueOrDefault("git_head");
 

@@ -39,7 +39,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         }
 
         var repoRoot = ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
-        var tiaPlan = BuildTiaPlan(repoRoot, testCases, options, context);
+        var (tiaPlan, tiaChangeSet) = BuildTiaPlan(repoRoot, testCases, options, context);
         var (selected, shardPlan) = ApplyShardSelection(testCases, options, context);
 
         if (options.TiaExplain)
@@ -50,7 +50,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
             return;
         }
 
-        await ExecuteWithTimingAsync(repoRoot, testCases, selected, tiaPlan, shardPlan, options, context, executionMessageSink, executionOptions, cancellationToken).ConfigureAwait(false);
+        await ExecuteWithTimingAsync(repoRoot, testCases, selected, tiaPlan, tiaChangeSet, shardPlan, options, context, executionMessageSink, executionOptions, cancellationToken).ConfigureAwait(false);
     }
 
     private void RunTiaReset(RunnerOptions options, ImpactSessionContext context)
@@ -67,25 +67,31 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         context.AddSummary(TimingManifestMerger.FormatMergeSummary(inputCount, options.MergeInto, pruned, options.EmaAlpha));
     }
 
-    private TiaSelectionPlan? BuildTiaPlan(
+    private (TiaSelectionPlan? Plan, TiaChangeSet? ChangeSet) BuildTiaPlan(
         string repoRoot,
         IReadOnlyCollection<IXunitTestCase> testCases,
         RunnerOptions options,
         ImpactSessionContext context)
     {
-        if (!options.Affected)
-            return null;
+        if (!options.Affected && !options.TiaVerify)
+            return (null, null);
 
         var store = new TiaStore(repoRoot, options.TiaCacheDir);
         var snapshot = store.LoadSnapshot();
         var config = ProjectIdentityResolver.ResolveConfiguration(TestAssembly.Assembly);
         var envFp = TiaEnvironmentFingerprint.Compute(config);
         var changeSet = TiaChangeDetector.Detect(repoRoot, snapshot, envFp, options.TiaBase);
-        var plan = TiaSelector.Select(testCases, snapshot, changeSet, options);
-        foreach (var line in plan.FormatSummary(options.TiaExplain))
-            context.AddSummary(line);
+        var effectiveOptions = options.TiaVerify
+            ? options with { Affected = true, NoCache = false }
+            : options;
+        var plan = TiaSelector.Select(testCases, snapshot, changeSet, effectiveOptions);
+        if (!options.TiaVerify || options.TiaExplain)
+        {
+            foreach (var line in plan.FormatSummary(options.TiaExplain))
+                context.AddSummary(line);
+        }
 
-        return plan;
+        return (plan, changeSet);
     }
 
     private (IReadOnlyCollection<IXunitTestCase> Selected, ShardPlan? Plan) ApplyShardSelection(
@@ -147,6 +153,7 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         IReadOnlyCollection<IXunitTestCase> allDiscovered,
         IReadOnlyCollection<IXunitTestCase> selected,
         TiaSelectionPlan? tiaPlan,
+        TiaChangeSet? tiaChangeSet,
         ShardPlan? shardPlan,
         RunnerOptions options,
         ImpactSessionContext context,
@@ -154,27 +161,69 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         ITestFrameworkExecutionOptions executionOptions,
         CancellationToken cancellationToken)
     {
-        var recorder = options.TimingsOut is not null
+        var recorder = CreateRecorder(options, executionMessageSink, allDiscovered, selected);
+        var timingSink = recorder ?? executionMessageSink;
+        var verifySink = CreateVerifySink(options, tiaPlan, timingSink);
+        var activeUpstreamSink = verifySink ?? timingSink;
+        var replayedOutcomes = options.TiaVerify ? null : tiaPlan?.ReplayedOutcomes;
+
+        using var tiaRuntime = ShouldRecordTia(repoRoot) ? TiaRuntime.BeginSession(repoRoot, AppContext.BaseDirectory) : null;
+        var tiaSink = CreateTiaSink(tiaRuntime, activeUpstreamSink, selected, replayedOutcomes);
+
+        try
+        {
+            await RunSelectedCasesAsync(selected, shardPlan, replayedOutcomes, tiaSink ?? activeUpstreamSink, executionOptions, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            RecordVerifyReport(verifySink, tiaChangeSet, context);
+            FlushSessionOutputs(repoRoot, tiaRuntime, tiaSink, recorder, allDiscovered, shardPlan, options, context);
+        }
+    }
+
+    private static ExecutionRecorderSink? CreateRecorder(
+        RunnerOptions options,
+        IMessageSink executionMessageSink,
+        IReadOnlyCollection<IXunitTestCase> allDiscovered,
+        IReadOnlyCollection<IXunitTestCase> selected) =>
+        options.TimingsOut is not null
             ? new ExecutionRecorderSink(executionMessageSink, allDiscovered, selected)
             : null;
-        var timingSink = recorder ?? executionMessageSink;
-        var replayedOutcomes = tiaPlan?.ReplayedOutcomes;
+
+    private static TiaVerifySink? CreateVerifySink(
+        RunnerOptions options,
+        TiaSelectionPlan? tiaPlan,
+        IMessageSink timingSink) =>
+        options.TiaVerify && tiaPlan is not null
+            ? new TiaVerifySink(timingSink, tiaPlan)
+            : null;
+
+    private TiaExecutionSink? CreateTiaSink(
+        TiaRuntime? tiaRuntime,
+        IMessageSink upstreamSink,
+        IReadOnlyCollection<IXunitTestCase> selected,
+        IReadOnlyDictionary<string, TiaTestOutcome>? replayedOutcomes)
+    {
+        if (tiaRuntime is null)
+            return null;
+
         var replayedIds = replayedOutcomes is { Count: > 0 }
             ? new HashSet<string>(replayedOutcomes.Keys, StringComparer.Ordinal)
             : null;
         var assemblyName = TestAssembly.Assembly.GetName().Name ?? string.Empty;
+        return new TiaExecutionSink(upstreamSink, selected, replayedIds, assemblyName);
+    }
 
-        using var tiaRuntime = ShouldRecordTia(repoRoot) ? TiaRuntime.BeginSession(repoRoot, AppContext.BaseDirectory) : null;
-        var tiaSink = tiaRuntime is not null ? new TiaExecutionSink(timingSink, selected, replayedIds, assemblyName) : null;
+    private static void RecordVerifyReport(
+        TiaVerifySink? verifySink,
+        TiaChangeSet? tiaChangeSet,
+        ImpactSessionContext context)
+    {
+        if (verifySink is null)
+            return;
 
-        try
-        {
-            await RunSelectedCasesAsync(selected, shardPlan, replayedOutcomes, tiaSink ?? timingSink, executionOptions, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            FlushSessionOutputs(repoRoot, tiaRuntime, tiaSink, recorder, allDiscovered, shardPlan, options, context);
-        }
+        foreach (var line in verifySink.FormatReport(tiaChangeSet?.AllChangedPaths ?? []))
+            context.AddSummary(line);
     }
 
     private ValueTask RunSelectedCasesAsync(
@@ -231,7 +280,20 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
             : null;
         var assemblyName = TestAssembly.Assembly.GetName().Name ?? string.Empty;
         var baselineFiles = canPruneAssembly ? changeSet.CurrentFiles : null;
-        TiaHitMapArtifact.IngestPending(repoRoot, store, changeSet.GitHead, envFp, liveIds, assemblyName, changeSet.DeletedFiles, baselineFiles);
+        var changedCsPaths = new HashSet<string>(
+            changeSet.ModifiedFiles.Concat(changeSet.AddedFiles)
+                .Where(static p => p.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)),
+            StringComparer.Ordinal);
+        TiaHitMapArtifact.IngestPending(
+            repoRoot,
+            store,
+            changeSet.GitHead,
+            envFp,
+            liveIds,
+            assemblyName,
+            changeSet.DeletedFiles,
+            baselineFiles,
+            changedCsPaths);
     }
 
     private void FlushTimingObservation(ExecutionRecorderSink recorder, RunnerOptions options, ImpactSessionContext context)
