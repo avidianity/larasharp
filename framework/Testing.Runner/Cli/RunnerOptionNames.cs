@@ -6,6 +6,7 @@ internal static class RunnerOptionNames
     internal const string Tia = "tia";
     internal const string TiaBase = "tia-base";
     internal const string TiaExplain = "tia-explain";
+    internal const string DryRun = "dry-run";
     internal const string TiaReset = "tia-reset";
     internal const string TiaVerify = "tia-verify";
     internal const string TiaAllowCi = "tia-allow-ci";

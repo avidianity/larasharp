@@ -43,7 +43,8 @@ internal sealed record RunnerOptions(
         return new RunnerOptions(
             Affected: affected,
             TiaBase: SingleValue(commandLine, RunnerOptionNames.TiaBase),
-            TiaExplain: commandLine.IsOptionSet(RunnerOptionNames.TiaExplain),
+            TiaExplain: commandLine.IsOptionSet(RunnerOptionNames.TiaExplain)
+                || commandLine.IsOptionSet(RunnerOptionNames.DryRun),
             TiaReset: commandLine.IsOptionSet(RunnerOptionNames.TiaReset),
             TiaVerify: commandLine.IsOptionSet(RunnerOptionNames.TiaVerify),
             TiaAllowCi: commandLine.IsOptionSet(RunnerOptionNames.TiaAllowCi),

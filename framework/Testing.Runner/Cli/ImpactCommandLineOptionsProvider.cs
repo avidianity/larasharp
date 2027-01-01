@@ -13,6 +13,7 @@ internal sealed class ImpactCommandLineOptionsProvider : ICommandLineOptionsProv
         new(RunnerOptionNames.Tia, "Alias for --affected.", ArgumentArity.Zero, false),
         new(RunnerOptionNames.TiaBase, "Git base ref used by --affected (for example, origin/main).", ArgumentArity.ExactlyOne, false),
         new(RunnerOptionNames.TiaExplain, "Print the TIA and shard plan without executing tests.", ArgumentArity.Zero, false),
+        new(RunnerOptionNames.DryRun, "Alias for --tia-explain: print the shard and TIA plan without executing tests.", ArgumentArity.Zero, false),
         new(RunnerOptionNames.TiaReset, "Clear the local TIA cache and dependency graph before running.", ArgumentArity.Zero, false),
         new(RunnerOptionNames.TiaVerify, "Run the full suite and fail if TIA would have missed any failing test.", ArgumentArity.Zero, false),
         new(RunnerOptionNames.TiaAllowCi, "Allow --affected to run when a CI environment variable is set.", ArgumentArity.Zero, false),

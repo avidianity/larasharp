@@ -28,6 +28,7 @@ internal sealed class ZeroTestsExitCodeConfigSource : IConfigurationSource
         var allowZero = commandLineParseResult.IsOptionSet(RunnerOptionNames.Affected)
             || commandLineParseResult.IsOptionSet(RunnerOptionNames.Tia)
             || commandLineParseResult.IsOptionSet(RunnerOptionNames.TiaExplain)
+            || commandLineParseResult.IsOptionSet(RunnerOptionNames.DryRun)
             || commandLineParseResult.IsOptionSet(RunnerOptionNames.Shard)
             || commandLineParseResult.IsOptionSet(RunnerOptionNames.MergeTimings);
 

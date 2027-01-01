@@ -1,0 +1,159 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using Larasharp.Framework.Testing.Runner.Cli;
+using Larasharp.Framework.Testing.Runner.Mtp;
+using Larasharp.Framework.Testing.Runner.Xunit;
+using Xunit;
+using Xunit.Sdk;
+using Xunit.v3;
+
+namespace Larasharp.Tests.Unit.Testing.Runner;
+
+internal static class RunnerFixtureHarness
+{
+    internal static async Task<string[]> RunWithOptionsAsync(
+        ImpactTestFrameworkExecutor executor,
+        IReadOnlyCollection<IXunitTestCase> cases,
+        Dictionary<string, string[]> cliOptions)
+    {
+        var context = new ImpactSessionContext(RunnerOptions.From(new FakeCommandLineOptions(cliOptions)));
+        ImpactSessionContext.SetCurrent(context);
+        try
+        {
+            await executor.RunTestCases(cases, new NullMessageSink(), new EmptyFrameworkOptions(), CancellationToken.None).ConfigureAwait(false);
+            return context.SnapshotSummary();
+        }
+        finally
+        {
+            ImpactSessionContext.SetCurrent(null);
+        }
+    }
+
+    internal static ITestFrameworkDiscoveryOptions EmptyDiscoveryOptions() => new EmptyFrameworkOptions();
+
+    internal static ITestFrameworkExecutionOptions EmptyExecutionOptions() => new EmptyFrameworkOptions();
+
+    internal static IMessageSink NullSink() => new NullMessageSink();
+
+    internal static string CreateTempDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "larasharp-runner-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    internal static void WriteProject(string directory, bool xunitAot = false)
+    {
+        var repoRoot = FindRepoRoot();
+        var runnerDir = Path.Combine(repoRoot, "framework", "Testing.Runner");
+
+        File.WriteAllText(
+            Path.Combine(directory, "global.json"),
+            """
+            {
+              "test": {
+                "runner": "Microsoft.Testing.Platform"
+              }
+            }
+            """);
+
+        var aotTag = xunitAot ? "    <XunitTestProjectAOT>true</XunitTestProjectAOT>\n" : string.Empty;
+        var xunitVersion = typeof(FactAttribute).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion?.Split('+')[0] ?? "4.0.4";
+
+        File.WriteAllText(
+            Path.Combine(directory, "Fixture.Tests.csproj"),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"""
+                <Project>
+                  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+                  <Import Project="{Path.Combine(runnerDir, "buildTransitive", "Larasharp.Testing.Runner.props")}" />
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+                {aotTag}  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="xunit.v3" Version="{xunitVersion}" />
+                    <ProjectReference Include="{Path.Combine(runnerDir, "Larasharp.Testing.Runner.csproj")}" />
+                  </ItemGroup>
+                  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+                  <Import Project="{Path.Combine(runnerDir, "buildTransitive", "Larasharp.Testing.Runner.targets")}" />
+                </Project>
+                """));
+    }
+
+    internal static async Task<(int ExitCode, string Output)> RunDotnetAsync(string workingDirectory, params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var arg in arguments)
+            startInfo.ArgumentList.Add(arg);
+        startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+
+        using var process = System.Diagnostics.Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start dotnet process.");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        var builder = new StringBuilder();
+        builder.Append(await stdoutTask.ConfigureAwait(false));
+        builder.Append(await stderrTask.ConfigureAwait(false));
+        return (process.ExitCode, builder.ToString());
+    }
+
+    internal static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "Larasharp.slnx")))
+                return current.FullName;
+            current = current.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate Larasharp.slnx.");
+    }
+
+    private sealed class NullMessageSink : IMessageSink
+    {
+        public bool OnMessage(IMessageSinkMessage message) => true;
+    }
+
+    private sealed class EmptyFrameworkOptions : ITestFrameworkDiscoveryOptions, ITestFrameworkExecutionOptions
+    {
+        public TValue? GetValue<TValue>(string name) => default;
+
+        public void SetValue<TValue>(string name, TValue value)
+        {
+        }
+
+        public string ToJson() => "{}";
+    }
+}
