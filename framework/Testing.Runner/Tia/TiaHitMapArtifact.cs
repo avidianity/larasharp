@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Testing.Runner.Tia;
 internal static class TiaHitMapArtifact
 {
     private const uint Magic = 0x4149544C; // "LTIA"
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     internal static string WriteAtomic(string tiaDirectory, TiaHitMapRecord record)
     {
@@ -38,11 +38,12 @@ internal static class TiaHitMapArtifact
         if (magic != Magic || version != FormatVersion)
             throw new InvalidDataException($"Unsupported TIA hit-map artifact '{artifactPath}'.");
 
+        var assemblyName = reader.ReadString();
         var files = ReadFileTable(reader);
         var globalBits = ReadBitset(reader);
         var cctor = ReadCctorClosure(reader);
         var tests = ReadTests(reader);
-        return new TiaHitMapRecord(files, globalBits, cctor, tests);
+        return new TiaHitMapRecord(files, globalBits, cctor, tests, assemblyName);
     }
 
     internal static int IngestPending(
@@ -50,15 +51,20 @@ internal static class TiaHitMapArtifact
         TiaStore store,
         string? gitHead,
         string environmentFingerprint,
-        IReadOnlySet<string>? liveDiscoveredTestIds = null)
+        IReadOnlySet<string>? liveDiscoveredTestIds = null,
+        string? assemblyName = null,
+        IReadOnlyCollection<string>? deletedFilePaths = null,
+        IReadOnlyDictionary<string, TiaFileRecord>? baselineFilesToSync = null)
     {
-        if (!Directory.Exists(store.DirectoryPath))
-            return 0;
+        var artifacts = Directory.Exists(store.DirectoryPath)
+            ? Directory.EnumerateFiles(store.DirectoryPath, "run-*.bin")
+                .OrderBy(static path => path, StringComparer.Ordinal)
+                .ToArray()
+            : [];
 
-        var artifacts = Directory.EnumerateFiles(store.DirectoryPath, "run-*.bin")
-            .OrderBy(static path => path, StringComparer.Ordinal)
-            .ToArray();
-        if (artifacts.Length == 0)
+        var hasMaintenanceWork = store.Exists
+            && (liveDiscoveredTestIds is not null || (deletedFilePaths is { Count: > 0 }) || (baselineFilesToSync is { Count: > 0 }));
+        if (artifacts.Length == 0 && !hasMaintenanceWork)
             return 0;
 
         var existingSnapshot = store.LoadSnapshot();
@@ -69,15 +75,26 @@ internal static class TiaHitMapArtifact
                 writer.SetMetadata("git_head", gitHead);
             writer.SetMetadata("env_fingerprint", environmentFingerprint);
 
+            if (baselineFilesToSync is not null)
+            {
+                foreach (var file in baselineFilesToSync.Values)
+                    writer.UpsertFile(file.Path, file.Sha256, file.Length, file.LastWriteUtcTicks);
+            }
+
             foreach (var path in artifacts)
             {
-                var record = Read(path);
-                ApplyArtifact(repoRoot, writer, existingSnapshot, record);
+                ApplyArtifact(repoRoot, writer, existingSnapshot, Read(path));
                 ingested.Add(path);
             }
 
+            if (deletedFilePaths is not null)
+            {
+                foreach (var deletedPath in deletedFilePaths)
+                    writer.DeleteFile(deletedPath);
+            }
+
             if (liveDiscoveredTestIds is not null)
-                PruneDeletedTests(writer, existingSnapshot, liveDiscoveredTestIds);
+                PruneDeletedTests(writer, existingSnapshot, liveDiscoveredTestIds, assemblyName);
         });
 
         foreach (var path in ingested)
@@ -114,7 +131,14 @@ internal static class TiaHitMapArtifact
             if (test.Outcome == TiaTestOutcome.Failed && priorSnapshot.TestsByUniqueId.TryGetValue(test.UniqueId, out var prior))
                 mappedBits = TiaBitset.Union(mappedBits, prior.TouchedFiles);
 
-            writer.UpsertTest(test.UniqueId, test.DisplayName, test.ClassName, test.Outcome, mappedBits, test.AlwaysRun);
+            writer.UpsertTest(
+                test.UniqueId,
+                test.DisplayName,
+                test.ClassName,
+                test.Outcome,
+                mappedBits,
+                test.AlwaysRun,
+                record.AssemblyName);
         }
     }
 
@@ -165,19 +189,28 @@ internal static class TiaHitMapArtifact
     private static void PruneDeletedTests(
         TiaStoreWriter writer,
         TiaStoreSnapshot priorSnapshot,
-        IReadOnlySet<string> liveDiscoveredTestIds)
+        IReadOnlySet<string> liveDiscoveredTestIds,
+        string? assemblyName)
     {
-        var deleted = priorSnapshot.TestsByUniqueId.Keys
-            .Where(uid => !liveDiscoveredTestIds.Contains(uid))
+        var deleted = priorSnapshot.TestsByUniqueId.Values
+            .Where(record => MatchesAssemblyScope(record.AssemblyName, assemblyName)
+                && !liveDiscoveredTestIds.Contains(record.UniqueId))
+            .Select(static record => record.UniqueId)
             .ToArray();
         if (deleted.Length > 0)
             writer.DeleteTests(deleted);
     }
 
+    private static bool MatchesAssemblyScope(string recordAssembly, string? currentAssembly) =>
+        string.IsNullOrEmpty(currentAssembly)
+        || string.IsNullOrEmpty(recordAssembly)
+        || string.Equals(recordAssembly, currentAssembly, StringComparison.Ordinal);
+
     private static void WritePayload(BinaryWriter writer, TiaHitMapRecord record)
     {
         writer.Write(Magic);
         writer.Write(FormatVersion);
+        writer.Write(record.AssemblyName ?? string.Empty);
 
         writer.Write(record.FileTable.Count);
         foreach (var (id, path) in record.FileTable)

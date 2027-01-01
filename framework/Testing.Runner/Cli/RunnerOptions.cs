@@ -18,9 +18,22 @@ internal sealed record RunnerOptions(
     string? TimingsOut,
     IReadOnlyList<string> MergeTimings,
     string? MergeInto,
-    double EmaAlpha)
+    double EmaAlpha,
+    bool HasUserFilter = false)
 {
     internal const double DefaultEmaAlpha = 0.3;
+
+    private static readonly string[] FilterOptionNames =
+    [
+        "treenode-filter",
+        "filter-uid",
+        "filter-display-name",
+        "filter-namespace",
+        "filter-class",
+        "filter-method",
+        "filter-trait",
+        "filter-query",
+    ];
 
     internal static RunnerOptions From(ICommandLineOptions commandLine)
     {
@@ -56,11 +69,15 @@ internal sealed record RunnerOptions(
             TimingsOut: SingleValue(commandLine, RunnerOptionNames.TimingsOut),
             MergeTimings: mergeFiles,
             MergeInto: SingleValue(commandLine, RunnerOptionNames.Into),
-            EmaAlpha: alpha);
+            EmaAlpha: alpha,
+            HasUserFilter: HasAnyFilterOption(commandLine));
     }
 
     internal bool AllowsZeroTests =>
         Affected || TiaExplain || Shard is not null || MergeTimings.Count > 0;
+
+    private static bool HasAnyFilterOption(ICommandLineOptions commandLine) =>
+        FilterOptionNames.Any(commandLine.IsOptionSet);
 
     private static string? SingleValue(ICommandLineOptions commandLine, string name) =>
         commandLine.TryGetOptionArgumentList(name, out var values) && values.Length > 0 ? values[0] : null;

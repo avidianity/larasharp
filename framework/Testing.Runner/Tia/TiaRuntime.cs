@@ -96,6 +96,12 @@ internal sealed class TiaRuntime : IDisposable
             stack.RemoveAt(stack.Count - 1);
     }
 
+    internal int GetOrAssignFileId(string repoRelativePath)
+    {
+        lock (fileTableSync)
+            return FileTable.GetOrAssign(repoRelativePath);
+    }
+
     internal static void RecordFilePath(string path)
     {
         var runtime = ActiveRuntime;
@@ -106,11 +112,7 @@ internal sealed class TiaRuntime : IDisposable
         if (repoRelative is null)
             return;
 
-        int fileId;
-        lock (runtime.fileTableSync)
-            fileId = runtime.FileTable.GetOrAssign(repoRelative);
-
-        RecordHit(fileId);
+        RecordHit(runtime.GetOrAssignFileId(repoRelative));
     }
 
     internal string? TryMapToRepoRelative(string path)

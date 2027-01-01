@@ -51,19 +51,21 @@ internal sealed class TiaStoreWriter(SqliteConnection connection, SqliteTransact
         string className,
         TiaTestOutcome outcome,
         ReadOnlySpan<ulong> touchedFiles,
-        bool alwaysRun)
+        bool alwaysRun,
+        string assemblyName = "")
     {
         using var upsert = CreateCommand();
         upsert.CommandText =
             """
-            INSERT INTO tests (unique_id, display_name, class_name, last_outcome, touched_files, always_run)
-            VALUES ($uid, $display, $class, $outcome, $touched, $always)
+            INSERT INTO tests (unique_id, display_name, class_name, last_outcome, touched_files, always_run, assembly_name)
+            VALUES ($uid, $display, $class, $outcome, $touched, $always, $assembly)
             ON CONFLICT(unique_id) DO UPDATE SET
                 display_name = excluded.display_name,
                 class_name = excluded.class_name,
                 last_outcome = excluded.last_outcome,
                 touched_files = excluded.touched_files,
-                always_run = excluded.always_run;
+                always_run = excluded.always_run,
+                assembly_name = excluded.assembly_name;
             """;
         upsert.Parameters.AddWithValue("$uid", uniqueId);
         upsert.Parameters.AddWithValue("$display", displayName);
@@ -71,6 +73,7 @@ internal sealed class TiaStoreWriter(SqliteConnection connection, SqliteTransact
         upsert.Parameters.AddWithValue("$outcome", (int)outcome);
         upsert.Parameters.AddWithValue("$touched", TiaBitset.ToBytes(touchedFiles));
         upsert.Parameters.AddWithValue("$always", alwaysRun ? 1 : 0);
+        upsert.Parameters.AddWithValue("$assembly", assemblyName);
         upsert.ExecuteNonQuery();
 
         using var lookup = CreateCommand();

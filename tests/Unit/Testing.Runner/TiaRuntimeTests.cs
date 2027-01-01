@@ -337,7 +337,8 @@ public sealed class TiaRuntimeTests
 
             // Empty sink flush is a no-op; populated sink flushes cleanly.
             var executor = (Larasharp.Framework.Testing.Runner.Xunit.ImpactTestFrameworkExecutor)framework.GetExecutor(typeof(TiaRuntimeTests).Assembly);
-            executor.FlushTiaHitMap(tempDir, runtime, new TiaExecutionSink(RunnerFixtureHarness.NullSink(), discovered), discovered, isFullSuiteRun: false);
+            var defaultOpts = Larasharp.Framework.Testing.Runner.Cli.RunnerOptions.From(new FakeCommandLineOptions([]));
+            executor.FlushTiaHitMap(tempDir, runtime, new TiaExecutionSink(RunnerFixtureHarness.NullSink(), discovered), discovered, canPruneAssembly: false, defaultOpts);
 
             // Unknown UID fallback + FlushTiaHitMap integration.
             sink.OnMessage(new Xunit.v3.TestPassed
@@ -353,7 +354,7 @@ public sealed class TiaRuntimeTests
                 TestUniqueID = "t4",
                 Warnings = null,
             });
-            executor.FlushTiaHitMap(tempDir, runtime, sink, discovered, isFullSuiteRun: true);
+            executor.FlushTiaHitMap(tempDir, runtime, sink, discovered, canPruneAssembly: true, defaultOpts);
             Assert.True(new TiaStore(tempDir).Exists);
         }
         finally

@@ -60,6 +60,13 @@ internal sealed class ImpactCommandLineOptionsProvider : ICommandLineOptionsProv
         if (commandLineOptions.IsOptionSet(RunnerOptionNames.EmaAlpha) && !commandLineOptions.IsOptionSet(RunnerOptionNames.MergeTimings))
             return ValidationResult.InvalidTask("'--ema-alpha' can only be used together with '--merge-timings'.");
 
+        var affected = commandLineOptions.IsOptionSet(RunnerOptionNames.Affected)
+            || commandLineOptions.IsOptionSet(RunnerOptionNames.Tia);
+        var allowCi = commandLineOptions.IsOptionSet(RunnerOptionNames.TiaAllowCi);
+        var (ciAllowed, ciError) = CiGuard.Validate(affected, allowCi);
+        if (!ciAllowed)
+            return ValidationResult.InvalidTask(ciError!);
+
         return ValidationResult.ValidTask;
     }
 

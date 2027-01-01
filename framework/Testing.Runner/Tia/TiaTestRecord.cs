@@ -7,4 +7,5 @@ internal sealed record TiaTestRecord(
     string ClassName,
     TiaTestOutcome LastOutcome,
     ulong[] TouchedFiles,
-    bool AlwaysRun);
+    bool AlwaysRun,
+    string AssemblyName = "");

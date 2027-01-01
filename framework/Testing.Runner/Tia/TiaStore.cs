@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Testing.Runner.Tia;
 
 internal sealed class TiaStore
 {
-    internal const string CurrentSchemaVersion = "1";
+    internal const string CurrentSchemaVersion = "2";
 
     private const string SchemaSql =
         """
@@ -26,7 +26,8 @@ internal sealed class TiaStore
             class_name TEXT NOT NULL,
             last_outcome INTEGER NOT NULL,
             touched_files BLOB NOT NULL,
-            always_run INTEGER NOT NULL DEFAULT 0
+            always_run INTEGER NOT NULL DEFAULT 0,
+            assembly_name TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS file_dependents (
             file_id INTEGER PRIMARY KEY,
@@ -44,9 +45,12 @@ internal sealed class TiaStore
         );
         """;
 
-    internal TiaStore(string repoRoot)
+    internal TiaStore(string repoRoot, string? cacheDirectory = null)
     {
-        DirectoryPath = Path.Combine(Path.GetFullPath(repoRoot), ".larasharp", "tia");
+        var fullRepoRoot = Path.GetFullPath(repoRoot);
+        DirectoryPath = string.IsNullOrWhiteSpace(cacheDirectory)
+            ? Path.Combine(fullRepoRoot, ".larasharp", "tia")
+            : Path.GetFullPath(cacheDirectory, fullRepoRoot);
         DatabasePath = Path.Combine(DirectoryPath, "tia.db");
         LockPath = Path.Combine(DirectoryPath, "tia.lock");
     }
@@ -97,6 +101,7 @@ internal sealed class TiaStore
         using var fileLock = TiaLockFile.Acquire(LockPath);
         using var connection = OpenConnection(readOnly: false);
         EnsureSchema(connection);
+        ResetIfSchemaVersionMismatch(connection);
 
         using var transaction = connection.BeginTransaction();
         var writer = new TiaStoreWriter(connection, transaction);
@@ -133,6 +138,29 @@ internal sealed class TiaStore
         using var command = connection.CreateCommand();
         command.CommandText = SchemaSql;
         command.ExecuteNonQuery();
+    }
+
+    private static void ResetIfSchemaVersionMismatch(SqliteConnection connection)
+    {
+        var metadata = ReadMetadata(connection);
+        if (metadata.Count == 0
+            || string.Equals(metadata.GetValueOrDefault("schema_version"), CurrentSchemaVersion, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        using var drop = connection.CreateCommand();
+        drop.CommandText =
+            """
+            DROP TABLE IF EXISTS meta;
+            DROP TABLE IF EXISTS files;
+            DROP TABLE IF EXISTS tests;
+            DROP TABLE IF EXISTS file_dependents;
+            DROP TABLE IF EXISTS cctor_edges;
+            DROP TABLE IF EXISTS static_edges;
+            """;
+        drop.ExecuteNonQuery();
+        EnsureSchema(connection);
     }
 
     private static Dictionary<string, string> ReadMetadata(SqliteConnection connection)
@@ -172,7 +200,7 @@ internal sealed class TiaStore
     {
         var result = new Dictionary<string, TiaTestRecord>(StringComparer.Ordinal);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, unique_id, display_name, class_name, last_outcome, touched_files, always_run FROM tests;";
+        command.CommandText = "SELECT id, unique_id, display_name, class_name, last_outcome, touched_files, always_run, assembly_name FROM tests;";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -183,7 +211,8 @@ internal sealed class TiaStore
                 reader.GetString(3),
                 (TiaTestOutcome)reader.GetInt32(4),
                 TiaBitset.FromBytes((byte[])reader[5]),
-                reader.GetInt32(6) != 0);
+                reader.GetInt32(6) != 0,
+                reader.GetString(7));
             result[record.UniqueId] = record;
         }
 

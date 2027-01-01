@@ -48,7 +48,12 @@ internal static class RunnerFixtureHarness
         }
     }
 
-    internal static ITestFrameworkDiscoveryOptions EmptyDiscoveryOptions() => new EmptyFrameworkOptions();
+    internal static ITestFrameworkDiscoveryOptions EmptyDiscoveryOptions()
+    {
+        var options = new EmptyFrameworkOptions();
+        options.SetPreEnumerateTheories(true);
+        return options;
+    }
 
     internal static ITestFrameworkExecutionOptions EmptyExecutionOptions() => new EmptyFrameworkOptions();
 
@@ -142,7 +147,25 @@ internal static class RunnerFixtureHarness
                 """));
     }
 
-    internal static async Task<(int ExitCode, string Output)> RunDotnetAsync(string workingDirectory, params string[] arguments)
+    internal static IReadOnlyDictionary<string, string?> NoCiEnvironment { get; } =
+        new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["CI"] = null,
+            ["GITHUB_ACTIONS"] = null,
+            ["TF_BUILD"] = null,
+            ["GITLAB_CI"] = null,
+            ["BUILDKITE"] = null,
+            ["CIRCLECI"] = null,
+            ["JENKINS_URL"] = null,
+        };
+
+    internal static Task<(int ExitCode, string Output)> RunDotnetAsync(string workingDirectory, params string[] arguments) =>
+        RunDotnetAsync(workingDirectory, environment: null, arguments);
+
+    internal static async Task<(int ExitCode, string Output)> RunDotnetAsync(
+        string workingDirectory,
+        IReadOnlyDictionary<string, string?>? environment,
+        params string[] arguments)
     {
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -157,6 +180,16 @@ internal static class RunnerFixtureHarness
         startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+        if (environment is not null)
+        {
+            foreach (var (key, value) in environment)
+            {
+                if (value is null)
+                    startInfo.Environment.Remove(key);
+                else
+                    startInfo.Environment[key] = value;
+            }
+        }
 
         using var process = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException("Failed to start dotnet process.");
@@ -201,11 +234,12 @@ internal static class RunnerFixtureHarness
 
     private sealed class EmptyFrameworkOptions : ITestFrameworkDiscoveryOptions, ITestFrameworkExecutionOptions
     {
-        public TValue? GetValue<TValue>(string name) => default;
+        private readonly Dictionary<string, object?> values = new(StringComparer.Ordinal);
 
-        public void SetValue<TValue>(string name, TValue value)
-        {
-        }
+        public TValue? GetValue<TValue>(string name) =>
+            values.TryGetValue(name, out var value) && value is TValue typed ? typed : default;
+
+        public void SetValue<TValue>(string name, TValue value) => values[name] = value;
 
         public string ToJson() => "{}";
     }
