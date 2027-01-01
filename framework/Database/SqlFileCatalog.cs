@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Database;
 
@@ -21,6 +22,7 @@ public static class SqlFileCatalog
         EnsureCleanDriverDir(driverDir);
         var fileName = name + ".sql";
         var file = Path.Combine(driverDir, fileName);
+        AssetReadObserver.Notify(file);
         if (TryReadCachedDisk(file, out var cached))
             return cached;
         if (File.Exists(file))

@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using dotenv.net;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -93,6 +94,7 @@ public sealed partial class SettingsStore
 
     internal static IDictionary<string, string> ReadFileRaw(string path)
     {
+        AssetReadObserver.Notify(path);
         try
         {
             return DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],

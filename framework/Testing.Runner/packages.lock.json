@@ -95,6 +95,9 @@
         "dependencies": {
           "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
         }
+      },
+      "larasharp.support": {
+        "type": "Project"
       }
     }
   }

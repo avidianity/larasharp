@@ -617,6 +617,7 @@
           "Larasharp.Context": "[0.5.4, )",
           "Larasharp.Encryption": "[0.5.4, )",
           "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )",
           "Toon.Format": "[1.0.0, )"
         }
       },
@@ -863,6 +864,7 @@
       "larasharp.testing.runner": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Support": "[0.5.4, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "Microsoft.Testing.Platform": "[2.5.3, )",
           "Mono.Cecil": "[0.11.6, )",

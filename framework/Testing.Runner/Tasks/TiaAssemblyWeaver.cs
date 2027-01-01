@@ -133,6 +133,7 @@ internal static class TiaAssemblyWeaver
                 else
                     TiaIlInjector.InjectEntryProbe(method, fileId, probes.Hit);
 
+                _ = TiaIlInjector.InjectFileReadInterceptions(method, probes.TrackFileRead);
                 count++;
             }
         }
@@ -159,7 +160,9 @@ internal static class TiaAssemblyWeaver
         enterCctor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
 
         var leaveCctor = new MethodReference(nameof(TiaProbe.LeaveCctor), module.TypeSystem.Void, probeType);
-        return new ProbeReferences(hit, enterCctor, leaveCctor);
+        var trackFileRead = new MethodReference(nameof(TiaProbe.TrackFileRead), module.TypeSystem.String, probeType);
+        trackFileRead.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
+        return new ProbeReferences(hit, enterCctor, leaveCctor, trackFileRead);
     }
 
     private static IEnumerable<TypeDefinition> EnumerateAllTypes(IEnumerable<TypeDefinition> roots)
@@ -251,5 +254,6 @@ internal static class TiaAssemblyWeaver
     private sealed record ProbeReferences(
         MethodReference Hit,
         MethodReference EnterCctor,
-        MethodReference LeaveCctor);
+        MethodReference LeaveCctor,
+        MethodReference TrackFileRead);
 }

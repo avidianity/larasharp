@@ -584,6 +584,7 @@
           "Larasharp.Context": "[0.5.4, )",
           "Larasharp.Encryption": "[0.5.4, )",
           "Larasharp.Foundation": "[0.5.4, )",
+          "Larasharp.Support": "[0.5.4, )",
           "Toon.Format": "[1.0.0, )"
         }
       },

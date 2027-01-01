@@ -13,6 +13,7 @@
     <ProjectReference Include="../Context/Larasharp.Context.csproj" />
     <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <EmbeddedResource Include="Lang/*.json" LogicalName="Larasharp.Framework.Http.Lang.%(Filename).json" />
   </ItemGroup>
 </Project>

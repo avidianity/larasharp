@@ -119,6 +119,41 @@ internal static class RunnerFixtureHarness
                 File.Delete(file);
         }
 
+        internal Task<(int ExitCode, string Output)> BuildAsync(
+            IReadOnlyDictionary<string, string?>? environment = null,
+            bool noRestore = false) =>
+            noRestore
+                ? RunDotnetAsync(TestDir, environment ?? NoCiEnvironment, "build", "-c", "Debug", "--no-restore", "-v", "q")
+                : RunDotnetAsync(TestDir, environment ?? NoCiEnvironment, "build", "-c", "Debug", "-v", "q");
+
+        internal Task<(int ExitCode, string Output)> RunTestsAsync(
+            IReadOnlyDictionary<string, string?>? environment = null,
+            params string[] runnerArgs)
+        {
+            var args = runnerArgs.Length == 0
+                ? new[] { "run", "-c", "Debug", "--no-build" }
+                : ["run", "-c", "Debug", "--no-build", "--", .. runnerArgs];
+            return RunDotnetAsync(TestDir, environment ?? NoCiEnvironment, args);
+        }
+
+        internal string WriteClassLibraryProject(string name, string extraItemGroup = "")
+        {
+            var path = Path.Combine(AppDir, name + ".csproj");
+            File.WriteAllText(
+                path,
+                $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <Nullable>enable</Nullable>
+                    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+                  </PropertyGroup>
+                {extraItemGroup}</Project>
+                """);
+            return path;
+        }
+
         public void Dispose()
         {
             TryDeleteDirectory(Root);

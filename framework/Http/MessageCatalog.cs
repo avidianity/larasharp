@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Http;
 
@@ -47,6 +48,7 @@ public sealed class MessageCatalog
     {
         foreach (var file in Directory.EnumerateFiles(folder, "*.json").OrderBy(f => f, StringComparer.Ordinal))
         {
+            AssetReadObserver.Notify(file);
             using var stream = File.OpenRead(file);
             Merge(stream, file, Path.GetFileNameWithoutExtension(file) + ".", entries);
         }

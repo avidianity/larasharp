@@ -71,6 +71,8 @@ internal static class TiaSelector
                 queue.Enqueue(file.Id);
         }
 
+        SeedSqlOverrideMatches(snapshot, changeSet.AddedFiles, impacted, queue);
+
         var reverseCctor = BuildReverseMap(snapshot.CctorEdges);
         while (queue.Count > 0)
         {
@@ -85,6 +87,52 @@ internal static class TiaSelector
         }
 
         return impacted;
+    }
+
+    private static void SeedSqlOverrideMatches(
+        TiaStoreSnapshot snapshot,
+        IReadOnlyList<string> addedFiles,
+        Dictionary<int, string> impacted,
+        Queue<int> queue)
+    {
+        foreach (var added in addedFiles.Where(IsSqlPath))
+            EnqueueMatchingSqlFiles(snapshot, added, impacted, queue);
+    }
+
+    private static void EnqueueMatchingSqlFiles(
+        TiaStoreSnapshot snapshot,
+        string addedPath,
+        Dictionary<int, string> impacted,
+        Queue<int> queue)
+    {
+        var fileName = Path.GetFileName(addedPath);
+        var addedRoot = ResolveSqlQueryRoot(addedPath);
+        foreach (var (existingPath, record) in snapshot.FilesByPath)
+        {
+            if (MatchesSqlOverride(existingPath, fileName, addedRoot) && impacted.TryAdd(record.Id, addedPath))
+                queue.Enqueue(record.Id);
+        }
+    }
+
+    private static bool IsSqlPath(string path) =>
+        path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesSqlOverride(string existingPath, string addedFileName, string addedRoot) =>
+        IsSqlPath(existingPath)
+        && string.Equals(Path.GetFileName(existingPath), addedFileName, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(ResolveSqlQueryRoot(existingPath), addedRoot, StringComparison.OrdinalIgnoreCase);
+
+    private static string ResolveSqlQueryRoot(string repoRelativeSqlPath)
+    {
+        var normalized = repoRelativeSqlPath.Replace('\\', '/').TrimStart('/');
+        var parts = normalized.Split('/');
+        var queriesIndex = Array.FindIndex(parts, static p => p.Equals("queries", StringComparison.OrdinalIgnoreCase));
+        if (queriesIndex >= 0)
+            return string.Join('/', parts.Take(queriesIndex + 1));
+
+        return parts.Length >= 3
+            ? string.Join('/', parts.Take(parts.Length - 2))
+            : string.Join('/', parts.Take(Math.Max(0, parts.Length - 1)));
     }
 
     private static void EnqueueNeighbors(

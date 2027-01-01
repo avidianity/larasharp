@@ -36,4 +36,12 @@ public static class TiaProbe
         if (TiaRuntime.IsActive && !string.IsNullOrWhiteSpace(path))
             TiaRuntime.RecordFilePath(path);
     }
+
+    /// <summary>Records a runtime file read and returns <paramref name="path"/> unchanged for inline IL call-site interception.</summary>
+    public static string TrackFileRead(string path)
+    {
+        if (TiaRuntime.IsActive && !string.IsNullOrWhiteSpace(path))
+            TiaRuntime.RecordFilePath(path);
+        return path;
+    }
 }

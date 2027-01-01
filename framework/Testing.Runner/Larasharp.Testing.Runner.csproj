@@ -22,6 +22,7 @@
     <PackageReference Include="Microsoft.Testing.Platform" />
     <PackageReference Include="Mono.Cecil" />
     <PackageReference Include="xunit.v3.extensibility.core" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 

@@ -24,6 +24,21 @@ internal static class TiaIlInjector
         [Code.Leave_S] = OpCodes.Leave,
     }.ToFrozenDictionary();
 
+    private static readonly FrozenSet<string> InterceptedFileReadMethods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ReadAllText",
+        "ReadAllTextAsync",
+        "ReadAllBytes",
+        "ReadAllBytesAsync",
+        "ReadAllLines",
+        "ReadAllLinesAsync",
+        "ReadLines",
+        "ReadLinesAsync",
+        "OpenRead",
+        "OpenText",
+        "Open",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
     internal static void InjectEntryProbe(MethodDefinition method, int fileId, MethodReference hitMethod)
     {
         var body = method.Body;
@@ -77,6 +92,45 @@ internal static class TiaIlInjector
         });
     }
 
+    internal static int InjectFileReadInterceptions(MethodDefinition method, MethodReference trackFileReadMethod)
+    {
+        var body = method.Body;
+        var targets = new List<(Instruction Call, MethodReference Callee)>();
+        foreach (var instruction in body.Instructions)
+        {
+            if (instruction.OpCode != OpCodes.Call || instruction.Operand is not MethodReference callee)
+                continue;
+
+            if (IsInterceptedFileRead(callee))
+                targets.Add((instruction, callee));
+        }
+
+        if (targets.Count == 0)
+            return 0;
+
+        WidenShortBranches(body);
+        var il = body.GetILProcessor();
+        foreach (var (call, callee) in targets)
+        {
+            if (callee.Parameters.Count == 1)
+            {
+                il.InsertBefore(call, il.Create(OpCodes.Call, trackFileReadMethod));
+                continue;
+            }
+
+            var secondArgType = method.Module.ImportReference(callee.Parameters[1].ParameterType);
+            var secondArgLocal = new VariableDefinition(secondArgType);
+            body.Variables.Add(secondArgLocal);
+            body.InitLocals = true;
+
+            il.InsertBefore(call, il.Create(OpCodes.Stloc, secondArgLocal));
+            il.InsertBefore(call, il.Create(OpCodes.Call, trackFileReadMethod));
+            il.InsertBefore(call, il.Create(OpCodes.Ldloc, secondArgLocal));
+        }
+
+        return targets.Count;
+    }
+
     internal static void WidenShortBranches(MethodBody body)
     {
         foreach (var instruction in body.Instructions)
@@ -85,4 +139,10 @@ internal static class TiaIlInjector
                 instruction.OpCode = widened;
         }
     }
+
+    private static bool IsInterceptedFileRead(MethodReference callee) =>
+        string.Equals(callee.DeclaringType?.FullName, "System.IO.File", StringComparison.Ordinal)
+        && InterceptedFileReadMethods.Contains(callee.Name)
+        && callee.Parameters.Count is 1 or 2
+        && string.Equals(callee.Parameters[0].ParameterType.FullName, "System.String", StringComparison.Ordinal);
 }

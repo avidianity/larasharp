@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Larasharp.Framework.Support;
 using Xunit;
 
 namespace Larasharp.Framework.Testing.Runner.Tia;
@@ -17,9 +18,11 @@ internal sealed class TiaRuntime : IDisposable
     private readonly ConcurrentDictionary<(int Declaring, int Target), byte> cctorEdges = new();
     private readonly ConcurrentDictionary<long, TiaScope> scopeBySlot = new();
     private readonly ConcurrentDictionary<TiaScope, long> slotByScope = new();
+    private readonly ConcurrentDictionary<string, string?> resolvedPathCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly TiaScope globalUnattributed = new();
     private readonly Lock fileTableSync = new();
     private TiaHttpAttributionBridge? httpBridge;
+    private IDisposable? assetReadSubscription;
     private long nextSlotId;
 
     internal TiaRuntime(string repoRoot, string? outputDirectory = null)
@@ -44,6 +47,7 @@ internal sealed class TiaRuntime : IDisposable
         var runtime = new TiaRuntime(repoRoot, outputDirectory);
         ActiveRuntime = runtime;
         runtime.httpBridge = new TiaHttpAttributionBridge();
+        runtime.assetReadSubscription = AssetReadObserver.Subscribe(RecordFilePath);
         return runtime;
     }
 
@@ -145,22 +149,45 @@ internal sealed class TiaRuntime : IDisposable
         if (string.IsNullOrWhiteSpace(path))
             return null;
 
+        return resolvedPathCache.GetOrAdd(path, ResolveRepoRelativeUncached);
+    }
+
+    private string? ResolveRepoRelativeUncached(string path)
+    {
         var fullPath = TiaFileTable.CanonicalizePath(path);
         if (OutputDirectory is not null)
         {
             var outWithSep = TiaFileTable.EnsureTrailingSeparator(OutputDirectory);
             if (fullPath.StartsWith(outWithSep, StringComparison.OrdinalIgnoreCase))
-            {
-                var relFromOut = Path.GetRelativePath(OutputDirectory, fullPath);
-                return File.Exists(Path.Combine(RepoRoot, relFromOut))
-                    ? TiaFileTable.Normalize(relFromOut)
-                    : null;
-            }
+                return ResolveCopiedOutputPath(Path.GetRelativePath(OutputDirectory, fullPath));
         }
 
         var repoWithSep = TiaFileTable.EnsureTrailingSeparator(RepoRoot);
         if (fullPath.StartsWith(repoWithSep, StringComparison.OrdinalIgnoreCase))
             return TiaFileTable.Normalize(Path.GetRelativePath(RepoRoot, fullPath));
+
+        return null;
+    }
+
+    private string? ResolveCopiedOutputPath(string relativeFromOutput)
+    {
+        var direct = Path.Combine(RepoRoot, relativeFromOutput);
+        if (File.Exists(direct))
+            return TiaFileTable.Normalize(relativeFromOutput);
+
+        if (!Directory.Exists(RepoRoot))
+            return null;
+
+        foreach (var childDir in Directory.EnumerateDirectories(RepoRoot))
+        {
+            var name = Path.GetFileName(childDir);
+            if (name.StartsWith('.', StringComparison.Ordinal) || name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var nested = Path.Combine(childDir, relativeFromOutput);
+            if (File.Exists(nested))
+                return TiaFileTable.Normalize(Path.GetRelativePath(RepoRoot, nested));
+        }
 
         return null;
     }
@@ -211,6 +238,9 @@ internal sealed class TiaRuntime : IDisposable
 
     public void Dispose()
     {
+        assetReadSubscription?.Dispose();
+        assetReadSubscription = null;
+
         httpBridge?.Dispose();
         httpBridge = null;
 
