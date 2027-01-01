@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Condition="'$(XunitTestProject)' == 'true' and '$(XunitTestProjectAOT)' != 'true' and '$(PublishAot)' != 'true' and '$(LarasharpTestingFrameworkAutoRegister)' != 'false'">
+    <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">
+      <_Parameter1>Larasharp.Framework.Testing.Runner.ImpactTestFramework</_Parameter1>
+      <_Parameter1_TypeName>System.Type</_Parameter1_TypeName>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <Target Name="_LarasharpTestingRunnerMetadata" BeforeTargets="GetAssemblyAttributes" Condition="'$(XunitTestProject)' == 'true'">
+    <ItemGroup>
+      <AssemblyMetadata Include="Larasharp.Testing.ProjectFullPath" Value="$(MSBuildProjectFullPath)" />
+      <AssemblyMetadata Include="Larasharp.Testing.ProjectDirectory" Value="$(MSBuildProjectDirectory)" />
+      <AssemblyMetadata Include="Larasharp.Testing.TargetPath" Value="$(TargetPath)" />
+      <AssemblyMetadata Include="Larasharp.Testing.Configuration" Value="$(Configuration)" />
+    </ItemGroup>
+  </Target>
+</Project>

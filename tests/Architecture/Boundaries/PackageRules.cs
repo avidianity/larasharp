@@ -56,6 +56,7 @@ internal static class PackageRules
         ["Tenancy.Cells.Control"] = PackageKind.Feature,
         ["Tenancy.Cells.Router"] = PackageKind.Feature,
         ["Testing"] = PackageKind.Feature,
+        ["Testing.Runner"] = PackageKind.Feature,
         ["Validation"] = PackageKind.Core,
     };
 
@@ -90,7 +91,7 @@ internal static class PackageRules
     {
         if (!Kinds.TryGetValue(from, out var kind) || !Kinds.TryGetValue(to, out var target))
             return true;
-        if (to == "Testing")
+        if (to is "Testing" or "Testing.Runner")
             return false;
         return target switch
         {

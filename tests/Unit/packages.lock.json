@@ -167,11 +167,6 @@
           "Microsoft.Testing.Platform": "[2.5.3, 3.0.0)"
         }
       },
-      "Microsoft.Testing.Platform": {
-        "type": "Transitive",
-        "resolved": "2.5.3",
-        "contentHash": "JG78yapjF3r3GUj5UWv3m6r4L5hhdusumlhSoO+bkUakMW4kAInn4q3ulnNy1tqNLiwfumFoukdd+NVGbC3A7g=="
-      },
       "Microsoft.Testing.Platform.MSBuild": {
         "type": "Transitive",
         "resolved": "2.5.3",
@@ -311,14 +306,6 @@
           "Microsoft.Testing.Platform.MSBuild": "2.5.3",
           "xunit.v3.extensibility.core": "[4.0.4]",
           "xunit.v3.runner.inproc.console": "[4.0.4]"
-        }
-      },
-      "xunit.v3.extensibility.core": {
-        "type": "Transitive",
-        "resolved": "4.0.4",
-        "contentHash": "HridVtNMjkbvFrsC6N5FVWs6q2PyxD6RtlCSFGTpgwnc8diFCRTnPCBgeeEzf1fOGhyPZMAXX68UPCuWWa+0yA==",
-        "dependencies": {
-          "xunit.v3.common": "[4.0.4]"
         }
       },
       "xunit.v3.mtp-v2": {
@@ -873,6 +860,13 @@
           "Larasharp.Support": "[0.5.4, )"
         }
       },
+      "larasharp.testing.runner": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Testing.Platform": "[2.5.3, )",
+          "xunit.v3.extensibility.core": "[4.0.4, )"
+        }
+      },
       "larasharp.tests.mcphost": {
         "type": "Project",
         "dependencies": {
@@ -979,6 +973,12 @@
         "resolved": "3.11.1",
         "contentHash": "WZL9g2+9NPICW4Es6zjIBj4mmKxAnI8RCru3gAZUliCMZPnuaxRynXq4cXoU+IYvI7kXY4ydSrrJ1R9EEHr+Lw=="
       },
+      "Microsoft.Testing.Platform": {
+        "type": "CentralTransitive",
+        "requested": "[2.5.3, )",
+        "resolved": "2.5.3",
+        "contentHash": "JG78yapjF3r3GUj5UWv3m6r4L5hhdusumlhSoO+bkUakMW4kAInn4q3ulnNy1tqNLiwfumFoukdd+NVGbC3A7g=="
+      },
       "ModelContextProtocol.AspNetCore": {
         "type": "CentralTransitive",
         "requested": "[2.5.0, )",
@@ -1020,6 +1020,15 @@
         "requested": "[1.0.0, )",
         "resolved": "1.0.0",
         "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
+      },
+      "xunit.v3.extensibility.core": {
+        "type": "CentralTransitive",
+        "requested": "[4.0.4, )",
+        "resolved": "4.0.4",
+        "contentHash": "HridVtNMjkbvFrsC6N5FVWs6q2PyxD6RtlCSFGTpgwnc8diFCRTnPCBgeeEzf1fOGhyPZMAXX68UPCuWWa+0yA==",
+        "dependencies": {
+          "xunit.v3.common": "[4.0.4]"
+        }
       },
       "Yarp.ReverseProxy": {
         "type": "CentralTransitive",

@@ -137,6 +137,13 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap", "Larasharp.Console", "Larasharp.Foundation");
     }
 
+    [Fact]
+    public void TestingRemainsFreeOfRunnerAndTestFrameworkDependencies()
+    {
+        AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly,
+            "Larasharp.Testing.Runner", "Microsoft.Testing.Platform", "xunit*");
+    }
+
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
     {
         ForbiddenNames.AssertReal(forbidden);

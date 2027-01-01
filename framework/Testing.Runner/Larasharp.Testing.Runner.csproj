@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Testing.Runner</PackageId>
+    <AssemblyName>Larasharp.Testing.Runner</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Testing.Runner</RootNamespace>
+    <Description>Pure-.NET Test Impact Analysis (TIA) and time-balanced sharding runner extension for xUnit v3 and Microsoft.Testing.Platform in Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Remove="Microsoft.AspNetCore.App" />
+    <Using Remove="Microsoft.AspNetCore.Builder" />
+    <Using Remove="Microsoft.AspNetCore.Hosting" />
+    <Using Remove="Microsoft.AspNetCore.Http" />
+    <Using Remove="Microsoft.AspNetCore.Routing" />
+    <Using Remove="Microsoft.Extensions.Configuration" />
+    <Using Remove="Microsoft.Extensions.DependencyInjection" />
+    <Using Remove="Microsoft.Extensions.Hosting" />
+    <Using Remove="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+</Project>
