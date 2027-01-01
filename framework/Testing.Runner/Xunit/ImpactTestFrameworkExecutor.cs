@@ -1,6 +1,7 @@
 using Larasharp.Framework.Testing.Runner.Cli;
 using Larasharp.Framework.Testing.Runner.Mtp;
 using Larasharp.Framework.Testing.Runner.Sharding;
+using Larasharp.Framework.Testing.Runner.Tia;
 using Larasharp.Framework.Testing.Runner.Timings;
 using Xunit.Sdk;
 using Xunit.v3;
@@ -23,6 +24,13 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         }
 
         var options = context.Options;
+        if (options.TiaReset)
+        {
+            RunTiaReset(context);
+            await ImpactTestAssemblyRunner.RunEmptyAsync(TestAssembly, executionMessageSink, executionOptions, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (options.MergeTimings.Count > 0)
         {
             RunMergeTimings(options, context);
@@ -40,6 +48,14 @@ internal sealed class ImpactTestFrameworkExecutor(IXunitTestAssembly testAssembl
         }
 
         await ExecuteWithTimingAsync(testCases, selected, shardPlan, options, context, executionMessageSink, executionOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void RunTiaReset(ImpactSessionContext context)
+    {
+        var repoRoot = ProjectIdentityResolver.ResolveRepoRoot(TestAssembly.Assembly);
+        var store = new TiaStore(repoRoot);
+        store.Reset();
+        context.AddSummary($"Larasharp TIA reset: cleared local index at {store.DirectoryPath}.");
     }
 
     private static void RunMergeTimings(RunnerOptions options, ImpactSessionContext context)

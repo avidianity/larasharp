@@ -863,6 +863,7 @@
       "larasharp.testing.runner": {
         "type": "Project",
         "dependencies": {
+          "Microsoft.Data.Sqlite": "[11.0.1, )",
           "Microsoft.Testing.Platform": "[2.5.3, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"
         }

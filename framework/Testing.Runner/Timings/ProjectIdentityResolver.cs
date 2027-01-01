@@ -5,6 +5,19 @@ namespace Larasharp.Framework.Testing.Runner.Timings;
 internal static class ProjectIdentityResolver
 {
     internal const string ProjectFullPathMetadataKey = "Larasharp.Testing.ProjectFullPath";
+    internal const string ConfigurationMetadataKey = "Larasharp.Testing.Configuration";
+
+    internal static string ResolveRepoRoot(Assembly assembly)
+    {
+        var projectFullPath = GetMetadata(assembly, ProjectFullPathMetadataKey);
+        var start = !string.IsNullOrWhiteSpace(projectFullPath)
+            ? Path.GetDirectoryName(Path.GetFullPath(projectFullPath))
+            : AppContext.BaseDirectory;
+        return FindRepositoryRoot(start) ?? start ?? Directory.GetCurrentDirectory();
+    }
+
+    internal static string ResolveConfiguration(Assembly assembly) =>
+        GetMetadata(assembly, ConfigurationMetadataKey) ?? "Debug";
 
     internal static string ResolveProjectKey(Assembly assembly)
     {

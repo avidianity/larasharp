@@ -34,7 +34,7 @@ internal static partial class DriverNames
         ["sendgrid"] = ["Mail"],
         ["slack"] = ["Logging", "Notifications"],
         ["smtp"] = ["Mail"],
-        ["sqlite"] = ["Database.Sqlite", "Database.Translation"],
+        ["sqlite"] = ["Database.Sqlite", "Database.Translation", "Testing.Runner"],
     };
 
     /// <summary>

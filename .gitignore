@@ -1,6 +1,7 @@
 **/bin/
 **/obj/
 **/TestResults/
+.larasharp/
 StrykerOutput/
 .env
 .env.*

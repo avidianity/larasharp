@@ -85,10 +85,13 @@ public sealed partial class SqlTests
         from table in FindTables(Repository.Read(path), CreateTable())
         select new Violation($"{path} | {table}", path);
 
-    /// <summary>The translator writes migrations of another database, and DatabaseDriverContract verifies drivers against a scratch table.</summary>
+    /// <summary>
+    /// The translator writes migrations of another database, DatabaseDriverContract verifies drivers against a scratch table, and
+    /// Testing.Runner owns its local gitignored TIA index database outside the application database.
+    /// </summary>
     private static IEnumerable<Violation> FindInCode() =>
         from file in SourceFile.Framework
-        where file.Package != "Database.Translation" && file.Path != DriverContract
+        where file.Package is not ("Database.Translation" or "Testing.Runner") && file.Path != DriverContract
         from text in file.Strings()
         from table in FindTables(text.ValueText, text.IsKind(SyntaxKind.InterpolatedStringTextToken) ? InterpolatedTable() : TableWithColumns())
         select file.Report(text, table);

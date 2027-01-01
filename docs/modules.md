@@ -97,7 +97,7 @@ Compiler analyzers referenced as projects are not runtime dependencies.
 | Tenancy.Cells.Control | Command line tools that create the cells of a Larasharp deployment and move tenants between them | Configuration, Console, Database, Database.Postgres, Foundation, Process, Queue, Support, Tenancy, Tenancy.Cells, pgsqlparser |
 | Tenancy.Cells.Router | Sends each request of a tenant to the cell that serves it | Configuration, Database, Filesystem, Foundation, Http, Support, Tenancy, Tenancy.Cells, Yarp.ReverseProxy |
 | Testing | Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, processes, and queues in Larasharp | Authentication, Broadcasting, Cache, Database, Encryption, Events, Filesystem, Hashing, Http, Mail, Notifications, Process, Queue, Support |
-| Testing.Runner | Pure-.NET Test Impact Analysis (TIA) and time-balanced sharding runner extension for xUnit v3 and Microsoft.Testing.Platform | Microsoft.Testing.Platform, xunit.v3.extensibility.core |
+| Testing.Runner | Pure-.NET Test Impact Analysis (TIA) and time-balanced sharding runner extension for xUnit v3 and Microsoft.Testing.Platform | Microsoft.Data.Sqlite, Microsoft.Testing.Platform, xunit.v3.extensibility.core |
 | Validation | FluentValidation integration, `PatchField<T>` partial updates, and snake_case error mapping | FluentValidation, Foundation, Http, Pagination, Support |
 
 ## Writing a package

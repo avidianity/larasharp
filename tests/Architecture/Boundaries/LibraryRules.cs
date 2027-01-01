@@ -13,7 +13,7 @@ internal static class LibraryRules
         ["BCrypt."] = ["Hashing.Bcrypt"],
         ["BouncyCastle."] = ["Broadcasting.Encryption", "Broadcasting.Pusher"],
         ["Isopoh."] = ["Hashing.Argon2"],
-        ["Microsoft.Data.Sqlite"] = ["Database.Sqlite"],
+        ["Microsoft.Data.Sqlite"] = ["Database.Sqlite", "Testing.Runner"],
         ["Microsoft.Testing.Platform"] = ["Testing.Runner"],
         ["Npgsql"] = ["Database.Postgres", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router"],
         ["OpenTelemetry"] = ["Telemetry"],
